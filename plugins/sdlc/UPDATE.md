@@ -13,7 +13,9 @@ hooks onto the same scripts: `tool.execute.before` blocks an ungated PR on every
 `pr_paths` path (bash and `<server>_create_pull_request` MCP tools), `tool.execute.after`
 arms a cycle on the first commit, and `session.idle` sweeps grumpy receipts, so gates 2
 to 6 record on their own. A denial throws, which skips the call and gives the model the
-missing gates. There is no human override prompt.
+missing gates. There is no human override prompt. Only a denial (exit 2) blocks: if a
+script can't run (no `python3` in the image, a crash), the call goes ahead with a
+`[sharpen]` notice that it was not checked, so make sure the image has `python3`.
 
 - **Nothing to do on Claude Code, Codex or pi.**
 - **On OpenCode**, list the plugin file's absolute path in `opencode.json`'s `plugin`

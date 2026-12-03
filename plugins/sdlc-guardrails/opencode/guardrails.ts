@@ -25,6 +25,7 @@ process.env.GUARDRAILS_PLUGIN_ROOT = PLUGIN_ROOT;
 
 export const SharpenGuardrails: Plugin = async ({ directory }) => {
   // Calls the guard could not check, keyed by callID, with why.
+  // ponytail: an entry leaks when a later plugin denies the call, so `after` never runs; bound the map if one session's denied calls reach the thousands
   const unchecked = new Map<string, string>();
   return {
     config: async (cfg) => registerSkills(cfg, PLUGIN_ROOT, "sdlc-guardrails"),

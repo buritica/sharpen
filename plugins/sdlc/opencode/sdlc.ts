@@ -91,6 +91,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       if (enforce.exitCode === 2) {
         throw new Error(enforce.stderr.trim() || "SDLC gate incomplete. Run /sdlc:gate, then retry.");
       }
+      // ponytail: the not-checked notice lives only in this tool output; persist it under .sharpen/data if an ungated PR is ever traced to a gate that couldn't run
       if (enforce.exitCode !== 0) held.push(notRun("enforce-sdlc-gates.py", enforce));
 
       // Mirror block-direct-gate-record.py's own cheap pre-filter.
