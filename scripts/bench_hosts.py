@@ -441,6 +441,7 @@ def parse_usage(host, stdout, stderr=""):
 
 
 def _opencode_usage(events):
+    # ponytail: OpenCode reports cost 0 for a model it has no price for, so that run reads as free; count cost 0 with tokens > 0 as unpriced once an OpenCode bench row shows $0.00
     steps = [e["part"] for e in events if e.get("type") == "step_finish"]
     if not steps:
         return None
@@ -468,6 +469,7 @@ def _opencode_usage(events):
         for e in events
         if e.get("type") == "tool_use" and e["part"].get("tool") == "task"
     )
+    # ponytail: the all-None dict repeats the complete one's keys; share one builder when a third host parses usage
     if not complete:
         return {
             "cost_usd": None,

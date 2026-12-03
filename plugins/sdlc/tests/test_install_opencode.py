@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.abspath(os.path.join(HERE, "..", "scripts", "install-opencode.py"))
@@ -128,6 +129,50 @@ class InstallOpencodeTest(unittest.TestCase):
         gone = os.path.join(self.dir, "plugins", "sdlc", "opencode", "sdlc.ts")
         problems = inst.check({"plugin": [gone]}, [gone])
         self.assertEqual(problems, ["missing on disk: " + gone])
+
+    def test_rewrite_keeps_the_files_mode_and_its_non_ascii_text(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, {"model": "modèle", "plugin": []})
+        os.chmod(path, 0o600)
+        self.assertEqual(self.run_cli("--config", path).returncode, 0)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        with open(path, encoding="utf-8") as f:
+            self.assertIn("modèle", f.read())
+
+    def test_a_symlinked_config_is_written_through(self):
+        real = os.path.join(self.dir, "dotfiles", "opencode.json")
+        os.makedirs(os.path.dirname(real))
+        self.write(real, {"plugin": []})
+        link = os.path.join(self.dir, "opencode.json")
+        os.symlink(real, link)
+        self.assertEqual(self.run_cli("--config", link).returncode, 0)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(self.read(real), {"plugin": [SDLC, GRUMPY]})
+
+    def test_a_plugin_that_is_not_a_list_is_never_rewritten(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, {"plugin": "x.ts"})
+        r = self.run_cli("--config", path)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not a list", r.stderr)
+        self.assertEqual(self.read(path), {"plugin": "x.ts"})
+
+    def test_the_global_jsonc_is_left_alone(self):
+        conf = os.path.join(self.dir, "xdg", "opencode")
+        os.makedirs(conf)
+        self.write(os.path.join(conf, "opencode.jsonc"), "{}")
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("JSONC", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(conf, "opencode.json")))
+
+    def test_an_unreadable_config_is_reported(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, "{}")
+        with mock.patch("builtins.open", side_effect=PermissionError("denied")):
+            config, problem = inst.read_config(path)
+        self.assertIsNone(config)
+        self.assertIn("can't read", problem)
 
     def test_a_projects_jsonc_is_left_alone(self):
         jsonc = os.path.join(self.dir, "opencode.jsonc")

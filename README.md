@@ -98,8 +98,10 @@ Two gaps are inherent to pi, documented in [`docs/pi.md`](docs/pi.md): pi has no
 
 ```sh
 git clone https://github.com/buritica/sharpen ~/.local/share/sharpen
-python3 ~/.local/share/sharpen/plugins/sdlc/scripts/install-opencode.py   # --project . to commit it with a repo
+python3 ~/.local/share/sharpen/plugins/sdlc/scripts/install-opencode.py
 ```
+
+That writes your user config. `--project .` writes the repo's `opencode.json` instead, but the paths in it are absolute, so commit it only when sharpen sits at the same path on every machine (a sandbox image's `/opt/sharpen`, say).
 
 The plugins register their own skills and `/sdlc:*`, `/grumpy:*` commands, so nothing is copied into the repo. A gate denial fails closed, with no override prompt, which suits a background agent. [`docs/opencode.md`](docs/opencode.md) has the event mapping, what was verified live, and the open questions about Inspect itself.
 

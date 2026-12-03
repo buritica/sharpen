@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 
 # plugins/sdlc/scripts/ -> the checkout's plugins/ directory.
@@ -57,7 +58,18 @@ def global_config():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
         os.path.expanduser("~"), ".config"
     )
-    return os.path.join(base, "opencode", "opencode.json")
+    return config_in(os.path.join(base, "opencode"))
+
+
+def config_in(directory):
+    """The config file OpenCode reads in `directory`: `opencode.jsonc` when
+    only that exists (so main refuses it rather than writing a second file
+    beside it), else `opencode.json`."""
+    jsonc = os.path.join(directory, "opencode.jsonc")
+    json_path = os.path.join(directory, "opencode.json")
+    if os.path.exists(jsonc) and not os.path.exists(json_path):
+        return jsonc
+    return json_path
 
 
 def _entry_path(entry):
@@ -96,6 +108,8 @@ def read_config(path):
         return None, f"can't read {path} ({e})"
     if not isinstance(data, dict):
         return None, f"{path} is not a JSON object"
+    if not isinstance(data.get("plugin", []), list):
+        return None, f"{path} has a `plugin` that is not a list"
     return data, None
 
 
@@ -111,16 +125,23 @@ def target_path(args):
     if args.config:
         return os.path.abspath(args.config)
     if args.project:
-        project = os.path.abspath(args.project)
-        jsonc = os.path.join(project, "opencode.jsonc")
-        json_path = os.path.join(project, "opencode.json")
-        # OpenCode reads either; rewriting a .jsonc would drop its comments.
-        return (
-            jsonc
-            if os.path.exists(jsonc) and not os.path.exists(json_path)
-            else json_path
-        )
+        return config_in(os.path.abspath(args.project))
     return global_config()
+
+
+def write_config(path, config):
+    """Replace `path` atomically. A symlink (a dotfiles checkout) is written
+    through, not replaced, and the old file's mode is kept: opencode.json can
+    hold provider API keys, so a 0600 file must not come back 0644."""
+    real = os.path.realpath(path)
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    tmp = real + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    if os.path.exists(real):
+        os.chmod(tmp, stat.S_IMODE(os.stat(real).st_mode))
+    os.replace(tmp, real)
 
 
 def main(argv=None):
@@ -160,12 +181,7 @@ def main(argv=None):
     if new == config:
         print(f"install-opencode: {path} already up to date")
         return 0
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(new, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
+    write_config(path, new)
     verb = "removed sharpen from" if args.uninstall else "wrote sharpen's plugins to"
     print(f"install-opencode: {verb} {path}")
     if not args.uninstall:
