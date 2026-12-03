@@ -1,33 +1,34 @@
-# sdlc UPDATE — v4.25.0
+# sdlc UPDATE — v4.26.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.25.0 — OpenCode support, for Ramp Inspect
+## New in 4.26.0 — an installer for OpenCode and Ramp Inspect
 
-sdlc ships an OpenCode plugin, `opencode/sdlc.ts`. OpenCode is the agent Ramp's Inspect
-runs in its sandboxes, and it has no Claude hooks, so the plugin maps OpenCode's own
-hooks onto the same scripts: `tool.execute.before` blocks an ungated PR on every
-`pr_paths` path (bash and `<server>_create_pull_request` MCP tools), `tool.execute.after`
-arms a cycle on the first commit, and `session.idle` sweeps grumpy receipts, so gates 2
-to 6 record on their own. A denial throws, which skips the call and gives the model the
-missing gates. There is no human override prompt. Only a denial (exit 2) blocks: if a
-script can't run (no `python3` in the image, a crash), the call goes ahead with a
-`[sharpen]` notice that it was not checked, so make sure the image has `python3`.
+`scripts/install-opencode.py` writes the absolute paths of sharpen's OpenCode plugins
+(4.25.0) into an `opencode.json`, so installing on OpenCode is one command, and a sandbox
+image or setup step, such as Ramp Inspect's, can run it:
 
-- **Nothing to do on Claude Code, Codex or pi.**
-- **On OpenCode**, list the plugin file's absolute path in `opencode.json`'s `plugin`
-  array, with grumpy's `opencode/grumpy.ts` beside it. The plugins register their skills
-  and the `/sdlc:*` and `/grumpy:*` commands themselves. `docs/opencode.md` has the
-  install, the event mapping, and the open questions about Inspect.
-- **The TS adapter test wrapper is renamed** to `scripts/tests/test_ts_adapters.py` and
-  runs both the pi and OpenCode tests. This only matters inside the sharpen repo.
+```sh
+git clone https://github.com/buritica/sharpen /opt/sharpen && git -C /opt/sharpen checkout <commit>
+python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py
+git config --global sharpen.prePush block
+```
+
+- **Targets:** the user's global config by default, `--project DIR` to commit one with a
+  repo, `--config PATH` for anything else. `--guardrails` adds sdlc-guardrails,
+  `--uninstall` takes sharpen out, `--check` verifies without writing.
+- **Safe to re-run.** Other keys and plugins are kept, entries from another sharpen checkout
+  are replaced, and a file that isn't plain JSON (an `opencode.jsonc` with comments) is
+  never rewritten.
+- **Nothing to do on other hosts.** `docs/opencode.md` has the Inspect recipe and the open
+  questions about Inspect itself. The grumpy benchmark also gains `--host opencode`.
 
 ## Coming from 4.13 or earlier
 
-Twelve releases (4.14 to 4.25) ship together. In upgrade order, what each one asks of an existing repo
+Thirteen releases (4.14 to 4.26) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -54,9 +55,10 @@ Twelve releases (4.14 to 4.25) ship together. In upgrade order, what each one as
   `imagine` changes, and it needs grumpy 2.17.
 - **4.24 — a restack that resolved a conflict can carry** with `--carry --reason`.
   Nothing to do.
-- **4.25 — OpenCode support** (above). Nothing to do outside OpenCode.
+- **4.25 — OpenCode support.** Nothing to do outside OpenCode.
+- **4.26 — `install-opencode.py`** (above). Nothing to do outside OpenCode.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.25 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.26 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

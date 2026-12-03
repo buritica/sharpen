@@ -94,10 +94,11 @@ Two gaps are inherent to pi, documented in [`docs/pi.md`](docs/pi.md): pi has no
 
 ## OpenCode (and Ramp Inspect) support
 
-[OpenCode](https://opencode.ai), the open-source agent that Ramp's Inspect runs in its sandboxes, gets the same treatment: one small OpenCode plugin per sharpen plugin, which maps OpenCode's `tool.execute.before`, `tool.execute.after` and `session.idle` hooks onto the same python scripts. Clone sharpen and list the plugin files in `opencode.json`:
+[OpenCode](https://opencode.ai), the open-source agent that Ramp's Inspect runs in its sandboxes, gets the same treatment: one small OpenCode plugin per sharpen plugin, which maps OpenCode's `tool.execute.before`, `tool.execute.after` and `session.idle` hooks onto the same python scripts. Clone sharpen and let its installer list the plugin files in `opencode.json`:
 
-```json
-{ "plugin": ["/abs/path/sharpen/plugins/sdlc/opencode/sdlc.ts", "/abs/path/sharpen/plugins/grumpy/opencode/grumpy.ts"] }
+```sh
+git clone https://github.com/buritica/sharpen ~/.local/share/sharpen
+python3 ~/.local/share/sharpen/plugins/sdlc/scripts/install-opencode.py   # --project . to commit it with a repo
 ```
 
 The plugins register their own skills and `/sdlc:*`, `/grumpy:*` commands, so nothing is copied into the repo. A gate denial fails closed, with no override prompt, which suits a background agent. [`docs/opencode.md`](docs/opencode.md) has the event mapping, what was verified live, and the open questions about Inspect itself.

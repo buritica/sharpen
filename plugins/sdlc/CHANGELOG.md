@@ -5,6 +5,26 @@ only the latest version (`/sdlc:init` reads it as step 0); an entry moves here o
 release supersedes it. Nothing reads this file programmatically — it exists so past behavior
 changes stay discoverable without bloating either the README or `UPDATE.md`.
 
+## 4.25.0 — OpenCode support, for Ramp Inspect
+
+sdlc ships an OpenCode plugin, `opencode/sdlc.ts`. OpenCode is the agent Ramp's Inspect
+runs in its sandboxes, and it has no Claude hooks, so the plugin maps OpenCode's own
+hooks onto the same scripts: `tool.execute.before` blocks an ungated PR on every
+`pr_paths` path (bash and `<server>_create_pull_request` MCP tools), `tool.execute.after`
+arms a cycle on the first commit, and `session.idle` sweeps grumpy receipts, so gates 2
+to 6 record on their own. A denial throws, which skips the call and gives the model the
+missing gates. There is no human override prompt. Only a denial (exit 2) blocks: if a
+script can't run (no `python3` in the image, a crash), the call goes ahead with a
+`[sharpen]` notice that it was not checked, so make sure the image has `python3`.
+
+- **Nothing to do on Claude Code, Codex or pi.**
+- **On OpenCode**, list the plugin file's absolute path in `opencode.json`'s `plugin`
+  array, with grumpy's `opencode/grumpy.ts` beside it. The plugins register their skills
+  and the `/sdlc:*` and `/grumpy:*` commands themselves. `docs/opencode.md` has the
+  install, the event mapping, and the open questions about Inspect.
+- **The TS adapter test wrapper is renamed** to `scripts/tests/test_ts_adapters.py` and
+  runs both the pi and OpenCode tests. This only matters inside the sharpen repo.
+
 ## 4.24.0 — a restack that resolved a conflict can carry
 
 `record-gate.py --carry --reason "<what the resolution did>"` now covers a restack that had to

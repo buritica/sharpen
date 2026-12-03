@@ -48,7 +48,7 @@ time and whether the passes ran in one session, one subagent or several, `--pass
 --model a,b --mode inline,single,fanout` runs every combination in one go (`single` is review
 only, so drop it for other passes), and `compare` flags a cost rise as it does a recall drop.
 
-It runs the real pass headlessly on Claude Code, Codex, pi or the no-agent `oneshot` path
+It runs the real pass headlessly on Claude Code, Codex, pi, OpenCode or the no-agent `oneshot` path
 (`--host oneshot`, which also needs a run after a change to `scripts/oneshot.py` or
 `scripts/oneshot_prompts.py`, the two files its prompts are built in) against the fixture repos in `plugins/grumpy/tests/bench/` (planted issues,
 plus clean, comment-only and capability-bait diffs that measure noise), scores the report the pass writes for recall,

@@ -93,7 +93,7 @@ HOSTS = {
         # ponytail: names Inspect on its public write-ups only; drop "(Ramp Inspect)" if Inspect is shown not to run OpenCode
         "label": "OpenCode (Ramp Inspect)",
         "recording": RECORDING_AUTOMATIC,
-        "install": "`plugin` entries in `opencode.json` (TS plugins)",
+        "install": "`install-opencode.py` writes `opencode.json` (TS plugins)",
         "pr_block": "`tool.execute.before` on bash and MCP PR tools (every `pr_paths` "
         "path); fails closed, no override prompt",
         "pre_push": "Installed by auto-init and `/sdlc:gate`",

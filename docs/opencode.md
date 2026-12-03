@@ -19,13 +19,27 @@ turn the scripts' exit codes back into OpenCode decisions.
 
 ## Install
 
-Clone sharpen somewhere stable, then list the plugin files in an
-`opencode.json`: the project's own file, or `~/.config/opencode/opencode.json`
-for every project on the machine.
+Clone sharpen somewhere stable, then let its installer write the plugin paths
+into an `opencode.json`:
 
 ```sh
 git clone https://github.com/buritica/sharpen ~/.local/share/sharpen
+python3 ~/.local/share/sharpen/plugins/sdlc/scripts/install-opencode.py
 ```
+
+By default it writes `~/.config/opencode/opencode.json` (or
+`$XDG_CONFIG_HOME/opencode/opencode.json`), so every project on the machine
+gets sharpen. Other targets and options:
+
+| Flag | Effect |
+|---|---|
+| `--project DIR` | Write `DIR/opencode.json` instead, to commit with the repo |
+| `--config PATH` | Write any other file |
+| `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard |
+| `--uninstall` | Take every sharpen entry out |
+| `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1 |
+
+The result is a `plugin` array of absolute paths:
 
 ```json
 {
@@ -36,9 +50,14 @@ git clone https://github.com/buritica/sharpen ~/.local/share/sharpen
 }
 ```
 
-Add `plugins/sdlc-guardrails/opencode/guardrails.ts` too if you want the
-main-branch guard. The paths must be absolute: OpenCode 1.19.6 does not expand
-`~` in a `plugin` entry, and a path it can't load is skipped without an error.
+The paths must be absolute: OpenCode 1.19.6 doesn't expand `~` in a `plugin`
+entry, and it skips a path it can't load without an error. The installer keeps
+every other key and plugin entry in the file. It replaces entries that point
+at another sharpen checkout, so running it again after moving the clone
+leaves one set. It never rewrites a file that isn't plain JSON, such as an
+`opencode.jsonc` with comments: it exits 2 and prints the lines to add by
+hand.
+
 Nothing needs to be copied into the repo. The plugins add their own skill
 directories to OpenCode's `skills.paths`, and register the commands, when
 OpenCode loads its config. `opencode debug skill` lists what loaded.
@@ -124,6 +143,12 @@ Not verified yet:
 - OpenCode versions other than 1.19.6, and its newer plugin API
   (`Plugin.define`), which these files don't use.
 
+The benchmark runs on OpenCode too: `scripts/bench-grumpy.py run --host
+opencode --model <provider/model>` sends each pass's SKILL.md to `opencode run
+--format json --auto` on stdin and reads tokens and cost from its JSON events.
+That command line ran against the mock model above; no real pass has been
+benchmarked on OpenCode yet, so results record `flags_verified: false`.
+
 `scripts/tests/opencode/plugins.test.mjs` replays the same cases against the
 real python hooks with no OpenCode installed. `scripts/tests/test_ts_adapters.py`
 runs it, along with the pi test.
@@ -140,14 +165,36 @@ skills, plugins or per-repo configuration. Open-Inspect
 is an open-source rebuild of it, and it runs `.openinspect/setup.sh` at image
 build. Ramp's own product may differ.
 
-What OpenCode itself guarantees is enough for the repo-level part. The repo's
-`AGENTS.md` (the managed SDLC block) and its `opencode.json` both come with
-the checkout. Getting sharpen itself into the sandbox needs one of these:
+What OpenCode itself guarantees covers the repo side. The repo's `AGENTS.md`
+(the managed SDLC block) comes with the checkout, and so does a committed
+`opencode.json`. What's left is getting sharpen itself into the sandbox, in
+whatever setup step Inspect offers (the image build, or a per-repo script like
+Open-Inspect's `.openinspect/setup.sh`):
 
-1. An image or setup step that clones sharpen to a fixed path, plus a
-   committed `opencode.json` whose `plugin` entries point there.
-2. A machine-wide `~/.config/opencode/opencode.json` in Inspect's image, if
-   Ramp lets you change the image.
+```sh
+# Pin a commit: Inspect rebuilds images on a schedule, and an unpinned clone
+# would change the gate rules under a running team.
+git clone https://github.com/buritica/sharpen /opt/sharpen
+git -C /opt/sharpen checkout <commit>
+python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py
+git config --global sharpen.prePush block
+```
+
+The last line makes the git pre-push hook refuse a push whose gates are
+missing or stale, instead of warning. That matters if Inspect's control plane,
+rather than the agent, opens the PR (see the open questions below): then no
+tool hook sees the PR, and the push is the last point sharpen can stop it.
+Auto-init installs the hook in the repo on the first commit to a branch.
+
+If the setup step can't write the home directory, install into the repo
+instead and commit the result:
+
+```sh
+python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py --project .
+```
+
+The committed paths then point at `/opt/sharpen`, so every sandbox needs
+sharpen at that path.
 
 Open questions that need an Inspect account to answer:
 
