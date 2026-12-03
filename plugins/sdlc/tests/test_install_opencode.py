@@ -7,6 +7,7 @@ files it writes are what a setup step would see.
 """
 
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -173,6 +174,16 @@ class InstallOpencodeTest(unittest.TestCase):
             config, problem = inst.read_config(path)
         self.assertIsNone(config)
         self.assertIn("can't read", problem)
+
+    def test_an_unwritable_target_exits_2_and_leaves_no_temp_file(self):
+        path = os.path.join(self.dir, "opencode.json")
+        with mock.patch.object(inst.os, "replace", side_effect=OSError("ro")):
+            with mock.patch.object(sys, "stderr", new=io.StringIO()) as err:
+                code = inst.main(["--config", path])
+        self.assertEqual(code, 2)
+        self.assertIn("can't write", err.getvalue())
+        self.assertIn(json.dumps(SDLC), err.getvalue())
+        self.assertEqual(os.listdir(self.dir), [])
 
     def test_a_projects_jsonc_is_left_alone(self):
         jsonc = os.path.join(self.dir, "opencode.jsonc")

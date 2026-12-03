@@ -39,6 +39,8 @@ gets sharpen. Other targets and options:
 | `--uninstall` | Take every sharpen entry out |
 | `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1 |
 
+Any mode exits 2, and prints the entries to add by hand, when the file can't be read as plain JSON or can't be written.
+
 The result is a `plugin` array of absolute paths:
 
 ```json
@@ -186,8 +188,10 @@ rather than the agent, opens the PR (see the open questions below): then no
 tool hook sees the PR, and the push is the last point sharpen can stop it.
 Auto-init installs the hook in the repo on the first commit to a branch.
 
-If the setup step can't write the home directory, install into the repo
-instead and commit the result:
+The global install lands in the home directory of whoever runs the setup step.
+If that isn't the user OpenCode runs as (an image built as root, an agent that
+runs unprivileged), or the step can't write the home directory, install into
+the repo instead and commit the result:
 
 ```sh
 python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py --project .

@@ -159,8 +159,9 @@ without a code change. Claude Code runs get `acceptEdits` plus an allowlist of w
 review or imagine pass needs (git, python3, read-only file tools, file writes scoped to
 the report folder with `Edit(.sharpen/grumpy/**)`, Agent), not a permission bypass; Codex runs in its
 `workspace-write` sandbox inside the temp repo. OpenCode runs get `--auto`, which approves
-any permission prompt a headless run can't answer, because the run happens in a
-throwaway copy of the fixture.
+any permission prompt a headless run can't answer. The run happens in a throwaway copy
+of the fixture, but `--auto` is not a sandbox: the agent's shell can reach anything your
+user can, so bench OpenCode where that is acceptable.
 
 `oneshot` is not an agent: the bench runs grumpy's `scripts/oneshot.py` from this checkout in
 the temp repo (the host profiles live in `scripts/bench_hosts.py`), which calls the chat API itself (see grumpy's README, "No agent installed").

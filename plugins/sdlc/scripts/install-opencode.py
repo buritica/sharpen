@@ -20,6 +20,9 @@ Options:
     --check           change nothing; exit 0 when the file lists this
                       checkout's plugins and they exist, else 1
 
+Exit 2 means the file can't be read as plain JSON or can't be written; the
+script then prints the entries to add by hand.
+
 Entries from another sharpen checkout are replaced, so running it again after
 moving the clone leaves one set. Other plugin entries and keys are kept. A
 file that isn't plain JSON (an `opencode.jsonc` with comments, say) is never
@@ -135,13 +138,28 @@ def write_config(path, config):
     hold provider API keys, so a 0600 file must not come back 0644."""
     real = os.path.realpath(path)
     os.makedirs(os.path.dirname(real), exist_ok=True)
+    # ponytail: no lock, and one fixed temp name; take a lock file if two setup steps are ever seen writing the same opencode.json at once
     tmp = real + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    if os.path.exists(real):
-        os.chmod(tmp, stat.S_IMODE(os.stat(real).st_mode))
-    os.replace(tmp, real)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if os.path.exists(real):
+            os.chmod(tmp, stat.S_IMODE(os.stat(real).st_mode))
+        os.replace(tmp, real)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def refuse(why, paths):
+    """Exit 2, the code for every file this script won't or can't rewrite,
+    with the entries to add by hand."""
+    sys.stderr.write(
+        f"install-opencode: {why}. Add these to its `plugin` array by hand:\n"
+        + "".join(f"  {json.dumps(x)}\n" for x in paths)
+    )
+    return 2
 
 
 def main(argv=None):
@@ -163,11 +181,7 @@ def main(argv=None):
     config, problem = read_config(path)
     if problem or path.endswith(".jsonc"):
         why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
-        sys.stderr.write(
-            f"install-opencode: {why}. Add these to its `plugin` array by hand:\n"
-            + "".join(f"  {json.dumps(x)}\n" for x in paths)
-        )
-        return 2
+        return refuse(why, paths)
 
     if args.check:
         problems = check(config, paths)
@@ -181,7 +195,10 @@ def main(argv=None):
     if new == config:
         print(f"install-opencode: {path} already up to date")
         return 0
-    write_config(path, new)
+    try:
+        write_config(path, new)
+    except OSError as e:
+        return refuse(f"can't write {path} ({e})", paths)
     verb = "removed sharpen from" if args.uninstall else "wrote sharpen's plugins to"
     print(f"install-opencode: {verb} {path}")
     if not args.uninstall:
