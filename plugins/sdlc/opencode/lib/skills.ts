@@ -31,8 +31,14 @@ export function skillsIn(root: string, skip: string[] = []): [string, string][] 
     });
 }
 
+/** The part of OpenCode's config this file reads and writes. */
+export interface SkillsConfig {
+  skills?: { paths?: string[] };
+  command?: Record<string, { description?: string; template: string }>;
+}
+
 /** Add `root`'s skills to `cfg.skills.paths`, and a `/<prefix>:<name>` command per skill. */
-export function registerSkills(cfg: any, root: string, prefix: string, skip: string[] = []): void {
+export function registerSkills(cfg: SkillsConfig, root: string, prefix: string, skip: string[] = []): void {
   const skills = skillsIn(root, skip);
   cfg.skills ??= {};
   cfg.skills.paths = [
