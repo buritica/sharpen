@@ -119,15 +119,15 @@ Each extension loads against a stub pi API (`scripts/tests/pi/pi-stub.mjs`,
 the two runtime type guards the extensions call) and spawns the real python
 hooks, so a payload the scripts can't read fails as a wrong decision.
 
-It needs Node 22.6+ and nothing from npm:
+It needs Node 22.6+ and nothing from npm. One wrapper runs it together with
+the OpenCode plugin test (see [`opencode.md`](opencode.md)):
 
 ```sh
-node --experimental-strip-types --no-warnings \
-  --import ./scripts/tests/pi/register.mjs \
-  --test scripts/tests/pi/extensions.test.mjs
+python3 scripts/tests/test_ts_adapters.py --require-node
 ```
 
-`scripts/run-tests.py` runs it when Node is present and prints SKIP otherwise;
-CI's `pi` job always runs it. The stub covers only what the extensions call at
+`scripts/run-tests.py` runs the same wrapper without `--require-node`, so it
+prints SKIP when Node is missing; CI's `adapters` job passes the flag, so it
+can't skip there. The stub covers only what the extensions call at
 runtime, so a change in pi's real event shape is not caught here; that still
 needs a live pi session.

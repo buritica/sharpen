@@ -3,6 +3,15 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.21.0 — OpenCode support
+
+grumpy ships an OpenCode plugin, `opencode/grumpy.ts`, for OpenCode and Ramp's Inspect.
+It sets `GRUMPY_PLUGIN_ROOT` for the bash tool, adds each skill directory to OpenCode's
+`skills.paths`, and registers a `/grumpy:<pass>` command per skill. `audit` is left out
+because sdlc's `audit` has the same flat name, as in pi's bundle. The passes themselves
+are unchanged. OpenCode's `task` tool can't pick a model, so they run on the session's
+model, as on Codex and pi. Nothing to do on other hosts. See `docs/opencode.md`.
+
 ## 2.20.0 — review runs every aspect in one agent on small and medium diffs
 
 `/grumpy:review` used to start one subagent per aspect, up to seven, on every diff. It
