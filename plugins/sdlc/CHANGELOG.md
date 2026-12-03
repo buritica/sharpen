@@ -5,6 +5,25 @@ only the latest version (`/sdlc:init` reads it as step 0); an entry moves here o
 release supersedes it. Nothing reads this file programmatically — it exists so past behavior
 changes stay discoverable without bloating either the README or `UPDATE.md`.
 
+## 4.24.0 — a restack that resolved a conflict can carry
+
+`record-gate.py --carry --reason "<what the resolution did>"` now covers a restack that had to
+resolve a conflict (sharpen#65). Before, a rewrite carried only when git replayed it cleanly or
+the branch's own changed lines came out byte-for-byte the same, so two stack layers editing one
+line (a README line that lists the scripts, say) left the upper layer's gates stale after every
+restack, even when the resolution just kept both edits.
+
+- **With `--reason`, a rewrite can carry as `manual`.** The lines counted are those where the
+  branch's own +/- lines differ from the reviewed ones (a line diff of the two patches, file by
+  file), against the same 30-line cap that covers every manual carry in the cycle. What the
+  layers below changed elsewhere never counts, and neither does renumbered release bookkeeping
+  that would carry on its own. A line both layers edited counts on both sides of the branch's
+  patch, so one conflicting line spends 4. It still cannot add a file or change a binary one. The reason is recorded and shown in
+  `--status`, and tests, lint and typecheck re-open as after every carry.
+- **Without `--reason`, the refusal names the flag**, as it already did for commits on top.
+- **Nothing to do in an existing repo.** Re-run `/sdlc:init` step 10 to pick up the reworded
+  carry line in the AGENTS.md block, or leave it: the old line is still true.
+
 ## 4.23.0 — the no-agent adapters run imagine too
 
 `openai_adapter.py` and `local_llm_adapter.py` now run grumpy's imagine pass as well as its

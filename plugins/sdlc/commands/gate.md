@@ -65,6 +65,7 @@ Host hooks call the same recorder sooner, as a convenience:
   instruction caching (sharpen#11, #52) no longer matters: recording doesn't
   depend on whether a cached call fires a hook.
 - **pi:** the extension sweeps receipts on `agent_end`.
+- **OpenCode:** the plugin sweeps receipts on `session.idle`.
 - **Codex and others:** the explicit `--verify` above.
 
 A receipt is a record that the work ran, not a security boundary: anyone can

@@ -60,6 +60,13 @@ def make_marketplace(plugins):
         }
         with open(os.path.join(pdir, "package.json"), "w") as f:
             json.dump(pi_manifest, f)
+        # Every plugin ships an OpenCode plugin file too. `spec["opencode"]`
+        # replaces its source; None leaves the opencode/ folder out.
+        oc_source = spec.get("opencode", "export const P = async () => ({});\n")
+        if oc_source is not None:
+            os.makedirs(os.path.join(pdir, "opencode"))
+            with open(os.path.join(pdir, "opencode", "plugin.ts"), "w") as f:
+                f.write(oc_source)
         entries.append(
             {"name": name, "source": f"./plugins/{name}", "version": version}
         )
@@ -459,6 +466,23 @@ class PiManifestTest(unittest.TestCase):
             f.write("import json\n")
         r = run(root)
         self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_plugin_without_an_opencode_plugin_is_an_error(self):
+        root = make_marketplace({"foo": {"opencode": None}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        r = run(root)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(b"no OpenCode plugin", r.stdout)
+
+    def test_opencode_plugin_referencing_missing_script_is_an_error(self):
+        root = make_marketplace({"foo": {"opencode": 'runHook("gone.py", {}, d);\n'}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        r = run(root)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(
+            b"OpenCode plugin opencode/plugin.ts references missing hook script gone.py",
+            r.stdout,
+        )
 
     def test_extension_referencing_missing_script_is_an_error(self):
         # The real extensions pass bare filenames to runHook/runGuard (not

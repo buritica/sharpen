@@ -406,23 +406,43 @@ def check_pi_manifests(plugin_dir, name, version):
                 )
             )
             continue
-        # Every hook script the extension shells out to must still exist.
-        try:
-            src = open(target, encoding="utf-8").read()
-        except OSError as e:
-            warn("{}: could not read pi extension {} ({})".format(name, entry, e))
+        check_adapter_script_refs(plugin_dir, name, target, "pi extension " + entry)
+
+
+def check_adapter_script_refs(plugin_dir, name, path, label):
+    """Every hook script a TS adapter (pi extension, OpenCode plugin) shells
+    out to must still exist in the plugin's scripts/ or hooks/."""
+    try:
+        src = open(path, encoding="utf-8").read()
+    except OSError as e:
+        warn("{}: could not read {} ({})".format(name, label, e))
+        return
+    for ref in PI_SCRIPT_REF.findall(src):
+        if any(
+            os.path.isfile(os.path.join(plugin_dir, sub, ref))
+            for sub in ("scripts", "hooks")
+        ):
             continue
-        for ref in PI_SCRIPT_REF.findall(src):
-            if any(
-                os.path.isfile(os.path.join(plugin_dir, sub, ref))
-                for sub in ("scripts", "hooks")
-            ):
-                continue
-            err(
-                "{}: pi extension {} references missing hook script {}".format(
-                    name, entry, ref
-                )
-            )
+        err("{}: {} references missing hook script {}".format(name, label, ref))
+
+
+def check_opencode_plugin(plugin_dir, name):
+    """OpenCode support (docs/opencode.md): each plugin ships one plugin file
+    at `opencode/<file>.ts`, which `opencode.json` names in its `plugin` list.
+    Every hook script it runs must exist. OpenCode reads no manifest, so
+    there is no version to keep in step."""
+    oc_dir = os.path.join(plugin_dir, "opencode")
+    entries = (
+        sorted(f for f in os.listdir(oc_dir) if f.endswith(".ts"))
+        if os.path.isdir(oc_dir)
+        else []
+    )
+    if not entries:
+        err("{}: no OpenCode plugin at opencode/*.ts (docs/opencode.md)".format(name))
+    for f in entries:
+        check_adapter_script_refs(
+            plugin_dir, name, os.path.join(oc_dir, f), "OpenCode plugin opencode/" + f
+        )
 
 
 # The plugin whose version the top-level pi bundle carries. marketplace.json
@@ -557,6 +577,7 @@ def main():
         check_skills(plugin_dir, name)
         check_plugin_roots(plugin_dir, name)
         check_pi_manifests(plugin_dir, name, pv)
+        check_opencode_plugin(plugin_dir, name)
 
     check_top_level_pi_bundle(listed)
     check_hosts_matrix()

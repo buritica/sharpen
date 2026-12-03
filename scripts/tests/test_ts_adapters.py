@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Run the pi extension smoke test (scripts/tests/pi/extensions.test.mjs)
-from scripts/run-tests.py, so the local suite covers the TypeScript adapters
-too.
+"""Run the TypeScript adapter smoke tests: the pi extensions
+(scripts/tests/pi/extensions.test.mjs) and the OpenCode plugins
+(scripts/tests/opencode/plugins.test.mjs), so the local suite covers them too.
 
 Needs Node 22.6+ (for --experimental-strip-types). Without it this prints a
 visible SKIP and exits 0: the python suite must stay runnable on any box with
-python3. CI does not depend on this wrapper; its `pi` job installs Node and
-runs the test directly, so a missing Node can't turn into a silent pass there.
+python3. CI's `adapters` job installs Node and runs this file with
+`--require-node`, which fails instead of skipping, so a missing Node can't
+turn into a silent pass there. This file is the one place the node command is
+spelled; CI and docs/pi.md call it.
 """
 
 import os
@@ -19,10 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 MIN_NODE = (22, 6)
 
-# ponytail: this invocation is also spelled out in ci.yml's `pi` job and in
-# docs/pi.md (CI runs it directly so a missing Node can't skip there). Move
-# all three behind one script the next time any copy of it changes.
-PI_TEST_CMD = [
+TS_TEST_CMD = [
     "node",
     "--experimental-strip-types",
     "--no-warnings",
@@ -30,6 +29,7 @@ PI_TEST_CMD = [
     "./scripts/tests/pi/register.mjs",
     "--test",
     "scripts/tests/pi/extensions.test.mjs",
+    "scripts/tests/opencode/plugins.test.mjs",
 ]
 
 
@@ -44,18 +44,19 @@ def node_version(node):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def main():
+def main(argv):
+    require = "--require-node" in argv
     node = shutil.which("node")
     version = node_version(node) if node else None
     if version is None or version < MIN_NODE:
         found = "not found" if version is None else "v%d.%d" % version
         print(
-            "SKIP pi extension smoke test: needs Node %d.%d+ (%s)"
-            % (MIN_NODE + (found,))
+            "%s TS adapter smoke tests: needs Node %d.%d+ (%s)"
+            % (("FAIL" if require else "SKIP",) + MIN_NODE + (found,))
         )
-        return 0
-    return subprocess.run(PI_TEST_CMD, cwd=ROOT).returncode
+        return 1 if require else 0
+    return subprocess.run(TS_TEST_CMD, cwd=ROOT).returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

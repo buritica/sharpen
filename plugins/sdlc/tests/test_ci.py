@@ -58,7 +58,7 @@ class TestCiPassJob(unittest.TestCase):
         self.assertIn("success", self.block, "ci-pass must require 'success'")
 
     def test_ci_pass_needs_validation_jobs(self):
-        for job in ("lint", "test", "marketplace", "pi"):
+        for job in ("lint", "test", "marketplace", "adapters"):
             pattern = rf"needs:.*?{re.escape(job)}"
             self.assertIsNotNone(
                 re.search(pattern, self.block, re.DOTALL), f"ci-pass must need '{job}'"
@@ -94,16 +94,16 @@ class TestCiPassJob(unittest.TestCase):
     def test_ci_pass_script_passes_only_when_every_job_succeeded(self):
         # Runs the real script, so an inverted grep or a broken parse fails
         # here instead of greening (or blocking) every PR.
-        jobs = ("lint", "test", "marketplace", "pi")
+        jobs = ("lint", "test", "marketplace", "adapters")
         ok = self._run_ci_pass({j: "success" for j in jobs})
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         for bad in ("failure", "cancelled", "skipped"):
             with self.subTest(result=bad):
                 results = {j: "success" for j in jobs}
-                results["pi"] = bad
+                results["adapters"] = bad
                 r = self._run_ci_pass(results)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-                self.assertIn("pi=" + bad, r.stdout)
+                self.assertIn("adapters=" + bad, r.stdout)
 
     def test_ci_pass_script_fails_on_empty_needs(self):
         r = self._run_ci_pass({})

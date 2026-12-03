@@ -150,6 +150,19 @@ plugin's version bumps, its `package.json` must bump too, and the top-level bund
 carries sdlc's version, so it moves whenever sdlc does. `scripts/check-marketplace.py` enforces
 both version syncs and that every referenced hook script still exists.
 
+## OpenCode support
+
+Each plugin also ships an OpenCode plugin at `plugins/<name>/opencode/<name>.ts` (sdlc,
+grumpy, guardrails), listed by absolute path in a consumer's `opencode.json`. Like the pi
+extensions they are thin: they reuse the pi adapter's `extensions/lib/run-hook.ts`, map
+OpenCode's `tool.execute.before` / `tool.execute.after` / `session.idle` onto the same python
+scripts, and throw to deny. Each exports exactly one function, because OpenCode calls every
+exported function as a plugin. `opencode/lib/skills.ts` is one file copied into each plugin
+(a plugin can't import another's directory); `scripts/tests/opencode/plugins.test.mjs` fails
+when the copies differ. OpenCode reads no manifest, so there is no version to bump for it, but
+`scripts/check-marketplace.py` checks that each plugin has an `opencode/*.ts` and that every
+script it names exists. See `docs/opencode.md`.
+
 ## Tests
 
 ```sh
@@ -171,9 +184,11 @@ fallback.
   (`scripts/tests/fixtures/hook-payloads/`) through the real hooks. All of them are
   `transcribed/` from the hosts' docs today; captures from live sessions go in `recorded/`
   (steps in that README).
-- `scripts/tests/pi/extensions.test.mjs` loads the pi extensions against a stub pi API and
-  drives them through the real hooks. Node 22.6+ with `node:test` only, no npm. Without Node
-  the wrapper prints SKIP; CI's `pi` job runs it directly so it can't skip there.
+- `scripts/tests/test_ts_adapters.py` runs `scripts/tests/pi/extensions.test.mjs` and
+  `scripts/tests/opencode/plugins.test.mjs`, which load the pi extensions and the OpenCode
+  plugins against stub host APIs and drive them through the real hooks. Node 22.6+ with
+  `node:test` only, no npm. Without Node the wrapper prints SKIP; CI's `adapters` job runs it
+  with `--require-node`, so it can't skip there.
 
 Tests must pass as root too: containers and cloud sessions usually run as root, and that is
 where agents run gate 1. Don't rely on file modes to make a write fail; patch the call.

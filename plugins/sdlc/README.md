@@ -101,7 +101,7 @@ Docs-only changes (no executable files, any size): test + lint + typecheck, all 
 
 ### Portable adapters
 
-Every native host (Claude Code, Codex, pi) runs the session-start adapter, `scripts/session-start.py`, which writes `.sharpen/data/capabilities.<host>.json`. It names the host honestly (`SHARPEN_HOST`, else Claude Code's `CLAUDECODE=1`, else `unknown`), lists the grumpy passes it found, and records whether this host sweeps receipts on its own (`x-recording`) and whether the installed grumpy writes receipts at all (`x-receipts`). Auto-init reads it to tell you how gates 2 to 6 record here; with a grumpy that predates receipts it arms an event-only cycle on Claude Code only, and everywhere else says to upgrade grumpy. A profile is recorded on the cycle for diagnostics only; the tier alone decides which gates are required. [`docs/hosts.md`](../../docs/hosts.md) is the per-host support matrix.
+Every native host (Claude Code, Codex, pi, OpenCode) runs the session-start adapter, `scripts/session-start.py`, which writes `.sharpen/data/capabilities.<host>.json`. It names the host honestly (`SHARPEN_HOST`, else Claude Code's `CLAUDECODE=1`, else `unknown`), lists the grumpy passes it found, and records whether this host sweeps receipts on its own (`x-recording`) and whether the installed grumpy writes receipts at all (`x-receipts`). Auto-init reads it to tell you how gates 2 to 6 record here; with a grumpy that predates receipts it arms an event-only cycle on Claude Code only, and everywhere else says to upgrade grumpy. A profile is recorded on the cycle for diagnostics only; the tier alone decides which gates are required. [`docs/hosts.md`](../../docs/hosts.md) is the per-host support matrix.
 
 Non-Claude hosts can use the same gate evidence with a v1 capability manifest. The manifest declares a non-empty subset of `plan`, `simplify`, `review`, `imagine`, `fix`, `test`, `lint`, `typecheck`, and `ship`; the adapter resolves the highest supported profile (`baseline`, `review`, or `adversarial`). Supply `x-host-command-map` for any capability whose command is host-specific:
 
@@ -131,7 +131,7 @@ The `scripts/` are stdlib python (`gate_store.py`, `gate_receipts.py`, `gate_con
 - `enforce-sdlc-gates.py` (PreToolUse on `Bash`, plus `Monitor` and MCP PR tools) — blocks every PR path `pr_paths.py` recognizes until all required gates for the branch's tier pass. On a receipt-backed cycle it also blocks when a commit has landed since the last review gate, naming the stale gates and pointing at `--carry`. Opt-in: no cycle for the branch → allowed (an MCP PR says so, since a branch pushed only through MCP never arms a cycle); an unreadable store fails closed.
 - `block-direct-gate-record.py` (PreToolUse on `Bash` and `Monitor`) — blocks manual `--record` of skill-gated gates (`simplify`, `grumpy-*`) before the command runs, with a message pointing at the skill, and blocks hand-driving `auto-record-skill-gate.py`. It reads argv via `shell_parse.py`, so wrapped forms are caught; anything it can't resolve is left to the store, which refuses it there.
 - `auto-record-skill-gate.py` (PostToolUse Skill) — records the matching gate after `/grumpy:simplify`, `/grumpy:review`, `/grumpy:imagine`, `/grumpy:fix`. On a receipt-backed cycle it records only once the pass's receipt exists; `--verify` and the receipt sweep reach the same `authorized=True` recorder. It skips when the Skill call itself reported an error, and redirects (rather than silently no-oping) a stale invocation of an old, renamed skill name (`gate_store.RENAMED_SKILLS`). Note what it can and cannot attest: PostToolUse fires when the *tool* returns, and a Skill call returns the skill's instructions — so this proves the skill was invoked, not that the agent then followed it. The guard stops an agent talking itself past its own process gate; it is not adversarial. When the current branch has no cycle it will adopt a cycle from another checked-out branch only if there is exactly one candidate — a gate stamped on the wrong branch cannot be corrected. Recording `simplify` or either fix gate also clears any already-recorded `tests`/`lint`/`typecheck` (`gate_store.CODE_MUTATING_GATES`) — those three pass by editing code, so a bash-gate stamp from before the edit no longer verifies anything, and the hook surfaces the clear loudly rather than leaving it to `--status` to notice later. **Receipt-backed cycles** (every cycle created since 4.14.0): the Skill event fires when the instructions load, before the work, so it records only when the pass's receipt already exists; in practice `--verify` or the Stop sweep records the gate.
-- `sweep-skill-receipts.py` (Stop; pi `agent_end`) — at the end of each turn, records every skill gate whose grumpy receipt is already on disk and names the branch's HEAD or an ancestor of it (a later fix may have committed). It says so when the store can't be read. Never blocks, never touches a legacy cycle.
+- `sweep-skill-receipts.py` (Stop; pi `agent_end`; OpenCode `session.idle`) — at the end of each turn, records every skill gate whose grumpy receipt is already on disk and names the branch's HEAD or an ancestor of it (a later fix may have committed). It says so when the store can't be read. Never blocks, never touches a legacy cycle.
 - `auto-init-gate-cycle.py` (PostToolUse Bash) — starts a gate cycle on the first `git commit` to a non-default branch, which is what makes enforcement opt-out rather than opt-in. Defaults to `small-medium`, auto-downgraded to `tiny` when every file changed since `main`/`master` confidently matches a docs/text/asset allowlist (conservative by construction — an unrecognized extension or an undeterminable diff keeps `small-medium`). It announces the arming (exit 2 — visible, non-blocking; the commit already ran), because for anyone who never runs `/sdlc:gate` that is the only notice of which tier landed and how to widen or narrow it. A commit that leaves the branch with *no* cycle says so the same way; genuinely routine outcomes stay quiet.
 
 - `pre-push.py` (git pre-push, installed by `install-pre-push.py`) — the host-agnostic floor: for each branch pushed, the same missing/stale check the PR hook runs, so a PR opened by a script, an alias, another tool or the web UI after a push still meets it. Warns by default; `git config sharpen.prePush block` makes it refuse the push (one-shot escape: `SDLC_ALLOW_PUSH=1 git push`), `off` silences it. Even in block mode it lets the push through, with a message, when the gate store is unreadable or the script itself fails: a push hook must never wedge a push, and the PR hook still fails closed on the same store. A `git push origin HEAD` resolves to the checked-out branch. It reaches an instructions-only host only where the sdlc scripts are installed on the machine and the shim is in the repo (for example by a Claude Code, Codex or pi session); `npx skills add` ships no scripts. `install-pre-push.py` writes a path-free shim to the repo's common hooks dir (all worktrees), atomically, and records the scripts dir in `git config sharpen.sdlcScripts`; every `/sdlc:gate` run and every auto-armed cycle run it, so the path refreshes after a plugin update. The shim fails open when `python3` isn't on the hook's PATH. It never overwrites another hook: when husky or `core.hooksPath` own the hooks it prints a chain line (safe under `sh -e`, and a no-op on machines without sdlc), and when lefthook does it prints a `lefthook.yml` command with `use_stdin: true`, since lefthook regenerates its hook files and passes stdin only when asked.
@@ -322,6 +322,27 @@ receipt, the gate chain runs `record-gate.py --verify <pass>`, and the
 `GRUMPY_PLUGIN_ROOT` so the passes find `receipt.py`. `--attest` stays the last resort. See [`docs/pi.md`](../../docs/pi.md) for
 the full contract and the flat-name `audit` skill collision in the top-level
 bundle.
+
+## OpenCode support
+
+OpenCode, the agent Ramp's Inspect runs, has no Claude hooks, so this plugin
+ships an OpenCode plugin (`opencode/sdlc.ts`) that does what the pi extension
+does, through the pi extension's own `runHook`:
+
+| Claude hook | OpenCode hook | adapter action |
+|---|---|---|
+| `SessionStart` | plugin init | run `session-start.py` (`SHARPEN_HOST=opencode` is set first) |
+| `PreToolUse` Bash, MCP PR tools | `tool.execute.before` | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; throw on non-zero exit |
+| `PostToolUse` Bash | `tool.execute.after` | run `auto-init-gate-cycle.py`; append its notice to the tool output |
+| `Stop` | `session.idle` event | run `sweep-skill-receipts.py` |
+
+A throw skips the tool call and hands the model the script's message, so a
+denial fails closed with no override prompt. The plugin also sets
+`SDLC_PLUGIN_ROOT` for the bash tool through `shell.env`, and registers this
+plugin's skills and `/sdlc:*` commands from OpenCode's `config` hook. Install
+it by listing `opencode/sdlc.ts`'s absolute path in `opencode.json`'s `plugin`
+array. See [`docs/opencode.md`](../../docs/opencode.md), which also lists what
+was verified live.
 
 ## Composability
 

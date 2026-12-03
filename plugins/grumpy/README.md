@@ -440,6 +440,15 @@ under Claude, and skill-gated gates record from the receipt each pass writes
 excluded because pi skill names are flat and sdlc's `audit` wins the collision;
 install grumpy alone for its `audit` skill.
 
+### OpenCode
+
+`opencode/grumpy.ts` sets `GRUMPY_PLUGIN_ROOT` for OpenCode's bash tool, adds
+each skill directory to OpenCode's `skills.paths`, and registers a
+`/grumpy:<pass>` command per skill. `audit` is left out, as in pi's bundle,
+because sdlc's `audit` has the same flat name. OpenCode's `task` tool can't
+pick a model, so the passes run on the session's model, as on Codex and pi.
+See [`docs/opencode.md`](../../docs/opencode.md).
+
 ## No agent installed (`scripts/oneshot.py`)
 
 With no coding agent at all, the review and imagine passes can still run against a chat

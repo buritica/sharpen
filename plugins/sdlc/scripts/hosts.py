@@ -5,7 +5,7 @@ Two jobs, both deliberately small:
 
 1. `detect_host()` names the host from the environment. An adapter that knows
    its host says so explicitly with `SHARPEN_HOST` (the pi extension exports
-   `SHARPEN_HOST=pi`). Claude Code is recognized by the `CLAUDECODE=1` it
+   `SHARPEN_HOST=pi`, the OpenCode plugin `SHARPEN_HOST=opencode`). Claude Code is recognized by the `CLAUDECODE=1` it
    exports to every process it spawns. Anything else is `unknown`: a guessed
    name is worse than an honest blank, because the capability manifest and the
    auto-init message are built from it. Codex reads the same `hooks/hooks.json`
@@ -31,7 +31,8 @@ HOST_ENV = "SHARPEN_HOST"
 UNKNOWN = "unknown"
 
 # How skill gates (2-6) get recorded once a pass has left its receipt.
-# "automatic": a host event (Claude Code's Stop hook, pi's agent_end) sweeps
+# "automatic": a host event (Claude Code's Stop hook, pi's agent_end,
+# OpenCode's session.idle) sweeps
 # receipts at the end of every turn. "manual": the agent runs
 # `record-gate.py --verify <pass>` itself after each pass. Every host that can
 # run a shell can record; this only says whether it happens on its own.
@@ -87,6 +88,18 @@ HOSTS = {
         "auto_arm": "`tool_result`",
         "recording_cell": "Automatic: `agent_end` sweeps receipts",
         "plugin_root": "Each extension exports `<PLUGIN>_PLUGIN_ROOT`",
+    },
+    "opencode": {
+        # ponytail: names Inspect on its public write-ups only; drop "(Ramp Inspect)" if Inspect is shown not to run OpenCode
+        "label": "OpenCode (Ramp Inspect)",
+        "recording": RECORDING_AUTOMATIC,
+        "install": "`plugin` entries in `opencode.json` (TS plugins)",
+        "pr_block": "`tool.execute.before` on bash and MCP PR tools (every `pr_paths` "
+        "path); fails closed, no override prompt",
+        "pre_push": "Installed by auto-init and `/sdlc:gate`",
+        "auto_arm": "`tool.execute.after`",
+        "recording_cell": "Automatic: `session.idle` sweeps receipts",
+        "plugin_root": "Each plugin exports `<PLUGIN>_PLUGIN_ROOT` through `shell.env`",
     },
     "instructions-only": {
         "label": "Gemini CLI, Cursor, Copilot, `npx skills add`",

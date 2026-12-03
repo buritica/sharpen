@@ -70,6 +70,15 @@ or via the top-level bundle). The extension exports `GUARDRAILS_PLUGIN_ROOT` int
 [`docs/hosts.md`](../../docs/hosts.md)). See
 [`docs/pi.md`](../../docs/pi.md) for the full contract.
 
+## OpenCode support
+
+`opencode/guardrails.ts` runs the same `hooks/_block-main-commits.py` from
+OpenCode's `tool.execute.before` on bash, and throws on a deny, which skips the
+commit and gives the model the reason. There is no override prompt;
+`SDLC_ALLOW_MAIN=1` on the command still bypasses. It also sets
+`GUARDRAILS_PLUGIN_ROOT` for the bash tool and registers the `guard` skill and
+`/sdlc-guardrails:guard`. See [`docs/opencode.md`](../../docs/opencode.md).
+
 ## Tests
 
 The hook has a stdlib test suite (no pip install):

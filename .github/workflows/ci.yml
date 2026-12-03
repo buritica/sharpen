@@ -1,6 +1,6 @@
-# Lint, test, marketplace consistency and the pi extension smoke test. lint,
-# test and marketplace fan through the shared setup workflow; pi sets up its
-# own. Every job runs on every event:
+# Lint, test, marketplace consistency and the TS adapter smoke tests (pi and
+# OpenCode). lint, test and marketplace fan through the shared setup workflow;
+# adapters sets up its own. Every job runs on every event:
 # there is no path filter, because a filter that misses one file the checks
 # depend on (it once missed package.json, pyproject.toml and schemas/) turns
 # into a green ci-pass that validated nothing.
@@ -69,10 +69,11 @@ jobs:
     with:
       command: "python3 scripts/check-marketplace.py"
 
-  # The pi adapters (plugins/*/extensions/*.ts), loaded against a stub pi API
-  # and driven through the real python hooks. Run directly rather than through
-  # run-tests.py's wrapper, which skips when Node is missing.
-  pi:
+  # The TypeScript adapters (pi extensions in plugins/*/extensions/*.ts,
+  # OpenCode plugins in plugins/*/opencode/*.ts), loaded against stub host APIs
+  # and driven through the real python hooks. --require-node fails where
+  # run-tests.py's run of the same wrapper would skip for a missing Node.
+  adapters:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -83,17 +84,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: pi extension smoke test
-        run: >-
-          node --experimental-strip-types --no-warnings
-          --import ./scripts/tests/pi/register.mjs
-          --test scripts/tests/pi/extensions.test.mjs
+      - name: pi and OpenCode adapter smoke tests
+        run: python3 scripts/tests/test_ts_adapters.py --require-node
 
   # Aggregator and the one required check: always runs, fails if any job it
   # needs failed, was cancelled, timed out or was skipped. Nothing is
   # path-gated any more, so a skip means something went wrong.
   ci-pass:
-    needs: [lint, test, marketplace, pi]
+    needs: [lint, test, marketplace, adapters]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

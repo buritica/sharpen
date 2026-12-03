@@ -92,6 +92,16 @@ Under pi the gate confirmations are **replicated**, not dropped: when a hook den
 
 Two gaps are inherent to pi, documented in [`docs/pi.md`](docs/pi.md): pi has no `Skill` tool, so skill-gated gates record from grumpy receipts via `record-gate.py --verify` (and the extension's `agent_end` sweep), the same path every non-Claude host uses; and pi skills are flat-named, so the top-level bundle keeps sdlc's `audit` and drops grumpy's (install grumpy alone for it).
 
+## OpenCode (and Ramp Inspect) support
+
+[OpenCode](https://opencode.ai), the open-source agent that Ramp's Inspect runs in its sandboxes, gets the same treatment: one small OpenCode plugin per sharpen plugin, which maps OpenCode's `tool.execute.before`, `tool.execute.after` and `session.idle` hooks onto the same python scripts. Clone sharpen and list the plugin files in `opencode.json`:
+
+```json
+{ "plugin": ["/abs/path/sharpen/plugins/sdlc/opencode/sdlc.ts", "/abs/path/sharpen/plugins/grumpy/opencode/grumpy.ts"] }
+```
+
+The plugins register their own skills and `/sdlc:*`, `/grumpy:*` commands, so nothing is copied into the repo. A gate denial fails closed, with no override prompt, which suits a background agent. [`docs/opencode.md`](docs/opencode.md) has the event mapping, what was verified live, and the open questions about Inspect itself.
+
 ## Pairs with ponytail
 
 [ponytail](https://github.com/DietrichGebert/ponytail) shapes code *before* the gate chain ever sees it — an external peer plugin, nothing from it vendored here. `grumpy` honors its `ponytail:` comment convention as documented debt, and `/grumpy:fix` can defer non-critical findings into a marker instead of fixing everything at review time. Neither plugin requires the other; skip ponytail entirely and deferral still works exactly the same way.

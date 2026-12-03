@@ -24,9 +24,10 @@ provenance (`transcribed/codex`, `recorded/codex`):
 | `claude` | Claude Code hooks reference (input fields for PreToolUse and PostToolUse on `Bash`) | `tool_response` is the Bash tool's `{stdout, stderr, interrupted, isImage}` object; it has no `is_error` |
 | `codex` | Codex CLI hooks reference, plus the live check in [`plugins/sdlc/README.md`](../../../../plugins/sdlc/README.md#codex-cli-support) that the same `hooks/hooks.json` and `Bash` matcher fire on Codex | `tool_response` is transcribed as a plain string, which also exercises the hooks' non-dict path. `model` and `turn_id` are Codex-only extras |
 
-pi has no fixtures here: its extensions build the payload themselves, and
-[`../../pi/extensions.test.mjs`](../../pi/extensions.test.mjs) checks that
-mapping end to end.
+pi and OpenCode have no fixtures here: their adapters build the payload
+themselves, and [`../../pi/extensions.test.mjs`](../../pi/extensions.test.mjs)
+and [`../../opencode/plugins.test.mjs`](../../opencode/plugins.test.mjs) check
+that mapping end to end.
 
 ## Adding a recorded payload
 

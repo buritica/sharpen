@@ -12,6 +12,7 @@ what each host actually does, so nobody has to infer it from the code.
 | Claude Code | Plugin marketplace | PreToolUse hook on Bash, Monitor and MCP PR tools (every `pr_paths` path) | Installed by auto-init and `/sdlc:gate` | PostToolUse hook | Automatic: `Stop` hook sweeps receipts | `${CLAUDE_PLUGIN_ROOT}` filled in at load (braced only) |
 | Codex CLI | Reads the same `hooks/hooks.json` | PreToolUse hook on every `pr_paths` path; Bash verified live, MCP unverified | Installed by auto-init and `/sdlc:gate` | PostToolUse hook, verified live | `--verify` after each pass; `Stop` hook unverified | Substitution in skill text unverified |
 | pi | `pi install` (TS extensions) | `tool_call` on bash and MCP PR tools (every `pr_paths` path); a TUI human can override, headless fails closed | Installed by auto-init and `/sdlc:gate` | `tool_result` | Automatic: `agent_end` sweeps receipts | Each extension exports `<PLUGIN>_PLUGIN_ROOT` |
+| OpenCode (Ramp Inspect) | `plugin` entries in `opencode.json` (TS plugins) | `tool.execute.before` on bash and MCP PR tools (every `pr_paths` path); fails closed, no override prompt | Installed by auto-init and `/sdlc:gate` | `tool.execute.after` | Automatic: `session.idle` sweeps receipts | Each plugin exports `<PLUGIN>_PLUGIN_ROOT` through `shell.env` |
 | Gemini CLI, Cursor, Copilot, `npx skills add` | Generated SKILL.md only | None | Only if the sdlc scripts are on the machine and a native host installed the shim in the repo | None | None (no scripts ship) | Unset; skills that run scripts can't |
 <!-- hosts:end -->
 
@@ -30,7 +31,7 @@ one open pi question under [Verifying pi](#verifying-pi).
 
 ## What every native host gets
 
-On Claude Code, Codex and pi:
+On Claude Code, Codex, pi and OpenCode:
 
 - Opening a PR is blocked until the gate cycle is complete, on every path
   `plugins/sdlc/scripts/pr_paths.py` recognizes: `gh pr create`/`gh pr new`,
@@ -78,15 +79,15 @@ The session-start adapter (`plugins/sdlc/scripts/session-start.py`) names the
 host and writes `.sharpen/data/capabilities.<host>.json`:
 
 1. `SHARPEN_HOST`, when an adapter sets it. The pi extension exports
-   `SHARPEN_HOST=pi`.
+   `SHARPEN_HOST=pi`, and the OpenCode sdlc plugin `SHARPEN_HOST=opencode`.
 2. `CLAUDECODE=1`, which Claude Code exports to every process it starts:
    `claude-code`.
 3. Otherwise `unknown`. Codex has no confirmed signal yet, so it reports
    `unknown` and is told to run `--verify` by hand. To name a host yourself,
    export `SHARPEN_HOST` before starting it.
 
-The `SHARPEN_HOST` values that change behavior are `claude-code`, `codex` and
-`pi`. Any other well-formed value (letters, digits, `.` and `-`, up to 64
+The `SHARPEN_HOST` values that change behavior are `claude-code`, `codex`,
+`pi` and `opencode`. Any other well-formed value (letters, digits, `.` and `-`, up to 64
 characters, case folded to lowercase) is accepted as a label: it
 gets its own manifest file and manual recording, like `unknown`. A malformed
 value is treated as `unknown`. Don't use `claude`: it writes
@@ -133,6 +134,9 @@ Why this shape:
   shared `CLAUDE_PLUGIN_ROOT` would point every plugin at whichever extension
   set it last, so each extension exports its own variable and none sets the
   shared one.
+- **OpenCode** does no substitution either, and also runs every plugin in one
+  process. Each plugin sets its own variable through OpenCode's `shell.env`
+  hook, which reaches every shell the bash tool starts (verified live).
 - **Codex** fills in `${CLAUDE_PLUGIN_ROOT}` in hook commands (verified live).
   Whether it does the same in skill text is unverified.
 
@@ -216,3 +220,16 @@ One pi behaviour is unverified:
    once interactively and once headless. It passes if the file exists both
    times. As with Codex check 5, nothing depends on it since grumpy 2.15; it
    says whether an older grumpy works there.
+
+## Verifying OpenCode
+
+The plumbing was checked live on OpenCode 1.19.6 with a scripted mock model;
+[`opencode.md`](opencode.md#what-was-verified) lists what passed. Still open:
+
+1. **A real model through the chain.** With sharpen's plugins listed in
+   `opencode.json`, ask a real model for a small change on a feature branch,
+   then `/sdlc:gate`. It passes when every gate records (`record-gate.py
+   --status`) and `gh pr create` goes through only after that.
+2. **MCP PR tools.** With a GitHub MCP server configured, ask the model to
+   open a PR through it on an ungated branch. It passes when the call is
+   refused with the missing gates.
