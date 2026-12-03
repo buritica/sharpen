@@ -46,16 +46,15 @@ SHARPEN_ENTRY = re.compile(
 )
 
 
-def plugin_paths(guardrails=False, plugins_dir=PLUGINS_DIR):
+def plugin_paths(guardrails=False):
     return [
-        os.path.join(plugins_dir, name, "opencode", f)
+        os.path.join(PLUGINS_DIR, name, "opencode", f)
         for name, f in CORE + (GUARDRAILS if guardrails else ())
     ]
 
 
-def global_config(env=None):
-    env = os.environ if env is None else env
-    base = env.get("XDG_CONFIG_HOME") or os.path.join(
+def global_config():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
         os.path.expanduser("~"), ".config"
     )
     return os.path.join(base, "opencode", "opencode.json")

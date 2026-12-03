@@ -117,6 +117,18 @@ class InstallOpencodeTest(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), text)
 
+    def test_a_json_array_is_never_rewritten(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, "[]")
+        r = self.run_cli("--config", path)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not a JSON object", r.stderr)
+
+    def test_check_names_a_plugin_file_missing_on_disk(self):
+        gone = os.path.join(self.dir, "plugins", "sdlc", "opencode", "sdlc.ts")
+        problems = inst.check({"plugin": [gone]}, [gone])
+        self.assertEqual(problems, ["missing on disk: " + gone])
+
     def test_a_projects_jsonc_is_left_alone(self):
         jsonc = os.path.join(self.dir, "opencode.jsonc")
         self.write(jsonc, "{}")
