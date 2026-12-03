@@ -90,6 +90,7 @@ HOSTS = {
         "plugin_root": "Each extension exports `<PLUGIN>_PLUGIN_ROOT`",
     },
     "opencode": {
+        # ponytail: names Inspect on its public write-ups only; drop "(Ramp Inspect)" if Inspect is shown not to run OpenCode
         "label": "OpenCode (Ramp Inspect)",
         "recording": RECORDING_AUTOMATIC,
         "install": "`plugin` entries in `opencode.json` (TS plugins)",

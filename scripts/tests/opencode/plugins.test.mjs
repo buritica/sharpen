@@ -13,7 +13,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PLUGINS = join(ROOT, "plugins");
 const RECORD = join(PLUGINS, "sdlc", "scripts", "record-gate.py");
+const RECEIPT = join(PLUGINS, "grumpy", "scripts", "receipt.py");
 const GUARD_CONFIG = join(PLUGINS, "sdlc-guardrails", "hooks", "_guardrails_config.py");
 const MAIN = "ma" + "in"; // split so the guardrails hook never sees a literal
 
@@ -33,6 +34,23 @@ function tmp(prefix) {
 
 function git(repo, ...args) {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+}
+
+/** Run `fn` with no `python3` on PATH, so every hook spawn fails. */
+async function withoutPython(fn) {
+  const path = process.env.PATH;
+  process.env.PATH = tmp("oc-nopy-");
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+/** The gates recorded for `branch` in the test's store. */
+function gatesOf(branch) {
+  if (!existsSync(gatesPath)) return {};
+  return JSON.parse(readFileSync(gatesPath, "utf8"))[branch]?.gates ?? {};
 }
 
 function makeRepo(branch) {
@@ -136,8 +154,11 @@ test("sdlc: plugin init writes the opencode capability manifest", async () => {
 });
 
 test("sdlc: tools other than bash and MCP PR tools are ignored", async () => {
-  const h = await hooks("sdlc", makeRepo("feature/a"));
-  await h["tool.execute.before"](call("read"), { args: { filePath: "x" } });
+  // An incomplete cycle, so a gated call would throw: `read` must not be gated.
+  const repo = makeRepo("feature/a");
+  execFileSync("python3", [RECORD, "--init", "tiny"], { cwd: repo, env: process.env });
+  const h = await hooks("sdlc", repo);
+  await h["tool.execute.before"](call("read"), { args: { filePath: "x", command: "gh pr create" } });
 });
 
 test("sdlc: gh pr create with no gate cycle is allowed (opt-in)", async () => {
@@ -204,9 +225,33 @@ test("sdlc: non-commit bash output is left alone", async () => {
 });
 
 test("sdlc: session.idle runs the receipt sweep; other events don't", async () => {
-  const h = await hooks("sdlc", makeRepo("feature/sweep"));
-  await h.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+  const branch = "feature/sweep";
+  const repo = makeRepo(branch);
+  execFileSync("python3", [RECORD, "--init", "small-medium"], { cwd: repo, env: process.env });
+  // A simplify receipt on HEAD, the way a finished pass leaves one.
+  const dir = join(repo, ".sharpen", "grumpy", ...branch.split("/"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(repo, ".sharpen", "grumpy", ".gitignore"), "*\n");
+  writeFileSync(join(dir, "simplify.md"), "# Simplify\n");
+  execFileSync("python3", [RECEIPT, "simplify", "--worktree", repo], { env: process.env });
+
+  const h = await hooks("sdlc", repo);
   await h.event({ event: { type: "message.updated", properties: {} } });
+  assert.equal(gatesOf(branch).simplify, undefined, "a non-idle event ran the sweep");
+  await h.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+  assert.ok(gatesOf(branch).simplify, "session.idle did not record the receipt's gate");
+});
+
+test("sdlc: a gate script that can't run lets bash through, and says so", async () => {
+  const repo = makeRepo("feature/nopy");
+  execFileSync("python3", [RECORD, "--init", "tiny"], { cwd: repo, env: process.env });
+  const h = await hooks("sdlc", repo);
+  const out = { title: "", output: "ok", metadata: { exit: 0 } };
+  await withoutPython(async () => {
+    await h["tool.execute.before"](call("bash", "c9"), bashArgs("gh pr create --fill"));
+    await h["tool.execute.after"]({ ...call("bash", "c9"), args: { command: "gh pr create --fill" } }, out);
+  });
+  assert.match(out.output, /^ok\n\n\[sharpen\] enforce-sdlc-gates\.py could not run \(exit 1\), so this call was not checked/);
 });
 
 // --- guardrails --------------------------------------------------------------
@@ -216,6 +261,19 @@ test("guardrails: commit on a protected default branch throws", async () => {
   execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
   const h = await hooks("guard", repo);
   await assert.rejects(h["tool.execute.before"](call("bash"), bashArgs(`git -C ${repo} commit -m wip`)));
+});
+
+test("guardrails: a guard that can't run lets the commit through, and says so", async () => {
+  const repo = makeRepo(null);
+  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
+  const h = await hooks("guard", repo);
+  const command = `git -C ${repo} commit -m wip`;
+  const out = { title: "", output: "ok", metadata: { exit: 0 } };
+  await withoutPython(async () => {
+    await h["tool.execute.before"](call("bash", "c8"), bashArgs(command));
+  });
+  await h["tool.execute.after"]({ ...call("bash", "c8"), args: { command } }, out);
+  assert.match(out.output, /^ok\n\n\[sharpen\] the main-branch guard could not run \(exit 1: .*\), so this command was not checked\.$/s);
 });
 
 test("guardrails: commit on a feature branch, or an unprotected repo, is allowed", async () => {

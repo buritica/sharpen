@@ -11,8 +11,9 @@
  *
  * Event mapping (see docs/opencode.md; confirmed live on OpenCode 1.19.6):
  *   SessionStart      -> plugin init                 -> session-start.py
- *   PreToolUse Bash   -> `tool.execute.before` bash  -> enforce-sdlc-gates.py
- *   PreToolUse MCP    -> `tool.execute.before` on    -> block-direct-gate-record.py
+ *   PreToolUse Bash   -> `tool.execute.before` bash  -> enforce-sdlc-gates.py,
+ *                                                      block-direct-gate-record.py
+ *   PreToolUse MCP    -> `tool.execute.before` on    -> enforce-sdlc-gates.py
  *                        `<server>_create_pull_request` / `_create_merge_request`
  *   PostToolUse Bash  -> `tool.execute.after` bash   -> auto-init-gate-cycle.py
  *   Stop              -> `session.idle` event        -> sweep-skill-receipts.py
@@ -21,10 +22,14 @@
  *                        from grumpy receipts, through `--verify` and the
  *                        idle sweep, as on pi.
  *
- * A denial throws from `tool.execute.before`: OpenCode then skips the call and
- * hands the error text to the model as the tool's result. There is no human
- * override prompt, because OpenCode's tool hooks can't ask one and a
- * background agent has nobody to ask: the gate fails closed.
+ * A denial (exit 2, the scripts' deny contract) throws from
+ * `tool.execute.before`: OpenCode then skips the call and hands the error text
+ * to the model as the tool's result. There is no human override prompt,
+ * because OpenCode's tool hooks can't ask one and a background agent has
+ * nobody to ask: the gate fails closed. Any other failure (no `python3`, a
+ * crashed script) does not block, as a non-2 exit doesn't on Claude Code: the
+ * call goes ahead with a notice that it was not checked. Blocking there would
+ * stop every bash call in the session, since the gate runs on all of them.
  *
  * Messages that Claude Code shows the user (an allow-time caveat, the
  * cycle-armed notice) are appended to the tool's output instead, the only
@@ -52,9 +57,14 @@ Object.assign(process.env, ENV);
 // OpenCode names an MCP tool `<server>_<tool>`.
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
+/** The notice for a gate script that could not run (exit 2 is its deny). */
+const notRun = (script: string, r: { exitCode: number; stderr: string }) =>
+  `${script} could not run (exit ${r.exitCode}), so this call was not checked: ${r.stderr.trim() || "no output"}`;
+
 export const SharpenSdlc: Plugin = async ({ directory }) => {
   await runHook("session-start.py", { hook_event_name: "SessionStart", cwd: directory }, directory);
   // Notices to append to a call's output, keyed by callID.
+  // ponytail: an entry leaks when a later plugin denies the call, so `after` never runs; bound the map if one session's denied calls reach the thousands
   const notices = new Map<string, string>();
 
   return {
@@ -75,21 +85,25 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
         cwd: directory,
       };
 
+      const held: string[] = [];
       const enforce = await runHook("enforce-sdlc-gates.py", payload, directory);
-      if (enforce.exitCode !== 0) {
-        // The script's own message already says how to finish the chain.
+      // The script's own message already says how to finish the chain.
+      if (enforce.exitCode === 2) {
         throw new Error(enforce.stderr.trim() || "SDLC gate incomplete. Run /sdlc:gate, then retry.");
       }
+      if (enforce.exitCode !== 0) held.push(notRun("enforce-sdlc-gates.py", enforce));
 
       // Mirror block-direct-gate-record.py's own cheap pre-filter.
       if (isBash && /record-gate|auto-record-skill-gate/.test(command)) {
         const direct = await runHook("block-direct-gate-record.py", payload, directory);
-        if (direct.exitCode !== 0) {
+        if (direct.exitCode === 2) {
           throw new Error(direct.stderr.trim() || "Direct gate recording blocked: run the skill itself.");
         }
+        if (direct.exitCode !== 0) held.push(notRun("block-direct-gate-record.py", direct));
       }
 
-      if (enforce.systemMessage) notices.set(input.callID, enforce.systemMessage);
+      if (enforce.systemMessage) held.push(enforce.systemMessage);
+      if (held.length) notices.set(input.callID, held.join("\n\n[sharpen] "));
     },
 
     "tool.execute.after": async (input, output) => {
