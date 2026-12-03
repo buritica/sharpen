@@ -1707,6 +1707,82 @@ class UsageTest(unittest.TestCase):
         # Codex and pi record no usage by design: no note.
         self.assertEqual(bench._row_notes({"runs": 2, "unpriced": 2}, "codex"), [])
 
+    # Shaped like `opencode run --format json` output on OpenCode 1.19.6.
+    OPENCODE = "\n".join(
+        json.dumps(e)
+        for e in [
+            {"type": "step_start", "part": {"type": "step-start"}},
+            {"type": "tool_use", "part": {"type": "tool", "tool": "task"}},
+            {
+                "type": "step_finish",
+                "part": {
+                    "tokens": {
+                        "input": 100,
+                        "output": 20,
+                        "reasoning": 5,
+                        "cache": {"write": 7, "read": 300},
+                    },
+                    "cost": 0.25,
+                },
+            },
+            {"type": "text", "part": {"type": "text", "text": "## Review\n"}},
+            {"type": "text", "part": {"type": "text", "text": "done"}},
+            {
+                "type": "step_finish",
+                "part": {
+                    "tokens": {
+                        "input": 10,
+                        "output": 2,
+                        "reasoning": 0,
+                        "cache": {"write": 0, "read": 50},
+                    },
+                    "cost": 0.05,
+                },
+            },
+        ]
+    )
+
+    def test_opencode_usage_sums_steps_and_counts_task_calls(self):
+        u = bench.parse_usage("opencode", "noise\n" + self.OPENCODE)
+        self.assertAlmostEqual(u["cost_usd"], 0.30)
+        self.assertEqual(u["input_tokens"], 110)
+        self.assertEqual(u["output_tokens"], 27)
+        self.assertEqual(u["cache_read_tokens"], 350)
+        self.assertEqual(u["cache_write_tokens"], 7)
+        self.assertEqual(u["tokens"], 110 + 27 + 350 + 7)
+        self.assertEqual(u["turns"], 2)
+        self.assertEqual(u["subagents"], 1)
+        # The subagent's own steps aren't in the stream.
+        self.assertTrue(u["partial"])
+        self.assertEqual(bench.observed_mode("opencode", u), "single")
+        self.assertEqual(
+            bench.output_text("opencode", self.OPENCODE), "## Review\ndone"
+        )
+
+    def test_opencode_usage_missing_or_malformed(self):
+        self.assertIsNone(bench.parse_usage("opencode", "plain text"))
+        bad = json.dumps(
+            {"type": "step_finish", "part": {"tokens": {"input": 1}, "cost": 0}}
+        )
+        u = bench.parse_usage("opencode", bad)
+        self.assertIsNone(u["tokens"])
+        self.assertIsNone(u["cost_usd"])
+        self.assertTrue(u["partial"])
+        # Plain output passes through when there are no events.
+        self.assertEqual(bench.output_text("opencode", "plain"), "plain")
+
+    def test_opencode_runs_inline_on_stdin(self):
+        argv, stdin = bench.build_command("opencode", "review", "anthropic/m")
+        self.assertEqual(
+            argv,
+            ["opencode", "run", "--format", "json", "--auto", "--model", "anthropic/m"],
+        )
+        self.assertIn("grumpy's review pass", stdin)
+        argv, _ = bench.build_command("opencode", "review")
+        self.assertNotIn("--model", argv)
+        with self.assertRaises(ValueError):
+            bench.build_command("opencode", "review", "m", mode="single")
+
     def test_codex_and_pi_report_nothing(self):
         self.assertIsNone(bench.parse_usage("codex", self.CLAUDE))
         self.assertIsNone(bench.parse_usage("pi", self.CLAUDE))

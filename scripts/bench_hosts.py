@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host profiles for scripts/bench-grumpy.py: how each host runs a pass.
 
-Claude Code, Codex and pi run grumpy's pass as an agent; `oneshot` runs
+Claude Code, Codex, pi and OpenCode run grumpy's pass as an agent; `oneshot` runs
 grumpy's own scripts/oneshot.py against a chat API with no agent. Building
 the command line (including the system-prompt hint a pinned --mode adds),
 hashing the prompt files, naming what ran, and reading what a run spent and
@@ -27,9 +27,12 @@ GRUMPY = os.path.join(ROOT, "plugins", "grumpy")
 # `{prompt}` is the argv slot for native invocation; inline invocation sends
 # the prompt on stdin. The codex flags (exec, --model, --sandbox
 # workspace-write, --skip-git-repo-check, `-` for stdin) match OpenAI's Codex
-# CLI docs as of 2026-11-22; the pi flags match docs.pi.dev. Neither has had a
-# live run yet, so their `verified` is False below and results record
-# `flags_verified: false`; flip it here after a live run confirms them.
+# CLI docs as of 2026-11-22; the pi flags match docs.pi.dev. The opencode
+# flags (run, --format json, --model, --auto, the prompt on stdin) were run on
+# OpenCode 1.19.6 against a mock model on 2026-12-03, but no real pass has run
+# on it. None of the three has had a live pass yet, so their `verified` is
+# False below and results record `flags_verified: false`; flip it here after a
+# live run confirms them.
 # --cmd overrides any of them without a code change, and `commands` prints
 # exactly what would run. `oneshot` is no agent: it runs grumpy's own
 # scripts/oneshot.py from this checkout against a chat API (`--provider`,
@@ -112,6 +115,23 @@ HOSTS = {
         "inline": ["pi", "--print", "--no-session", "--model", "{model}"],
         "verified": False,
     },
+    "opencode": {
+        "binary": "opencode",
+        "default_invoke": "inline",
+        # --auto approves permission asks a headless run can't answer (it
+        # runs in a throwaway fixture copy); --format json prints the events
+        # parse_usage reads.
+        "inline": [
+            "opencode",
+            "run",
+            "--format",
+            "json",
+            "--auto",
+            "--model",
+            "{model}",
+        ],
+        "verified": False,
+    },
     "oneshot": {
         "binary": sys.executable,
         "default_invoke": "native",
@@ -131,8 +151,8 @@ HOSTS = {
 # command (headless Claude Code has often run the passes itself; with
 # subagents, review picks single or fanout by diff size), so an unpinned bench
 # may not measure the path you care about. `inline`, `single` and `fanout`
-# pin it with a line appended to Claude Code's system prompt. Codex, pi and
-# oneshot have one way to run, so only `auto` applies there.
+# pin it with a line appended to Claude Code's system prompt. Codex, pi,
+# OpenCode and oneshot have one way to run, so only `auto` applies there.
 MODES = ("auto", "inline", "single", "fanout")
 _HAS_AGENTS = "This harness supports subagents: the Agent tool is available. "
 MODE_HINTS = {
@@ -274,7 +294,30 @@ def output_text(host, stdout):
         data = _claude_json(stdout)
         if data is not None:
             return data.get("result") or ""
+    if host == "opencode":
+        events = _opencode_events(stdout)
+        if events:
+            return "".join(
+                e["part"].get("text") or "" for e in events if e.get("type") == "text"
+            )
     return stdout
+
+
+def _opencode_events(stdout):
+    """The JSON events `opencode run --format json` prints, one per line;
+    lines that aren't an event object are skipped."""
+    events = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and isinstance(e.get("part"), dict):
+            events.append(e)
+    return events
 
 
 def _claude_json(stdout):
@@ -311,7 +354,7 @@ _CLAUDE_TOKEN_KEYS = (
 )
 # Hosts whose runs are expected to record usage; a row from one of them with
 # none is a broken measurement, not a host that can't say.
-USAGE_HOSTS = {"claude", "oneshot"}
+USAGE_HOSTS = {"claude", "oneshot", "opencode"}
 # Claude Code's per-subagent aliases: a model the analysis role can be pinned to.
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus")
 
@@ -329,8 +372,12 @@ def parse_usage(host, stdout, stderr=""):
     with None for what a host doesn't say. Claude Code reports all of it in
     its JSON result (`models` maps each model to its tokens and cost, so the
     session and its subagents show apart). oneshot logs each call's total
-    tokens on stderr and no cost. Codex and pi print no usage in the mode the
-    bench runs them, so they record None.
+    tokens on stderr and no cost. OpenCode's JSON events carry tokens and
+    cost on each `step_finish`, summed here; a subagent's steps run in their
+    own session and are not in the stream, so `subagents` counts `task` tool
+    calls and the totals cover the main session only (`partial` says so when
+    there were any). Codex and pi print no usage in the mode the bench runs
+    them, so they record None.
 
     A count the host should have reported and didn't is None, never 0: a
     missing `modelUsage` or a renamed key must not read as a free run.
@@ -368,6 +415,8 @@ def parse_usage(host, stdout, stderr=""):
             "models": models,
             "partial": not complete,
         }
+    if host == "opencode":
+        return _opencode_usage(_opencode_events(stdout))
     if host == "oneshot":
         counts = [int(n) for n in _ONESHOT_TOKENS.findall(stderr)]
         if not counts:
@@ -391,6 +440,63 @@ def parse_usage(host, stdout, stderr=""):
     return None
 
 
+def _opencode_usage(events):
+    # ponytail: OpenCode reports cost 0 for a model it has no price for, so that run reads as free; count cost 0 with tokens > 0 as unpriced once an OpenCode bench row shows $0.00
+    steps = [e["part"] for e in events if e.get("type") == "step_finish"]
+    if not steps:
+        return None
+    totals = dict.fromkeys(("input", "output", "reasoning", "read", "write"), 0)
+    cost = 0.0
+    complete = True
+    for s in steps:
+        t = s.get("tokens") if isinstance(s.get("tokens"), dict) else {}
+        cache = t.get("cache") if isinstance(t.get("cache"), dict) else {}
+        row = {
+            "input": _count(t.get("input")),
+            "output": _count(t.get("output")),
+            "reasoning": _count(t.get("reasoning")),
+            "read": _count(cache.get("read")),
+            "write": _count(cache.get("write")),
+        }
+        if None in row.values() or not isinstance(s.get("cost"), (int, float)):
+            complete = False
+            continue
+        for k, v in row.items():
+            totals[k] += v
+        cost += s["cost"]
+    tasks = sum(
+        1
+        for e in events
+        if e.get("type") == "tool_use" and e["part"].get("tool") == "task"
+    )
+    # ponytail: the all-None dict repeats the complete one's keys; share one builder when a third host parses usage
+    if not complete:
+        return {
+            "cost_usd": None,
+            "tokens": None,
+            "input_tokens": None,
+            "cache_read_tokens": None,
+            "cache_write_tokens": None,
+            "output_tokens": None,
+            "turns": len(steps),
+            "subagents": tasks,
+            "models": {},
+            "partial": True,
+        }
+    return {
+        "cost_usd": cost,
+        "tokens": sum(totals.values()),
+        "input_tokens": totals["input"],
+        "cache_read_tokens": totals["read"],
+        "cache_write_tokens": totals["write"],
+        "output_tokens": totals["output"] + totals["reasoning"],
+        "turns": len(steps),
+        "subagents": tasks,
+        "models": {},
+        "partial": tasks > 0,
+    }
+
+
 def observed_mode(host, usage):
     """How the pass actually ran: `inline` when Claude Code spawned no
     subagent, `single` when it spawned one (review's single path), `fanout`
@@ -398,6 +504,7 @@ def observed_mode(host, usage):
     The count is ambiguous: a single-path review whose one agent failed or
     was rate-limited may be rerun once (review.md's Model paragraph), which
     spawns a second subagent and reads as `fanout` here.
+    On OpenCode the count is the `task` tool calls in its JSON events.
     On Claude Code this reads `subagent_stats.spawned` from the JSON result
     and nothing else; when that key is absent the mode is None, and the
     summary says so under the table."""

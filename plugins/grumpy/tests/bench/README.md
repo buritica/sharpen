@@ -55,7 +55,8 @@ and review's opus subagents show apart), its turns and how many subagents it sta
 done` lines only, so a quoted provider error is never counted), and no cost. Its
 aggregation call is not counted yet: `oneshot.py` logs no usage for it, so oneshot token
 totals run low by that one call. A run where only some calls reported tokens is marked
-`partial` and noted under the table. Codex and pi print no usage in the mode the bench
+`partial` and noted under the table. OpenCode reports its main session's tokens and cost.
+Codex and pi print no usage in the mode the bench
 runs them, so their runs record none. A count Claude Code should have reported and
 didn't (no `modelUsage`, a renamed or null key) is recorded as missing, never as 0, and
 a Claude or oneshot row where no run recorded usage gets a note. A Claude Code run
@@ -146,9 +147,10 @@ permission setup as much as on the prompt.
 | Claude Code | `claude [--append-system-prompt <mode hint>] -p --plugin-dir plugins/grumpy … --output-format json [--model M] /grumpy:review`, so the working tree's prompts run, not the installed plugin. Its `<label>.log` holds the one JSON result line, with the report in `result` | yes |
 | Codex | `codex exec --sandbox workspace-write --skip-git-repo-check -`, with the pass's `SKILL.md` sent on stdin | match OpenAI's docs, no live run yet |
 | pi | `pi --print --no-session`, with the pass's `SKILL.md` sent on stdin | match pi's docs, no live run yet |
+| OpenCode | `opencode run --format json --auto [--model provider/model]`, with the pass's `SKILL.md` sent on stdin; tokens and cost come from the `step_finish` events, and a subagent's spend isn't in the stream, so a run that used one is `partial` | ran against a mock model on OpenCode 1.19.6; no real pass yet |
 | oneshot | `python3 plugins/grumpy/scripts/oneshot.py <pass> --provider <p> --model <m>`, this checkout's script against a chat API, no agent | yes (this repo's own script, run end to end against a stub server in the tests); no real-model run recorded yet |
 
-Codex and pi get the skill body inline because skill discovery differs per host and
+Codex, pi and OpenCode get the skill body inline because skill discovery differs per host and
 version, and inlining makes the run independent of what is installed. `--invoke inline`
 does the same on Claude Code. `--cmd` replaces the whole command line (`{model}`,
 `{grumpy}`, `{claude_tools}` and `{prompt}` are substituted; `{model}` must be its own
@@ -156,7 +158,10 @@ token after its flag, so both drop when no model is given), so a wrong flag can 
 without a code change. Claude Code runs get `acceptEdits` plus an allowlist of what a
 review or imagine pass needs (git, python3, read-only file tools, file writes scoped to
 the report folder with `Edit(.sharpen/grumpy/**)`, Agent), not a permission bypass; Codex runs in its
-`workspace-write` sandbox inside the temp repo.
+`workspace-write` sandbox inside the temp repo. OpenCode runs get `--auto`, which approves
+any permission prompt a headless run can't answer. The run happens in a throwaway copy
+of the fixture, but `--auto` is not a sandbox: the agent's shell can reach anything your
+user can, so bench OpenCode where that is acceptable.
 
 `oneshot` is not an agent: the bench runs grumpy's `scripts/oneshot.py` from this checkout in
 the temp repo (the host profiles live in `scripts/bench_hosts.py`), which calls the chat API itself (see grumpy's README, "No agent installed").
@@ -199,7 +204,7 @@ Before you run it:
   working tree's grumpy but doesn't unload an installed one, and your installed hooks
   and settings run in the bench session too. Bench where grumpy isn't installed, or
   compare only runs made on the same machine with the same installs.
-- `--invoke native` exists only for Claude Code; Codex and pi always run inline.
+- `--invoke native` exists only for Claude Code; Codex, pi and OpenCode always run inline.
 - **On Claude Code, `--model` is the model review's passes run on, in every mode.**
   Inline, the session runs the passes itself, so they run on `--model`. Fanned out,
   review dispatches them on `models.yaml`'s `analysis` role, so when `--model` is a
