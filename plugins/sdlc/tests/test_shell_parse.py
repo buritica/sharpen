@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "scripts")
@@ -435,6 +436,33 @@ class ResolveWorkdirTest(unittest.TestCase):
 def _parse_only(command, name):
     """invokes() with the pre-filter bypassed — the oracle it must agree with."""
     return any(sp._argv_invokes(a, name.split()) for a in sp.command_segments(command))
+
+
+class EnterToolWorkdirTest(unittest.TestCase):
+    """The hooks chdir into Codex's `tool_input.workdir` before judging. The
+    hook tests in test_gate.py drive the directory cases through the real
+    hooks; these pin the two refusals a hook payload can't reach: a payload
+    that isn't an object, and a directory that exists but can't be entered.
+    Both leave the process where it was."""
+
+    def setUp(self):
+        self.cwd = os.getcwd()
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_a_payload_that_is_not_an_object_changes_nothing(self):
+        for payload in (None, "cwd", [self.d]):
+            self.assertIsNone(sp.enter_tool_workdir(payload), payload)
+        self.assertEqual(os.getcwd(), self.cwd)
+
+    def test_a_directory_that_cannot_be_entered_changes_nothing(self):
+        payload = {"tool_input": {"workdir": self.d}}
+        with mock.patch.object(os, "chdir", side_effect=PermissionError("denied")):
+            self.assertIsNone(sp.enter_tool_workdir(payload))
+        self.assertEqual(os.getcwd(), self.cwd)
 
 
 class PreFilterTest(unittest.TestCase):
