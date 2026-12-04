@@ -24,6 +24,11 @@ command here reads the repo and derives the answer for *that* repo. The files
 under `templates/examples/` are one concrete instantiation, never a thing to
 copy.
 
+`/sdlc:secrets` is the deliberate exception: it is opinionated, with 1Password as
+its one backend and a vault plus a read-only service account per tier. It opens
+with the four rules it enforces, takes the 1Password account from whoever runs
+it, and states its vault names and paths as defaults.
+
 This plugin ships the gate commands **and** their enforcement — gate tracking, the PR-blocking hook, and receipt-based skill-gate recording are pure-python scripts in `scripts/`, wired by `hooks/hooks.json` (auto-loaded). Pair with [sdlc-guardrails](../sdlc-guardrails/) only if you also want opt-in main-branch commit protection.
 
 ## Installation
@@ -49,7 +54,7 @@ claude /plugin install sdlc-guardrails@sharpen
 | `/sdlc:ship` | Push, open PR, optionally merge |
 | `/sdlc:init` | Scaffold the CI pipeline + `ci-pass` required check + changed-files hooks + a reversible deploy workflow |
 | `/sdlc:audit` | Read-only drift report: pipeline + enforcement posture vs the spec |
-| `/sdlc:secrets` | Wire 1Password Environments-based secrets (read-only SA per tier) |
+| `/sdlc:secrets` | Wire 1Password secrets: one vault and one read-only service account per tier |
 | `/sdlc:test-gaps` | Changed source files with no covering test |
 | `/sdlc:test-critique` | Assertions that can't fail, over-mocking, unjustified skips |
 | `/sdlc:test-flake` | Rerun the suite N times to surface intermittent failures |
