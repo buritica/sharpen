@@ -574,6 +574,63 @@ class SummaryCompareTest(unittest.TestCase):
         _, notes = bench.compare(_results({"a/review": {}}), _results({"a/review": {}}))
         self.assertFalse(any("not compared" in n for n in notes))
 
+    def test_a_run_off_its_pinned_model_is_counted_and_noted(self):
+        score = bench.score(KEY, [])
+
+        def run(models):
+            row = {"case": "c", "pass": "review", "score": score}
+            row["analysis"] = "fable"
+            if models is not None:
+                row["usage"] = {"models": dict.fromkeys(models, {})}
+            return row
+
+        runs = [
+            run(["claude-opus-5-5"]),
+            run(["claude-opus-5-5", "claude-fable-5-2"]),
+            run([]),
+            run(None),
+        ]
+        s = bench.summarize(runs)["c/review"]
+        self.assertEqual(s["model_missed"], 1)
+        notes = bench._row_notes(s, "claude")
+        self.assertTrue(any("never reported a model of" in n for n in notes))
+        base = _results({"c/review": {"model_missed": 0}})
+        cand = _results({"c/review": {"model_missed": 1}})
+        _, notes = bench.compare(base, cand)
+        self.assertTrue(any("off the pinned analysis model" in n for n in notes))
+
+    def test_a_changed_model_setup_is_noted(self):
+        base = dict(
+            _results({"a/review": {}}),
+            cli_version="2.1.0",
+            runs=[{"fable_model": "claude-fable-5-1"}, {}],
+        )
+        cand = dict(
+            _results({"a/review": {}}),
+            cli_version="2.2.0",
+            runs=[{"analysis": "fable", "fable_model": "claude-fable-5-2"}],
+        )
+        problems, notes = bench.compare(base, cand)
+        self.assertEqual(problems, [])
+        self.assertIn(
+            "analysis differs (None vs fable): the same row name may measure"
+            " another model",
+            notes,
+        )
+        self.assertTrue(
+            any(
+                "fable_model differs (claude-fable-5-1 vs claude-fable-5-2)" in n
+                for n in notes
+            )
+        )
+        self.assertTrue(any("cli_version differs (2.1.0 vs 2.2.0)" in n for n in notes))
+        # A side with no fable_model (an older run) is not compared on it.
+        del base["runs"]
+        _, notes = bench.compare(base, cand)
+        self.assertFalse(any("fable_model" in n for n in notes))
+        _, notes = bench.compare(cand, cand)
+        self.assertFalse(any("differs" in n for n in notes))
+
     def test_tokens_do_not_compare_across_hosts(self):
         base = dict(_results({"a/review": {"tokens": 1000}}), host="oneshot")
         cand = dict(_results({"a/review": {"tokens": 3000000}}), host="claude")
@@ -1318,6 +1375,34 @@ class RunnerTest(unittest.TestCase):
                 "no-such-case", "review", ["x"], None, self.tmp, "z", args
             )
         self.assertEqual(r["fable_model"], "claude-fable-5-2")
+        # Another host made no Claude Code resolution: no stamp.
+        args.host = "opencode"
+        r = bench._run_labelled(
+            "no-such-case", "review", ["x"], None, self.tmp, "z", args
+        )
+        self.assertNotIn("fable_model", r)
+
+    def test_a_fable_run_records_the_fable_claude_reported(self):
+        args = argparse.Namespace(
+            timeout=5, keep=False, host="claude", analysis="fable"
+        )
+        ran = {
+            "case": "c",
+            "pass": "review",
+            "status": "scored",
+            "usage": {"models": {"claude-opus-5-5": {}, "claude-fable-5-2": {}}},
+        }
+        env = {"ANTHROPIC_DEFAULT_FABLE_MODEL": "claude-fable-5-1"}
+        with mock.patch.dict(os.environ, env):
+            with mock.patch.object(bench, "run_one", return_value=ran):
+                r = bench._run_labelled("c", "review", ["x"], None, self.tmp, "z", args)
+        self.assertEqual(r["fable_model"], "claude-fable-5-2")
+        # No models reported: the environment's pin is the best guess.
+        empty = dict(ran, usage={"models": {}})
+        with mock.patch.dict(os.environ, env):
+            with mock.patch.object(bench, "run_one", return_value=empty):
+                r = bench._run_labelled("c", "review", ["x"], None, self.tmp, "z", args)
+        self.assertEqual(r["fable_model"], "claude-fable-5-1")
 
     def test_analysis_pin_is_written_where_the_passes_read_it(self):
         probe = [sys.executable, "-c", "print(open('.sharpen/models.yaml').read())"]

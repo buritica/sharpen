@@ -30,9 +30,18 @@ cost and about half the false blockers. Scores move 10 to 30 points between repe
 one case, so read the gaps under 5 points as ties. "False blockers" counts findings
 outside a case's key; several were real issues the key doesn't list. Two of the fanout
 runs went inline despite `--fanout`, and are counted under fanout. The `fable` row ran the
-2.21.0 prompt, so compare it with the 52% row; the alias resolved to claude-fable-5-2 on
-Claude Code 2.1.336, and bench runs now record `fable_model` on fable rows.
-`--analysis fable` is new in the bench. Nothing to do on upgrade.
+2.21.0 prompt, so compare it with the 52% row. Its runs' `modelUsage` named
+claude-fable-5-2 (Claude Code 2.1.336).
+
+The bench takes `--analysis fable`, records which Fable ran as `fable_model`, and
+`compare` notes when the analysis pin, the Fable or the CLI version differ between
+baseline and candidate. Before this release `--model fable` didn't pin review's agent,
+so its rows ran Opus agents: don't compare fable rows across the release.
+`compare` against a 2.21.0 single baseline flags this release's blocking-noise rise
+(2.2 to 3.8 per run); that is the trade for the recall above, not a regression.
+
+Upgrade: nothing to do, unless your `.sharpen/models.yaml` names `native: fable`. That
+takes effect only from this release; 2.21.0 ignores the alias and runs Opus.
 
 ## 2.21.0 — OpenCode support
 

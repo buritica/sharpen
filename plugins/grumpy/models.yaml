@@ -28,7 +28,8 @@
 #           sonnet / opus / haiku (each resolves to the 5.5 model) / fable
 #           (resolved to claude-fable-5-2 on Claude Code 2.1.336, 2026-12-04;
 #           older versions may resolve it to Fable 5.1). scripts/bench_hosts.py's
-#           CLAUDE_ALIASES is the same list; test_models_map_is_consistent pins it.
+#           CLAUDE_ALIASES is the same list; keep the two in step (the test checks
+#           only that each role's alias is in CLAUDE_ALIASES).
 #   codex   The model to start a Codex session on for this role. Codex can't
 #           choose a model per subagent, so every pass runs on the session's
 #           model and this column is advice for next time. Ids are from

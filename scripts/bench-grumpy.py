@@ -798,6 +798,11 @@ def _row_notes(s, host):
             " single) reran its agent; check those runs before trusting the"
             " row's mode label"
         )
+    if s.get("model_missed"):
+        notes.append(
+            f"{s['model_missed']} run(s) pinned analysis to an alias Claude never"
+            " reported a model of; the passes ran on another model"
+        )
     return notes
 
 
@@ -853,9 +858,8 @@ def _run_labelled(
         r["variant"] = variant_name(*variant)
     if analysis:
         r["analysis"] = analysis
-    if analysis == "fable" or model == "fable":
-        # which Fable the alias ran is set by this variable (see models.yaml)
-        r["fable_model"] = os.environ.get("ANTHROPIC_DEFAULT_FABLE_MODEL") or "unset"
+    if getattr(args, "host", None) == "claude" and "fable" in (analysis, model):
+        r["fable_model"] = _fable_model(r)
     if mode and mode != "auto":
         r["pinned_mode"] = mode
     s = r.get("score")
@@ -875,6 +879,18 @@ def _run_labelled(
         )
     print(f"[bench] {label}: {r.get('status')}{detail}", file=sys.stderr, flush=True)
     return r
+
+
+def _fable_model(r):
+    """Which Fable a run's `fable` alias resolved to: the fable ids Claude
+    Code reported in `modelUsage`, else ANTHROPIC_DEFAULT_FABLE_MODEL from
+    the bench's environment (Claude Code's version and settings.json env
+    blocks also steer it, and the bench sees neither), else `unset`."""
+    models = (r.get("usage") or {}).get("models") or {}
+    fables = sorted(m for m in models if "fable" in m.lower())
+    return (
+        "+".join(fables) or os.environ.get("ANTHROPIC_DEFAULT_FABLE_MODEL") or "unset"
+    )
 
 
 def _list(arg):

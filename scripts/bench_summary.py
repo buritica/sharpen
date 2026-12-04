@@ -9,6 +9,8 @@ the regressions. Running and scoring stay in bench-grumpy.py. Pure stdlib.
 import collections
 import statistics
 
+from bench_hosts import CLAUDE_ALIASES
+
 
 def _mean(values):
     """statistics.mean, or None when there is nothing to average."""
@@ -62,10 +64,22 @@ def summarize(runs):
                 and r.get("observed_mode")
                 and r["observed_mode"] != r["pinned_mode"]
             ),
+            "model_missed": sum(1 for r in finished if _model_missed(r)),
             "clean_rate": _mean(1.0 if s["clean"] else 0.0 for s in scored),
             "held_back_failures": sum(1 for s in scored if s.get("present")),
         }
     return out
+
+
+def _model_missed(run):
+    """Whether a run pinned `analysis` to a Claude alias and Claude reported
+    models, none of that alias's family: the passes ran on another model. A
+    run with no `usage.models` is unknown, not missed."""
+    alias = run.get("analysis")
+    models = (run.get("usage") or {}).get("models")
+    if alias not in CLAUDE_ALIASES or not models:
+        return False
+    return not any(alias in name.lower() for name in models)
 
 
 def _score_stats(scored):
@@ -157,6 +171,7 @@ def compare(
             f"hosts differ ({baseline.get('host')} vs {candidate.get('host')}):"
             " they count tokens differently, so only cost is compared"
         )
+    notes += _setup_notes(baseline, candidate)
     b, c, matched = _match_variant_rows(b, c)
     notes += [f"{bn}: compared with candidate's {cn}" for bn, cn in matched]
     for name in sorted(set(b) | set(c)):
@@ -252,6 +267,33 @@ def _quality_problems(bs, cs, limits):
     return out
 
 
+def _setup_notes(baseline, candidate):
+    """What changed about the models the runs measured: the analysis pin
+    (meta's --analysis, else what the rows pinned: `--model fable` pins it
+    per row), the Fable the alias resolved to, the host CLI's version. Rows
+    without a field are left out of its set, so an older results.json
+    compares; a side with no `fable_model` at all is not compared on it."""
+    out = []
+    for field in ("analysis", "fable_model", "cli_version"):
+        bv, cv = _setup_value(baseline, field), _setup_value(candidate, field)
+        if field == "fable_model" and (bv is None or cv is None):
+            continue
+        if bv != cv:
+            out.append(
+                f"{field} differs ({bv} vs {cv}): the same row name may measure"
+                " another model"
+            )
+    return out
+
+
+def _setup_value(side, field):
+    """`field` from a results.json's meta, else the rows' values joined."""
+    if side.get(field):
+        return side[field]
+    values = sorted({r[field] for r in side.get("runs", []) if r.get(field)})
+    return ", ".join(values) or None
+
+
 def _run_notes(bs, cs):
     """Notes on how the runs went, not on what they found: wall time and
     whether the passes ran inline, in one subagent or fanned out."""
@@ -262,6 +304,13 @@ def _run_notes(bs, cs):
     # Which modes ran, not how often: counts differ whenever --repeat does.
     if bs.get("modes") and cs.get("modes") and set(bs["modes"]) != set(cs["modes"]):
         notes.append(f"passes ran {_modes(bs)} in baseline, {_modes(cs)} in candidate")
+    if bs.get("model_missed") or cs.get("model_missed"):
+        notes.append(
+            "runs off the pinned analysis model"
+            f" ({bs.get('model_missed', 0)}/{bs['runs']} vs"
+            f" {cs.get('model_missed', 0)}/{cs['runs']}): Claude reported no"
+            " model of the pinned alias's family"
+        )
     return notes
 
 

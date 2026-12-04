@@ -43,7 +43,10 @@ command per pass (keyed `<pass> @model/mode` in an eval), and hashes of the pass
 files and of each case key, so two runs can be told apart later. Each run's entry says
 how every finding was classified (`assigned`), what it spent (`usage`), how its passes
 ran (`observed_mode`), the `analysis` alias it pinned and the `pinned_mode` it asked for,
-if any.
+if any. A Claude Code run on the `fable` alias also records `fable_model`: the Fable ids
+Claude Code reported in `modelUsage`, else `ANTHROPIC_DEFAULT_FABLE_MODEL`, else `unset`.
+`compare` notes when `analysis`, `fable_model` or the CLI version differ between the two
+sides, and the summary notes runs whose pinned alias never showed up in `modelUsage`.
 
 ## Cost, time and how the passes ran
 

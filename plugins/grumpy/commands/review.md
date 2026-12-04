@@ -160,6 +160,7 @@ with the "how to look" list in the template below, found 64% of planted issues a
 $0.81 a run with 3.8 false blockers; fanout, measured on the 2.21.0 prompt, found 68%
 at $1.96 with 6.8. Say which mode ran, and why, in the report's `_Model:_` line.
 
+<!-- ponytail: fanout with the "how to look" list is unmeasured (every fanout agent now reads changed files and their consumers); bench it with --cmd '/grumpy:review --fanout' before trusting fanout's numbers or if large reviews start going partial on rate limits -->
 **If your harness supports spawning independent subagents** (a task/agent
 dispatch primitive that runs separately from this conversation):
 
@@ -187,7 +188,9 @@ Read the role→model map from `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/mod
 rules at the top of that file. When your dispatch primitive takes a
 per-subagent model (Claude Code's Agent tool takes `sonnet`/`opus`/`haiku`/`fable`),
 pass the role's `native` value (for the single agent and for each fanout
-agent alike); if the map can't be read, pass `opus` and say so. When it doesn't, or you run the passes yourself, they run on the
+agent alike); if the map can't be read, pass `opus` and say so. If the override names an alias
+your dispatch primitive doesn't take, ignore that entry, pass the map's own value,
+and say so in the `_Model:_` line. When it doesn't, or you run the passes yourself, they run on the
 session's model. If a pass fails because its model was rejected or
 rate-limited, rerun it once on the session's model and say so. Under single,
 rerun once only the aspects with no `DONE|<ASPECT>` line, keeping the finished
@@ -274,13 +277,12 @@ Example:
 CRIT|client.ts:142|swallows the network error, retry never fires|fact|errors
 NOTE|client.ts:88|this abstraction feels wrong for a single call site|judgment|simplify
 
-Prefer ~15 high-confidence lines over 50 speculative ones. One line per distinct problem: when one spot has two
-things wrong (two failure modes, or a bug and a missing test), write two
-lines. If an area is
-healthy, do not emit a line for it — silence means "nothing found," you do
-not need a line saying so (a single-mode `DONE|<ASPECT>` line is the one
-exception). Do not invent problems. No other output — no
-preamble, no summary, no markdown headers.
+Prefer ~15 high-confidence lines over 50 speculative ones. One line per
+distinct problem: when one spot has two things wrong (two failure modes, or a
+bug and a missing test), write two lines. If an area is healthy, do not emit a
+line for it — silence means "nothing found," you do not need a line saying so
+(a single-mode `DONE|<ASPECT>` line is the one exception). Do not invent
+problems. No other output — no preamble, no summary, no markdown headers.
 ```
 
 Append `(judgment)` after `[agent-aspect]` on a Serious Concerns bullet only
