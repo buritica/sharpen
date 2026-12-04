@@ -10,6 +10,8 @@ __pycache__/
 .sharpen/data/
 # grumpy review benchmark results (scripts/bench-grumpy.py)
 .sharpen/bench/
+# real-host chain proofs (scripts/prove-chain.py)
+.sharpen/prove/
 .claude/data/
 # Per-branch agent artifacts (generated locally; scratch, never committed)
 .sharpen/grumpy/

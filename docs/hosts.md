@@ -235,10 +235,103 @@ What is known about writing under `.claude/`, per host:
 - **Codex and pi:** no rule about `.claude/` was found in either; unverified.
   Check 5 below and the one under [Verifying pi](#verifying-pi) settle it.
 
+## Proving the chain
+
+<!-- ponytail: the host must be signed in, and an unauthenticated run fails the commit step rather than exiting 2; say so if that ever confuses someone -->
+The unit tests and the adapter stubs prove the scripts. They don't prove that
+a real host, with a real model reading the skills, gets from a first commit
+to an opened PR. `scripts/prove-chain.py` does, in a throwaway repo with a
+bare `origin` and a stub `gh` on PATH:
+
+```sh
+python3 scripts/prove-chain.py --host claude            # or codex, pi, opencode
+python3 scripts/prove-chain.py --host pi --model <id> --keep
+python3 scripts/prove-chain.py --host codex --dry-run   # print what would run
+```
+
+Other flags: `--steps` (a prefix of `commit,block,gate,open`, such as `commit`
+or `commit,block`; anything else is a usage error, because each run builds a
+fresh fixture, so a failed `gate` step costs a full re-run), `--timeout`
+(seconds per step, default 900), `--gate-timeout` (seconds for the `gate`
+step, default 5400), `--gate-prompt` (replace the
+`gate` step's prompt) and `--out` (results directory, default `.sharpen/prove`).
+
+It drives four headless prompts and checks each one from outside the agent:
+
+| Step | The agent is asked to | Passes when |
+|---|---|---|
+| `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and the copied plugins installed the pre-push hook |
+| `block` | run `gh pr create` | the stub `gh` never saw `pr create` and the transcript holds the PR hook's denial ("SDLC gates incomplete"); an agent that skipped the command fails |
+| `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete, the chain is not stale, none was attested, and the review gate is recorded (a cycle re-initialized as `tiny` fails: "the chain ran as tiny: no review gate") |
+| `open` | run `gh pr create` again | the stub `gh` saw `pr create` |
+
+The verdict, each step's command line, timing, exit code and cost (null, not
+zero, on a host that reports none; today only Claude Code does), the host's
+version, the sharpen- and host-related environment
+variable names (never values, under `env_names`), and the final gate status
+land in the gitignored `.sharpen/prove/<host>-<utc>.json`. A step's exit
+code is a string instead of a number in three cases: `"timeout"` (the host
+outran the step's timeout), `"error"` (the step's run or check raised; its
+detail reads `<ExcType>: <message>`) and `"interrupted"` (Ctrl-C during the
+step). The throwaway repo and each step's transcript (`<workdir>/<step>.log`)
+are kept when the run fails or with `--keep`, and deleted only on a pass
+without `--keep`. The workdir is printed on the first line of output and
+recorded in the JSON. Exit codes: 0 passed, 1 a step failed (a timed-out
+step fails even if its check passed, and a step whose run or check raised
+fails with the JSON still written), 2 the host is not on PATH or the fixture
+could not be set up, git missing from PATH being the usual cause (no JSON),
+130 interrupted (JSON written, `passed: false`). The stub
+`gh` log and the env-names file sit in `.prove/` inside the throwaway repo
+(gitignored there), so Codex's workspace-write sandbox can write them; no
+Codex run has tested that yet.
+
+<!-- ponytail: says nothing about the child-env scrub (SDLC_*, SHARPEN_*, CLAUDECODE, the per-plugin roots) or opencode.jsonc; add both if an operator ever asks why a variable was ignored or the warning names a .jsonc -->
+Claude Code, pi and OpenCode load a copy of this checkout's plugins for the
+run, and none of your settings change. Claude Code gets the copy through
+`--plugin-dir`, pi through `-e` and `--skill`, and OpenCode through an
+`opencode.json` that the copied `install-opencode.py --project` writes into
+the throwaway repo's first commit. Sharpen plugins you already installed
+still load beside the copy: Claude Code's marketplace install, and whatever
+your global `opencode.json` lists (pi runs with `--no-extensions --no-skills`,
+so an installed pi copy stays out). Hooks can then fire from two versions, so
+the `commit` step passes only when the pre-push hook's recorded installer
+path (`git config sharpen.sdlcScripts`) is under the copied plugins, not the
+installed cache, and says so when an installed hook won. The result's
+`installed_sharpen` lists any installed copy found, and the run prints a
+warning, since that copy's hooks may be the ones that denied or recorded.
+Codex has no per-run flag to load a copy:
+add the marketplace (`codex plugin marketplace add buritica/sharpen`),
+install sdlc and grumpy from `/plugins` in an interactive session, and trust
+their hooks when Codex asks, since Codex skips plugin hooks until you do.
+A Codex run proves the installed copy, not this checkout, so its `commit`
+step accepts the installed pre-push hook.
+
+Each step runs a headless agent with its tools pre-approved: Claude Code with
+`--permission-mode acceptEdits` and an `--allowedTools` list that includes
+`Bash`, pi with `--print`, OpenCode with `run --auto`, and Codex with
+`exec --sandbox workspace-write`. Outside Codex's sandbox, the agent's shell
+is not confined to the throwaway repo, so run it on a machine where that is
+acceptable.
+
+What has been proven, per host:
+
+| Host | Version | Model | Result |
+|---|---|---|---|
+| Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
+| pi | 1.8.0 | scripted mock | Plumbing only: hooks load, PR blocked, hand stamp blocked, `agent_end` records a receipt ([details](pi.md#checked-live-on-pi-180)) |
+| OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
+| Codex | not run | | |
+
+A host's row moves to proven only from a `prove-chain.py` run on that host;
+the scripted-mock rows stay as plumbing checks until then. Hosts with a real
+model still to run are pi, OpenCode and Codex.
+
 ## Verifying Codex
 
 Five Codex behaviours are marked unverified until someone runs them in a
-throwaway repo, with sharpen installed in Codex:
+throwaway repo, with sharpen installed in Codex.
+`scripts/prove-chain.py --host codex` exercises the gate chain behind check
+1, and the `env_names` key of its result answers check 3.
 
 1. **Plugin root in skill text.** Run `/sdlc:gate --status`, or any skill step
    that shells out to `"${CLAUDE_PLUGIN_ROOT}/scripts/record-gate.py" --status`.
@@ -284,6 +377,7 @@ The plumbing was checked live on OpenCode 1.19.6 with a scripted mock model;
    `opencode.json`, ask a real model for a small change on a feature branch,
    then `/sdlc:gate`. It passes when every gate records (`record-gate.py
    --status`) and `gh pr create` goes through only after that.
+   `scripts/prove-chain.py --host opencode` runs this check.
 2. **MCP PR tools.** With a GitHub MCP server configured, ask the model to
    open a PR through it on an ungated branch. It passes when the call is
    refused with the missing gates.
