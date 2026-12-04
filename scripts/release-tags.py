@@ -6,7 +6,7 @@
 
 A version's commit is the oldest commit on HEAD's first-parent history whose
 .claude-plugin/marketplace.json carries that version for that plugin: the tag
-names the commit that bumped the version, and a recipe can pin `sdlc-v4.29.0`
+names the commit that bumped the version, and a recipe can pin `sdlc-v4.28.0`
 instead of a bare commit. The Release tags workflow runs `--push` each time CI
 passes on main, so a tag is only created by a run after CI passed on main at
 or after that commit. The tagged commit itself may not have passed CI: a bump

@@ -1,4 +1,4 @@
-# Tag each plugin release (`sdlc-v4.29.0`, `grumpy-v2.21.0`, ...) at the commit
+# Tag each plugin release (`sdlc-v4.28.0`, `grumpy-v2.21.0`, ...) at the commit
 # that bumped the version, so an install recipe can pin a release instead of a
 # bare commit. scripts/release-tags.py does the work: it creates only the tags
 # that don't exist yet and never moves one.
