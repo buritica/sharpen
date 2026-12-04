@@ -10,32 +10,20 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 Bugs the review benchmark found, none of which asks anything of a repo:
 
 - `install-opencode.py` run again without `--guardrails` (after a `git pull`, say) no
-  longer drops sdlc-guardrails: a file that lists it keeps it. `--uninstall` still takes
-  it out.
+  longer drops sdlc-guardrails: a file that lists it keeps it, and the success line names
+  the plugins it wrote. `--uninstall` still takes it out.
+- `--check` without `--guardrails` now fails when the file lists a guard from another
+  checkout but not this one's, where 4.32.0 passed: a listed guard counts as one of this
+  checkout's plugins. A setup step whose `--check` turns red after upgrading is seeing a
+  stale guard path; run the installer once to replace it.
 - On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
-  `--check` says what to look for, instead of both telling you to add entries.
+  `--check` says what to look for, instead of both telling you to add entries, and a
+  guard the file names is in the list even when the file can't be parsed.
 - `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
-  the edit counting toward the 30 lines, as `record-gate.py` already treats it.
+  the edit counting toward the 30 lines, as `record-gate.py` already treats it, and the
+  text says what the tooling checks (the reason, the cap, new and binary files) and what
+  it can't: whether the edit is code.
 - `docs/opencode.md`'s Inspect open question no longer points at a deleted "option 1".
-
-## New in 4.32.0 — the docs describe all four hosts as they are today
-
-Docs only; the one optional step is below. sharpen's own READMEs, `AGENTS.md` and `docs/hosts.md`, and the
-AGENTS.md managed block, now describe sharpen as plugins for four native hosts (Claude Code,
-Codex, pi and OpenCode), with Claude Code as one of them, and the sdlc docs name OpenCode
-wherever a host list left it out. One grumpy sentence (`/grumpy:audit`, on choosing a model
-per subagent) still names only Codex and pi and sits on the checker's allowlist until
-grumpy's own docs change. `/sdlc:gate` no longer names a host called fx. The README's account of how
-Codex support was found moved to the "History" section at the bottom of
-[`CHANGELOG.md`](CHANGELOG.md).
-
-`scripts/check-marketplace.py` in the sharpen repo now fails when a prose sentence lists two
-or more native hosts without naming every one in `HOSTS` (`hosts.py`), so the next host
-can't be half-documented. `HOSTS` rows for native hosts carry a `prose_names` key for it.
-
-`/sdlc:gate` reports the AGENTS.md managed block as stale until you re-run `/sdlc:init`
-step 10, which picks up its new wording (OpenCode's `session.idle` sweeps receipts too). It
-changes nothing a gate does.
 
 ## Coming from 4.13 or earlier
 
@@ -73,7 +61,7 @@ Nineteen releases (4.14 to 4.32) ship together. In upgrade order, what each one 
 - **4.29 — profiles and review-report attachment are removed**. Drop `--profile`, `--capabilities-file` and `--attach-review` from any script; no-agent adapter users need the AGENTS.md managed block or `x-host-command-map`.
 - **4.30 — `/sdlc:audit --json` and release tags**. Nothing to do.
 - **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`**. Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
-- **4.32 — the docs cover all four hosts** (above). Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
+- **4.32 — the docs cover all four hosts.** Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 
 Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.32 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an

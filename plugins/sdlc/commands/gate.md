@@ -280,9 +280,9 @@ A carry is recorded as a carry, never as a review: `--status` lists each one
 they were earned on, and tests, lint and typecheck are cleared so they run
 again on the new HEAD. Mention a manual carry and its reason in the PR body. A
 rebase plus an edit is a restack whose own lines changed, so it carries only as
-`manual`, under `manual`'s rules: the edit must be a comment, wording or
-mechanical conflict fix, it counts toward the 30 lines, and it needs `--reason`.
-Anything else, a code edit included, is refused; then reset.
+`manual`: the edit counts toward the 30 lines and needs `--reason`. The tooling
+refuses a missing reason, a new file, a binary or the cap, not a code edit: it
+can't tell one from a wording fix, so if the edit is code, reset instead.
 
 `format` covers trailing spaces and tabs and blank lines only: a CR (LF to
 CRLF), indentation, a mode change or whitespace inside a line is not format.

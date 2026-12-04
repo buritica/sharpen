@@ -110,7 +110,10 @@ class InstallOpencodeTest(unittest.TestCase):
             path,
             {"plugin": ["/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"]},
         )
-        self.assertEqual(self.run_cli("--config", path).returncode, 0)
+        rerun = self.run_cli("--config", path)
+        self.assertEqual(rerun.returncode, 0)
+        self.assertIn("wrote sdlc, grumpy, sdlc-guardrails to", rerun.stdout)
+        self.assertIn("sdlc-guardrails kept", rerun.stdout)
         self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY, GUARD]})
         self.assertEqual(self.run_cli("--config", path, "--check").returncode, 0)
         self.assertEqual(self.run_cli("--config", path, "--uninstall").returncode, 0)
@@ -127,12 +130,20 @@ class InstallOpencodeTest(unittest.TestCase):
     def test_a_jsonc_refusal_keeps_guardrails_from_any_checkout(self):
         path = os.path.join(self.dir, "opencode.jsonc")
         old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
-        self.write(path, {"plugin": [old]})
-        for args in ((), ("--check",)):
-            r = self.run_cli("--config", path, *args)
-            self.assertEqual(r.returncode, 2)
-            self.assertIn("JSONC", r.stderr)
-            self.assertIn(json.dumps(GUARD), r.stderr)
+        # A .jsonc whose body happens to parse, and one with the comments
+        # JSONC is for, which json.load refuses: both must still find the guard.
+        bodies = (
+            json.dumps({"plugin": [old]}),
+            f'{{\n  // an older checkout\n  "plugin": [{json.dumps(old)}],\n}}\n',
+        )
+        for body, why in zip(bodies, ("JSONC", "not plain JSON")):
+            self.write(path, body)
+            for args in ((), ("--check",)):
+                with self.subTest(body=body, args=args):
+                    r = self.run_cli("--config", path, *args)
+                    self.assertEqual(r.returncode, 2)
+                    self.assertIn(why, r.stderr)
+                    self.assertIn(json.dumps(GUARD), r.stderr)
 
     def test_a_refusal_says_what_to_do_in_each_mode(self):
         path = os.path.join(self.dir, "opencode.json")

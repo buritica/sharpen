@@ -102,6 +102,18 @@ def lists_guardrails(config):
     )
 
 
+def names_guardrails(path):
+    """Whether the file at `path` names an sdlc-guardrails entry, read as
+    text: for a file that isn't plain JSON (a JSONC with comments, say),
+    where lists_guardrails has no config to look in."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    return "/plugins/sdlc-guardrails/opencode/" in text.replace("\\", "/")
+
+
 def merged(config, paths):
     """`config` with every sharpen entry replaced by `paths` (none when
     `paths` is empty). Other entries keep their order."""
@@ -207,9 +219,12 @@ def main(argv=None):
     config, problem = read_config(path)
     if problem or path.endswith(".jsonc"):
         why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
-        guard = args.guardrails or (config is not None and lists_guardrails(config))
+        guard = args.guardrails or (
+            lists_guardrails(config) if config is not None else names_guardrails(path)
+        )
         return refuse(why, plugin_paths(guard), mode)
-    paths = plugin_paths(args.guardrails or lists_guardrails(config))
+    guard = args.guardrails or lists_guardrails(config)
+    paths = plugin_paths(guard)
 
     if args.check:
         problems = check(config, paths)
@@ -227,10 +242,17 @@ def main(argv=None):
         write_config(path, new)
     except OSError as e:
         return refuse(f"can't write {path} ({e})", paths, mode)
-    verb = "removed sharpen from" if args.uninstall else "wrote sharpen's plugins to"
-    print(f"install-opencode: {verb} {path}")
-    if not args.uninstall:
-        print("Restart OpenCode to load them; `opencode debug skill` lists the skills.")
+    if args.uninstall:
+        print(f"install-opencode: removed sharpen from {path}")
+        return 0
+    names = ", ".join(n for n, _ in CORE + (GUARDRAILS if guard else ()))
+    kept = (
+        " (sdlc-guardrails kept: the file listed it)"
+        if guard and not args.guardrails
+        else ""
+    )
+    print(f"install-opencode: wrote {names} to {path}{kept}")
+    print("Restart OpenCode to load them; `opencode debug skill` lists the skills.")
     return 0
 
 
