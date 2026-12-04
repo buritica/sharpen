@@ -155,10 +155,10 @@ roughly 1,500 diff lines) runs **single**: every aspect in one agent, one
 after another. A larger diff runs **fanout**: one agent per aspect. `--single`
 or `--fanout` overrides the rule. Most of a pass's cost is the agent reading
 the repository around the diff, not the diff itself; one agent reads it once, fanout
-once per aspect. With the "how to look" list in the template below (CHANGELOG 2.22.0,
-four real-size replays, 2026-12-04), single found 64% of planted issues at $0.81 a run
-with 3.8 false blockers; fanout found 68% at $1.96 with 6.8. Say which mode ran, and
-why, in the report's `_Model:_` line.
+once per aspect. In four real-size replays (CHANGELOG 2.22.0, 2026-12-04), single,
+with the "how to look" list in the template below, found 64% of planted issues at
+$0.81 a run with 3.8 false blockers; fanout, measured on the 2.21.0 prompt, found 68%
+at $1.96 with 6.8. Say which mode ran, and why, in the report's `_Model:_` line.
 
 **If your harness supports spawning independent subagents** (a task/agent
 dispatch primitive that runs separately from this conversation):
@@ -185,7 +185,7 @@ it returns. Report the mode as `inline`, whatever the size rule or flag said.
 **Model:** these are finding passes, so they run on the `analysis` role.
 Read the role→model map from `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/models.yaml` and its override, following the lookup
 rules at the top of that file. When your dispatch primitive takes a
-per-subagent model (Claude Code's Agent tool takes `sonnet`/`opus`/`haiku`),
+per-subagent model (Claude Code's Agent tool takes `sonnet`/`opus`/`haiku`/`fable`),
 pass the role's `native` value (for the single agent and for each fanout
 agent alike); if the map can't be read, pass `opus` and say so. When it doesn't, or you run the passes yourself, they run on the
 session's model. If a pass fails because its model was rejected or

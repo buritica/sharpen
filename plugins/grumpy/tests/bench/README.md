@@ -184,14 +184,14 @@ OpenAI; it is planted toy code, but say so if that matters where you run it.
 ## Cost
 
 Eleven cases: five for review, two for imagine, and four real-size replays that run both.
-`run --pass all` with the default three repeats is 33 headless sessions per host, model
-and mode, so a two-model, two-mode eval is 132. The replays are where the money goes: on
+`run --pass all` with the default three repeats is 45 headless sessions per host, model
+and mode, so a two-model, two-mode eval is 180. The replays are where the money goes: on
 Claude Code a toy case costs about $0.15 per run, a review of a replay $0.50 to $1.40
 single and $1.40 to $4.80 fanned out (2026-12-04). `--cases` and `--repeat 1` give a
 quick check. On `oneshot` a run is API calls rather than a session: eight per review run
 (seven aspects and an aggregation) and six per imagine run (five simulations and an
 aggregation), each carrying the diff and the changed files, so `--pass all` with three
-repeats is 240 calls.
+repeats is 324 calls.
 
 Before you run it:
 
@@ -237,7 +237,9 @@ fix. The replays are scored against the union of what review and imagine found, 
 recall there is lower than on a toy case by design: compare runs against each other, not
 against 100%. They carry only the files the layer changed (and, for the first, the module
 its new script imports), minus version bumps, changelogs and generated SKILL.md files,
-whose basenames would collide. To add one, copy a merged layer's changed files at its
+whose basenames would collide. `replay-fix-stage` makes two exceptions: it keeps grumpy's
+`CHANGELOG.md`, because its planted fix edits it, and carries sdlc's unchanged
+`gate_store.py`, because the stage has to agree with its `determine_gate`. To add one, copy a merged layer's changed files at its
 reviewed commit and its parent into `after/` and `before/`, and plant what the layer's own
 later fix commits changed.
 

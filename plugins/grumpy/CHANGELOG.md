@@ -20,7 +20,7 @@ release), Claude Code 2.1.336, Sonnet session, Opus review agent, 2026-12-04:
 | single, 2.21.0 prompt | 20 | 52% | 2.2 | $0.66 |
 | single, this prompt | 20 | 64% | 3.8 | $0.81 |
 | fanout, 2.21.0 prompt | 12 | 68% | 6.8 | $1.96 |
-| single, Fable 5.2 agent | 12 | 56% | 2.8 | $1.03 |
+| single, 2.21.0 prompt, `fable` agent | 12 | 56% | 2.8 | $1.03 |
 | three agents (correctness, tests, prose) | 10 | 55% | 5.4 | $1.24 |
 | single, this prompt without the cap | 22 | 59% | 5.0 | $0.86 |
 
@@ -29,7 +29,10 @@ Single with this prompt comes within about 4 points of fanout's recall, at 40% o
 cost and about half the false blockers. Scores move 10 to 30 points between repeats of
 one case, so read the gaps under 5 points as ties. "False blockers" counts findings
 outside a case's key; several were real issues the key doesn't list. Two of the fanout
-runs went inline despite `--fanout`, and are counted under fanout. Nothing to do on upgrade.
+runs went inline despite `--fanout`, and are counted under fanout. The `fable` row ran the
+2.21.0 prompt, so compare it with the 52% row; the alias resolved to claude-fable-5-2 on
+Claude Code 2.1.336, and bench runs now record `fable_model` on fable rows.
+`--analysis fable` is new in the bench. Nothing to do on upgrade.
 
 ## 2.21.0 — OpenCode support
 
