@@ -120,26 +120,10 @@ it and say so in one line.
    `.env.op`), and Deployment (a placeholder to fill in after `/sdlc:secrets`).
    Leave `<!-- … -->` placeholders where only the user knows the content.
 4. **`.gitignore`, only the missing lines.** If it exists, append what's missing
-   and say what you added; never rewrite it. The base:
-
-   ```
-   # secrets — never commit
-   .env
-   .env.*
-   !.env.op
-   !.env.example
-
-   # OS
-   .DS_Store
-   Thumbs.db
-
-   # Editor
-   .idea/
-   .vscode/
-   *.swp
-   *.swo
-   ```
-
+   and say what you added; never rewrite it. The base, one entry per line under
+   a comment per group: secrets (`# secrets — never commit`) `.env`, `.env.*`,
+   `!.env.op`, `!.env.example`, in that order so the negations win; OS
+   `.DS_Store`, `Thumbs.db`; editor `.idea/`, `.vscode/`, `*.swp`, `*.swo`;
    plus the stack's build output: Node `node_modules/`, `dist/`, `.next/`,
    `.turbo/`, `*.tsbuildinfo`; Python `__pycache__/`, `*.pyc`, `.venv/`,
    `dist/`, `*.egg-info/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`; Go
