@@ -124,6 +124,7 @@ export default function (pi: ExtensionAPI) {
 
     const notes: string[] = [];
     // enforce-sdlc-gates.py: block an ungated PR on any path.
+    // ponytail: pi preflights parallel tool calls one at a time, so a hung gate script stalls a batch by its timeout per call; skip the rest of the batch after one timeout if a batch is ever seen waiting more than 30s
     const enforce = await runHook("enforce-sdlc-gates.py", payload, ctx.cwd);
     if (enforce.denied) {
       return gateConfirmation(
@@ -133,6 +134,7 @@ export default function (pi: ExtensionAPI) {
         ctx,
       );
     }
+    // ponytail: the not-checked notice lives only in this session's notify and tool result; persist it under .sharpen/data if an ungated PR is ever traced to a gate that couldn't run
     if (enforce.failure) notes.push(notChecked("enforce-sdlc-gates.py", enforce));
 
     // block-direct-gate-record.py: block manual stamping of skill-gated gates.
@@ -172,7 +174,7 @@ export default function (pi: ExtensionAPI) {
       ctx.cwd,
     );
     if (out.failure) {
-      ctx.ui.notify(notChecked("sweep-skill-receipts.py", out, "no gate was recorded from receipts"), "warning");
+      ctx.ui.notify(notChecked("sweep-skill-receipts.py", out, "gates may not have been recorded from receipts (check the gate status)"), "warning");
     }
     if (out.systemMessage) ctx.ui.notify(out.systemMessage, "info");
   });
@@ -190,6 +192,7 @@ export default function (pi: ExtensionAPI) {
     // wasted python spawn on a near-commit, under-matching would ship an
     // ungated branch.
     if (!/\bgit\b/.test(command) || !/commit|\bci\b/.test(command)) return done();
+    // ponytail: runHook ignores ctx.signal, so Esc during a slow auto-init waits out its hooks.json timeout; pass the signal through if Esc is ever reported not cancelling a commit's result
     const out = await runHook(
       "auto-init-gate-cycle.py",
       {
@@ -205,7 +208,7 @@ export default function (pi: ExtensionAPI) {
     // the user), exit 0's stderr is debug-log only and dropped, and a stdout
     // systemMessage is for the user (here also the model, for headless runs).
     const surfaced = out.failure
-      ? notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed")
+      ? notChecked("auto-init-gate-cycle.py", out, "a gate cycle may not have been armed (check the gate status)")
       : out.denied
         ? out.stderr.trim()
         : "";

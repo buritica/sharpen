@@ -11,7 +11,8 @@
  * run"):
  *   - exit 2 is a denial, and nothing else is;
  *   - exit 0 allows;
- *   - anything else (python3 missing, the script missing, a crash, a timeout)
+ *   - anything else (python3 missing, the script or cwd missing, a crash, a
+ *     timeout)
  *     allows the call with a notice that it was not checked, as Claude Code
  *     does for a hook that errors or times out. Blocking there would stop
  *     every shell call in the session, since the gate runs on all of them.
@@ -39,6 +40,9 @@ const SCRIPT_DIRS = ["scripts", "hooks"];
 
 /** Used when hooks.json names no timeout for a script (Claude Code's own default is longer). */
 export const DEFAULT_TIMEOUT_S = 10;
+
+/** How long to keep reading output after the script exits, if a child it left holds the pipes. */
+const EXIT_GRACE_MS = 250;
 
 export interface HookResult {
   stdout: string;
@@ -167,38 +171,80 @@ export function runHook(
       failure: "script not found",
     });
   }
+  // A missing cwd fails the spawn with the same ENOENT as a missing python3,
+  // which would send whoever reads the notice looking for the wrong thing.
+  if (!existsSync(cwd)) {
+    return Promise.resolve({
+      stdout: "",
+      stderr: "",
+      denied: false,
+      failure: `working directory not found: ${cwd}`,
+    });
+  }
   const limitMs = timeoutMs ?? timeoutFor(basename(script)) * 1000;
 
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let grace: ReturnType<typeof setTimeout> | undefined;
     const finish = (r: Omit<HookResult, "stdout" | "stderr">) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       resolve({ stdout, stderr, ...r });
     };
 
-    const child = spawn("python3", [path], { cwd, env: process.env });
-    // Resolve on the timer, not on `close`: a killed script's own children
-    // (git, say) can hold the pipes open after it dies.
+    // Its own process group (not on Windows, where `detached` opens a console),
+    // so a timeout can kill the script's children (git, say) along with it.
+    const child = spawn("python3", [path], {
+      cwd,
+      env: process.env,
+      detached: process.platform !== "win32",
+    });
+    // Let go of whatever is left: a child that still holds the pipes must
+    // not keep a headless host (pi -p, an OpenCode sandbox) from exiting.
+    const release = () => {
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+    };
+    // The timer covers only the script itself: once it exits, `exit` below
+    // clears it, and the verdict is the exit code.
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
+      try {
+        process.kill(-(child.pid as number), "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      release();
       finish({ denied: false, failure: `timed out after ${limitMs / 1000}s` });
     }, limitMs);
 
     child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
     child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
     child.on("error", (err) => finish({ denied: false, failure: String(err) }));
-    child.on("close", (code, signal) => {
-      if (code === 0 || code === 2) {
-        finish({ denied: code === 2, systemMessage: parseSystemMessage(stdout) });
-        return;
-      }
-      const why = code === null ? `killed by ${signal}` : `exit ${code}`;
-      const tail = stderr.trim().split("\n").at(-1);
-      finish({ denied: false, failure: tail ? `${why}: ${tail}` : why });
+    // Settle on `exit`, not `close`: `close` waits for every holder of the
+    // pipes, and a child the script started and left running (a git that
+    // daemonizes) would hold them past the timeout and turn an exit-2 deny
+    // into a "timed out" allow. Output is read until `close` or a short grace
+    // after the exit, whichever comes first.
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      const done = () => {
+        release();
+        if (code === 0 || code === 2) {
+          finish({ denied: code === 2, systemMessage: parseSystemMessage(stdout) });
+          return;
+        }
+        const why = code === null ? `killed by ${signal}` : `exit ${code}`;
+        const tail = stderr.trim().split("\n").at(-1);
+        finish({ denied: false, failure: tail ? `${why}: ${tail}` : why });
+      };
+      child.once("close", done);
+      grace = setTimeout(done, EXIT_GRACE_MS);
     });
     child.stdin.on("error", () => {
       /* the child may close stdin early */

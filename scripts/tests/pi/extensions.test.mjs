@@ -197,6 +197,58 @@ test("run-hook: a hung script is killed at its timeout and allows", async () => 
   assert.equal(r.failure, "timed out after 0.3s");
 });
 
+/** Whether `pid` is still a live process (a zombie awaiting its reaper counts as gone). */
+function alive(pid) {
+  try {
+    const stat = execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+    return stat.trim() !== "" && !stat.trim().startsWith("Z");
+  } catch {
+    return false; // ps exits 1 when there is no such process
+  }
+}
+
+test("run-hook: the verdict comes from the exit, even while a child holds the pipes", async () => {
+  const cwd = tmp("pi-rh-");
+  const pidFile = join(cwd, "child.pid");
+  const started = Date.now();
+  // The backgrounded sleep inherits stdout/stderr, so `close` would wait 5s.
+  const r = await withFakePython(`sleep 5 & echo $! > '${pidFile}'; echo denied >&2; exit 2`, () =>
+    hook.runHook("enforce-sdlc-gates.py", {}, cwd, 3000),
+  );
+  try {
+    assert.ok(Date.now() - started < 2000, "runHook waited for the child, not the script");
+    assert.equal(r.denied, true);
+    assert.equal(r.failure, undefined);
+    assert.equal(hook.denyReason(r), "denied");
+  } finally {
+    try {
+      process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  }
+});
+
+test("run-hook: a timeout kills the script's children too", async () => {
+  const cwd = tmp("pi-rh-");
+  const pidFile = join(cwd, "child.pid");
+  const r = await withFakePython(`sleep 30 & echo $! > '${pidFile}'; wait`, () =>
+    hook.runHook("enforce-sdlc-gates.py", {}, cwd, 300),
+  );
+  assert.equal(r.failure, "timed out after 0.3s");
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const deadline = Date.now() + 2000;
+  while (alive(pid) && Date.now() < deadline) await new Promise((res) => setTimeout(res, 50));
+  assert.ok(!alive(pid), `the script's child ${pid} outlived the timeout`);
+});
+
+test("run-hook: a missing working directory is named, not read as missing python3", async () => {
+  const gone = join(tmp("pi-rh-"), "removed-worktree");
+  const r = await hook.runHook("enforce-sdlc-gates.py", {}, gone);
+  assert.equal(r.denied, false);
+  assert.equal(r.failure, `working directory not found: ${gone}`);
+});
+
 test("run-hook: timeouts come from each plugin's hooks.json", () => {
   // Literal, not re-derived from hooks.json, so a bad parse can't mirror itself.
   const expected = {
@@ -296,7 +348,7 @@ test("sdlc: session_start and agent_end say when their script can't run", async 
     ],
   );
   assert.match(c.notes[0].msg, /so the capability manifest was not written\.$/);
-  assert.match(c.notes[1].msg, /so no gate was recorded from receipts\.$/);
+  assert.match(c.notes[1].msg, /so gates may not have been recorded from receipts \(check the gate status\)\.$/);
 });
 
 test("sdlc: non-bash tool calls are ignored", async () => {
@@ -382,12 +434,12 @@ test("sdlc: both gate scripts failing on a record-gate call leave two notices", 
   );
 });
 
-test("sdlc: a commit whose auto-init can't run says no cycle was armed", async () => {
+test("sdlc: a commit whose auto-init can't run says a cycle may not have been armed", async () => {
   const c = ctx(makeRepo("feature/nopy3"));
   const patch = await withoutPython(() =>
     sdlc.handlers.get("tool_result")({ ...bash("git commit -m work", "t13"), isError: false }, c),
   );
-  assert.match(c.notes[0]?.msg ?? "", /auto-init-gate-cycle\.py could not run .* so no gate cycle was armed\.$/);
+  assert.match(c.notes[0]?.msg ?? "", /auto-init-gate-cycle\.py could not run .* so a gate cycle may not have been armed \(check the gate status\)\.$/);
   assert.match(resultText(patch), /^\[sharpen\] auto-init-gate-cycle\.py could not run/);
 });
 

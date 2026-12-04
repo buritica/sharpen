@@ -269,7 +269,7 @@ test("sdlc: plugin init and session.idle log when their script can't run", async
   );
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^\[sharpen\] session-start\.py could not run \(.+\), so the capability manifest was not written\.$/);
-  assert.match(lines[1], /^\[sharpen\] sweep-skill-receipts\.py could not run \(.+\), so no gate was recorded from receipts\.$/);
+  assert.match(lines[1], /^\[sharpen\] sweep-skill-receipts\.py could not run \(.+\), so gates may not have been recorded from receipts \(check the gate status\)\.$/);
 });
 
 test("sdlc: non-commit bash output is left alone", async () => {

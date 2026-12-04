@@ -139,7 +139,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
         );
         // As Claude Code's PostToolUse: exit 2's stderr and a stdout
         // systemMessage are shown; exit 0's stderr is debug-log only.
-        if (out.failure) notes.push(notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed"));
+        if (out.failure) notes.push(notChecked("auto-init-gate-cycle.py", out, "a gate cycle may not have been armed (check the gate status)"));
         else if (out.denied && out.stderr.trim()) notes.push(out.stderr.trim());
         if (out.systemMessage) notes.push(out.systemMessage);
       }
@@ -152,7 +152,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       logFailure(
         "sweep-skill-receipts.py",
         await runHook("sweep-skill-receipts.py", { hook_event_name: "Stop", host: HOST, cwd: directory }, directory),
-        "no gate was recorded from receipts",
+        "gates may not have been recorded from receipts (check the gate status)",
       );
     },
   };

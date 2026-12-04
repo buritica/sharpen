@@ -69,7 +69,10 @@ user gets a `ctx.ui.notify` warning that it was not checked, and the same
 notice, prefixed `[sharpen]`, is appended to the tool's result, where a
 headless session's model reads it. When the tool returned `structuredContent`
 (an MCP PR tool's URL and number), the patch carries it through, since pi
-drops it from a patch that replaces `content` without it. `session_start` and
+drops it from a patch that replaces `content` without it. pi hands a
+programmatic caller (a code-mode script) `structuredContent` instead of the
+text when both are present, so such a caller never sees the `[sharpen]` note;
+only the model and the user do. `session_start` and
 `agent_end` have no tool result, so a script there that can't run gets the
 `ctx.ui.notify` warning only. This is the contract on every host; see
 [When a hook can't run](hosts.md#when-a-hook-cant-run), which also covers what

@@ -13,8 +13,9 @@ goes ahead with a `[sharpen]` notice that it was not checked. Before this, pi bl
 non-zero exit, so one broken script stopped every shell call in the session.
 
 - **Timeouts on pi and OpenCode.** Each script gets the timeout `hooks/hooks.json` gives
-  Claude Code, read from that file, and is killed when it runs over. Before, a hung script
-  hung the call.
+  Claude Code, read from that file, and is killed when it runs over, together with any
+  `git` it started. Before, a hung script hung the call. The verdict comes from the
+  script's exit, so a child it leaves running can't turn a deny into a timeout.
 - **On pi the notice reaches the model too**, appended to the tool result, as well as the
   user through `ctx.ui.notify`, so a headless session sees it. The tool's own
   `structuredContent` (an MCP PR tool's URL and number) is kept.

@@ -95,9 +95,17 @@ its debug log, so the adapters drop it.
 pi and OpenCode run the scripts through one runner,
 `extensions/lib/run-hook.ts`, copied into sdlc and sdlc-guardrails. It reads
 each script's timeout from that plugin's `hooks/hooks.json`, so a hook gets the
-same time on every host, and kills the script when it runs over. It also
-checks that the script exists before starting `python3`, because `python3
-missing.py` exits 2 and would read as a denial. Claude Code runs the command
+same time on every host. The script runs in its own process group, so when
+it runs over the runner kills the group, the `git` it started included, and
+lets go of the pipes: an orphaned child can neither keep writing to the repo
+nor hold a headless host (`pi -p`, an OpenCode sandbox) open after the call
+moved on. The verdict comes from the script's exit code, not from its pipes
+closing: a child it starts and leaves running can't turn an exit-2 deny into
+a timeout, and the runner stops reading output a moment after the exit. It
+also checks that the script and the working directory exist before starting
+`python3`, because `python3 missing.py` exits 2 and would read as a denial,
+and a missing directory fails the spawn with the same error as a missing
+`python3`. Claude Code runs the command
 in `hooks.json` directly, so there a missing script does block; an installed
 plugin ships its scripts, so that only happens to a broken install, and the
 error names the file.
