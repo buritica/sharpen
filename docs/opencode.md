@@ -37,7 +37,7 @@ gets sharpen. Other targets and options:
 | `--config PATH` | Write any other file |
 | `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard. A later run keeps it while the file lists it. To drop only the guard, run `--uninstall`, then install again without `--guardrails` |
 | `--uninstall` | Take every sharpen entry out |
-| `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1. When the file lists a guard from any checkout, this checkout's sdlc-guardrails is required too, so a stale guard path fails the check until the installer is rerun |
+| `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1. When the file lists a guard from any checkout, this checkout's sdlc-guardrails is required too, so a stale guard path fails the check, and the check says why, until the installer is rerun |
 
 Any mode exits 2 when the file can't be read as plain JSON or can't be written, and says what to do by hand: the entries to add, to look for (`--check`), or which entries to remove (`--uninstall`).
 
