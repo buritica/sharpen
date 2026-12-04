@@ -130,7 +130,17 @@ Based on the changed files, determine which review aspects apply:
   applicable.
 - **errors** - Error handling: silent failures, swallowed exceptions, missing
   catch blocks.
-- **tests** - Test coverage: quality, completeness, behavioral coverage gaps.
+- **tests** - Coverage and quality. Gaps, in source the diff adds or changes: a new source file no
+  test touches (search test files, and in-file test modules like Rust's `#[cfg(test)]`, for its
+  module name and exports first), changed behavior or a new error branch with no test that would
+  fail without it; generated code, config and docs need no test. Quality, in test files the diff
+  adds or changes: an assertion that can't fail (only "is defined"/"not None", a loose matcher like
+  `expect.anything()` or `toBeTruthy` as the only check, asserting a mock's canned return value, an
+  empty result from code that may never have run), a test with no assertion or only a snapshot, a
+  mock replacing what the test's name says it tests, a skip or xfail with no linked issue, state or
+  a resource (server, temp file) a test leaves behind, copy-paste that should be parameterized, a
+  vague title. A gap your search confirmed, a test that can't fail, a test with no assertion and an
+  unlinked skip are WARN; an unsearched gap and the rest are NOTE unless they hide a bug.
 - **types** - Type design: invariants, encapsulation, type safety. Only if types
   added/modified.
 - **comments** - Comment accuracy: rot, lies, misleading docs.

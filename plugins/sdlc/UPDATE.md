@@ -1,32 +1,34 @@
-# sdlc UPDATE — v4.32.0
+# sdlc UPDATE — v4.33.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.32.0 — the docs describe all four hosts as they are today
+## New in 4.33.0 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into review
 
-Docs only; the one optional step is below. sharpen's own READMEs, `AGENTS.md` and `docs/hosts.md`, and the
-AGENTS.md managed block, now describe sharpen as plugins for four native hosts (Claude Code,
-Codex, pi and OpenCode), with Claude Code as one of them, and the sdlc docs name OpenCode
-wherever a host list left it out. One grumpy sentence (`/grumpy:audit`, on choosing a model
-per subagent) still names only Codex and pi and sits on the checker's allowlist until
-grumpy's own docs change. `/sdlc:gate` no longer names a host called fx. The README's account of how
-Codex support was found moved to the "History" section at the bottom of
-[`CHANGELOG.md`](CHANGELOG.md).
+Both commands are gone. `/grumpy:review`'s `tests` aspect (grumpy 2.24.0) now carries
+the checks worth keeping from them: changed source with no covering test, assertions
+that can't fail, tests with no assertion, mocks that replace the thing under test,
+skips with no linked issue, shared state left behind, and vague titles. Review runs as
+gate 3 on every `small-medium` and `significant` cycle, so these checks now run without
+anyone remembering to ask for them. `/sdlc:test-flake` stays: rerunning a suite N times
+is something a review can't do.
 
-`scripts/check-marketplace.py` in the sharpen repo now fails when a prose sentence lists two
-or more native hosts without naming every one in `HOSTS` (`hosts.py`), so the next host
-can't be half-documented. `HOSTS` rows for native hosts carry a `prose_names` key for it.
-
-`/sdlc:gate` reports the AGENTS.md managed block as stale until you re-run `/sdlc:init`
-step 10, which picks up its new wording (OpenCode's `session.idle` sweeps receipts too). It
-changes nothing a gate does.
+What changes for users: the checklist needs grumpy **2.24**. With grumpy 2.17 to 2.23 the
+gates still record, but only review's old one-line `tests` aspect runs. A repo without grumpy
+loses these checks; `gate.md`'s gate 1 note points a self-review at the checklist, but
+nothing runs or records it. Review only looks at the diff, so for a whole-suite audit (the old
+`/sdlc:test-critique --scope all`) run `/grumpy:survey --dimensions review`, which applies
+review's aspect list, `tests` included, to the whole project (`--scope <path>` narrows it). If
+a repo's own docs tell people to run `/sdlc:test-gaps` or `/sdlc:test-critique`, point them
+at `/grumpy:review`, or at that survey for a whole-suite pass.
+A repo that installed the SKILL.md copies (with `npx skills add`, say) should delete its
+`test-gaps` and `test-critique` skill folders; an update doesn't remove them.
 
 ## Coming from 4.13 or earlier
 
-Nineteen releases (4.14 to 4.32) ship together. In upgrade order, what each one asks of an existing repo
+Twenty releases (4.14 to 4.33) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -60,9 +62,11 @@ Nineteen releases (4.14 to 4.32) ship together. In upgrade order, what each one 
 - **4.29 — profiles and review-report attachment are removed**. Drop `--profile`, `--capabilities-file` and `--attach-review` from any script; no-agent adapter users need the AGENTS.md managed block or `x-host-command-map`.
 - **4.30 — `/sdlc:audit --json` and release tags**. Nothing to do.
 - **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`**. Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
-- **4.32 — the docs cover all four hosts** (above). Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
+- **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
+- **4.33 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Needs grumpy 2.24 for the checklist; repoint any docs that name the old commands.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.32 with an older grumpy still records
+Upgrade grumpy to **2.24** at the same time, for 4.33's `tests` checklist; **2.17** is the floor
+for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.33 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 
