@@ -1,7 +1,7 @@
 {
   "name": "sharpen-sdlc",
-  "version": "4.33.0",
-  "description": "The full single-repo SDLC as a pi package: plan (with a spec step), gate, ship, repo bootstrap and CI + deploy scaffolding (init, audit, secrets), test-quality depth (test-gaps, test-critique, test-flake). Ports the Claude gate hooks to pi with interactive gate confirmations.",
+  "version": "4.34.0",
+  "description": "The full single-repo SDLC as a pi package: plan (with a spec step), gate, ship, repo bootstrap and CI + deploy scaffolding (init, audit, secrets), a flaky-test finder (test-flake). Ports the Claude gate hooks to pi with interactive gate confirmations.",
   "private": true,
   "type": "module",
   "keywords": [

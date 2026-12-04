@@ -7,6 +7,25 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.33.0 — Codex's tool working directory is the one the hooks judge
+
+<!-- ponytail: the re-trust step lives only here, which only /sdlc:init step 0 reads; say it in a Codex SessionStart notice if a Codex user ever reports an ungated PR after an update -->
+Nothing to do in the repo. On Codex, after the plugin updates its hooks show "Failed" until
+they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Codex"); until
+then the hooks below do not run. Codex runs a shell call in the directory it passes beside the command
+(`workdir`), with no `cd` in the command text. The hooks judged their own working directory
+instead, so on Codex a commit in a `/sdlc:plan` worktree armed no gate cycle and installed no
+pre-push hook, and a `gh pr create` there was judged against the main checkout. The first
+live Codex run found it (Codex 0.174.0). `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py`
+and `block-direct-gate-record.py` now start in that directory when the hook payload names one
+(`tool_input.workdir` or `tool_input.cwd`, a plain path or a `file://` URI); a `cd` or `-C` in
+the command still wins, and a named directory the hook cannot enter is said in its notice or
+verdict rather than judged from the wrong place. This reaches Codex only: the pi and OpenCode
+adapters pass the hooks the command text alone, so a worktree commit made through OpenCode's own
+`workdir` argument still arms nothing there. Which key Codex's hook payload carries, or whether
+it carries one, is read from Codex's docs, not from a recorded payload; a re-run of
+`scripts/prove-chain.py --host codex` on 4.33.0 is what confirms the fix.
+
 ## 4.32.0 — the docs describe all four hosts as they are today
 
 Docs only; the one optional step is below. sharpen's own READMEs, `AGENTS.md` and `docs/hosts.md`, and the

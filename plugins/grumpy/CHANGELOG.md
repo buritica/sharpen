@@ -3,6 +3,17 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.25.0 — review's `tests` aspect absorbs sdlc's test-gaps and test-critique
+
+The `tests` aspect used to be one line ("quality, completeness, behavioral coverage
+gaps"). It now names what to look for, taken from the two sdlc commands that sdlc 4.34.0
+removes: a new source file no test touches (searched for, not guessed), changed behavior
+or a new error branch with no test that would fail without it, assertions that can't
+fail, tests with no assertion, a mock that replaces the thing the test says it tests, a
+skip with no linked issue, shared state a test never restores, and a vague title. A gap
+in new code or a test that can't fail is WARN, the rest NOTE. The finding format and the
+other aspects are unchanged.
+
 ## 2.24.0 — review always launches its agent
 
 On a host with subagents (Claude Code's Agent tool), `/grumpy:review` now must launch its
