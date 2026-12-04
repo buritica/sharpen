@@ -235,6 +235,13 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertIsNone(config)
         self.assertIn("can't read", problem)
 
+    def test_an_unreadable_config_names_no_guardrails(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, '{"plugin": ["/x/plugins/sdlc-guardrails/opencode/g.ts"]}')
+        self.assertTrue(inst.names_guardrails(path))
+        with mock.patch("builtins.open", side_effect=PermissionError("denied")):
+            self.assertFalse(inst.names_guardrails(path))
+
     def test_an_unwritable_target_exits_2_and_leaves_no_temp_file(self):
         path = os.path.join(self.dir, "opencode.json")
         with mock.patch.object(inst.os, "replace", side_effect=OSError("ro")):
