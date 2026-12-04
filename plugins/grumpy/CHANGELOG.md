@@ -18,9 +18,11 @@ Smaller changes that come with it:
 
 - The `audit` role in `models.yaml` is now `survey`. A `.sharpen/models.yaml` override that
   still sets `audit:` keeps working: its `audit` entry is read as `survey` (a `survey:` entry
-  beside it wins), the report says so, and the override's other pins apply as before. Rename
-  the key when you next touch the file. Any other unknown role still makes a command ignore
-  the whole override.
+  beside it wins), the report says so, and the override's other pins apply as before. Keep
+  `audit:` in a committed override until everyone who uses the repo runs grumpy 2.23.0 or
+  later: an older grumpy reads `survey:` as an unknown role and ignores the whole override,
+  pins included, while 2.23.0 reads `audit:` through the alias. Any other unknown role still
+  makes a command ignore the whole override.
 - A dimension used to write its own report (`security.md`, `cleanup.md` and so on) and
   `cleanup` could delete code after asking. Under survey a dimension only returns findings;
   `/grumpy:fix` acts on the survey's plan. Its 🚨 now means what the survey's 🚨 means:

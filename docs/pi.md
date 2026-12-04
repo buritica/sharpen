@@ -112,7 +112,10 @@ rejects any plugin path that isn't spelled this way. See
   package can't ship a skill of the same name. grumpy renamed its `audit` to
   `survey` in 2.23.0 so it no longer collides with sdlc's `audit`, and the
   top-level bundle now carries every skill. `scripts/check-marketplace.py`
-  fails when two plugins ship a skill of the same name.
+  fails when two plugins ship a skill of the same name. If you installed
+  grumpy on its own next to the bundle for the old `audit` skill, remove that
+  separate install: the bundle now loads grumpy too, and two copies load
+  every grumpy skill twice.
 - **`$ARGUMENTS` in SKILL.md bodies** is a documented cross-host limitation (no
   shared arg convention); pi appends args as `User: <args>` text. Left as-is.
 

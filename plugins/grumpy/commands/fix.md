@@ -86,7 +86,10 @@ dispatched next to the survey's. Use whichever of the remaining
 files exist as the review output to parse. If multiple exist, parse all and
 combine findings. **Say which artifact(s) you parsed** in the summary (Step 4)
 — same "never silently downgrade" obligation as the `models.yaml`-unreadable
-case below.
+case below. If either folder holds a report from a command grumpy 2.23.0
+removed (`architecture.md`, `security.md`, `product.md`, `edge-cases.md`,
+`cleanup.md`, `dispatch.md`), do not act on it, but name it in the summary as
+found and not read, and point at `/grumpy:survey` to cover that ground.
 
 `survey.md` (or a legacy `audit.md`) is special: its **Improvement Steps**
 already carry an `exec:` tier hint and an `accept:` command per step. When

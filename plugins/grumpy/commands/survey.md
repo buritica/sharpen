@@ -116,13 +116,19 @@ Each dimension's instructions:
   a diff and does not apply: over a scope, run `types` when the scope has type
   definitions and `docs` when it has docs or user-facing behavior.
 - every other dimension — `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/dimensions/<name>.md`.
-  If a file can't be read, mark that dimension failed; never run it from memory.
+
+If the path is still empty (a host that does not fill in the braced name),
+find grumpy's plugin root yourself and read `commands/review.md` and
+`dimensions/<name>.md` under it. If a file still can't be read, mark that
+dimension failed, `review` included; never run it from memory.
 
 Build each dimension's prompt from: the persona line for the chosen level, the
 literal `$WT` path (resolved, with `--scope` applied) in place of `[WT_PATH]`,
 the Phase 1 repo map, the dimension file's text, and the finding contract
 below. Each aspect (or angle) the file lists runs as its own pass, so findings
-from one don't colour how the next is judged. A separate subagent does not inherit this session's shell variables, so
+from one don't colour how the next is judged. A dimension file's
+`## Discipline` section is not an aspect: it applies to every pass of that
+dimension and never runs as a pass of its own. A separate subagent does not inherit this session's shell variables, so
 check each built prompt for a literal `[WT_PATH]` before it runs.
 
 **If your harness supports spawning independent subagents** (a task/agent
