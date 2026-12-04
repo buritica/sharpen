@@ -235,10 +235,19 @@ class ChecksTest(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("won the race", detail)
 
+    def test_check_commit_finds_the_branch_in_a_worktree(self):
+        # /sdlc:plan commits in a worktree; the main checkout stays on main.
+        repo = pc.build_fixture(self.work, "claude")
+        wt = os.path.join(self.work, "wt")
+        pc.git(repo, "worktree", "add", "-q", "-b", pc.BRANCH, wt)
+        pc.git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+        ok, detail = pc.check_commit(repo, self.work, self.profile())
+        self.assertNotIn("no commit", detail)
+
     def test_check_commit_survives_a_directory_that_is_not_a_repo(self):
         ok, detail = pc.check_commit(self.work, self.work, self.profile())
         self.assertFalse(ok)
-        self.assertIn("0 ahead of main", detail)
+        self.assertIn("in any worktree", detail)
 
     # ponytail: positive case only; add the no-cycle (empty Missing) fallback case if check_gate's fallback branch ever changes
     def test_check_gate_passes_only_on_a_complete_unattested_chain(self):

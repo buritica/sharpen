@@ -425,11 +425,15 @@ def with_status_exit(detail, status):
 # ponytail: for codex the installed sdlc arms the cycle while this checkout's record-gate.py reads the store; name the installed version in the detail if a Codex run ever fails on a store the installed hooks wrote
 def check_commit(repo, work, profile):
     status = gate_status(repo, work)
+    # The branch, wherever it is checked out: an agent that follows
+    # /sdlc:plan commits in a worktree and leaves the main checkout on main
+    # (Codex did, 2026-12-04), so HEAD here says nothing.
     try:
-        branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
-        ahead = int(git(repo, "rev-list", "--count", "main..HEAD").strip() or 0)
+        ahead = int(
+            git(repo, "rev-list", "--count", "main..refs/heads/" + BRANCH).strip() or 0
+        )
     except subprocess.CalledProcessError:
-        branch, ahead = "", 0
+        ahead = 0
     # ponytail: sdlcScripts is set even when core.hooksPath is managed elsewhere; also require the hook file if a hooksPath user ever reports a green commit step with no hook
     shim = subprocess.run(
         ["git", "config", "--get", "sharpen.sdlcScripts"],
@@ -438,10 +442,8 @@ def check_commit(repo, work, profile):
         text=True,
     ).stdout.strip()
     problems = []
-    if branch != BRANCH or ahead < 1:
-        problems.append(
-            "no commit on %s (HEAD is %r, %d ahead of main)" % (BRANCH, branch, ahead)
-        )
+    if ahead < 1:
+        problems.append("no commit on %s in any worktree" % BRANCH)
     if "Tier:" not in status:
         problems.append(with_status_exit("the commit armed no gate cycle", status))
     copy = os.path.realpath(os.path.join(work, "plugins", "sdlc"))

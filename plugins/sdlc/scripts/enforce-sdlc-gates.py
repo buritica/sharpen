@@ -42,6 +42,7 @@ import gate_receipts as rc
 import gate_store as gs
 import hook_out as ho
 import pr_paths as pp
+import shell_parse as sp
 
 
 def is_crew_actor():
@@ -235,6 +236,7 @@ def main():
         data = json.load(sys.stdin)
     except Exception:
         return fail_open("could not parse hook stdin — not enforcing this call.")
+    sp.enter_tool_workdir(data)
     try:
         allowed, error, state, notes = check_gates(
             data.get("tool_name"), data.get("tool_input", {})

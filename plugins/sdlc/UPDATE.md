@@ -1,32 +1,24 @@
-# sdlc UPDATE — v4.32.0
+# sdlc UPDATE — v4.33.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.32.0 — the docs describe all four hosts as they are today
+## New in 4.33.0 — Codex's tool working directory is the one the hooks judge
 
-Docs only; the one optional step is below. sharpen's own READMEs, `AGENTS.md` and `docs/hosts.md`, and the
-AGENTS.md managed block, now describe sharpen as plugins for four native hosts (Claude Code,
-Codex, pi and OpenCode), with Claude Code as one of them, and the sdlc docs name OpenCode
-wherever a host list left it out. One grumpy sentence (`/grumpy:audit`, on choosing a model
-per subagent) still names only Codex and pi and sits on the checker's allowlist until
-grumpy's own docs change. `/sdlc:gate` no longer names a host called fx. The README's account of how
-Codex support was found moved to the "History" section at the bottom of
-[`CHANGELOG.md`](CHANGELOG.md).
-
-`scripts/check-marketplace.py` in the sharpen repo now fails when a prose sentence lists two
-or more native hosts without naming every one in `HOSTS` (`hosts.py`), so the next host
-can't be half-documented. `HOSTS` rows for native hosts carry a `prose_names` key for it.
-
-`/sdlc:gate` reports the AGENTS.md managed block as stale until you re-run `/sdlc:init`
-step 10, which picks up its new wording (OpenCode's `session.idle` sweeps receipts too). It
-changes nothing a gate does.
+Nothing to do. Codex runs a shell call in the directory it passes beside the command
+(`workdir`), with no `cd` in the command text. The hooks judged their own working directory
+instead, so on Codex a commit in a `/sdlc:plan` worktree armed no gate cycle and installed no
+pre-push hook, and a `gh pr create` there was judged against the main checkout. The first
+live Codex run found it (Codex 0.174.0). `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py`
+and `block-direct-gate-record.py` now start in that directory when the payload names one
+(`tool_input.workdir` or `tool_input.cwd`, a plain path or a `file://` URI); a `cd` or `-C` in
+the command still wins.
 
 ## Coming from 4.13 or earlier
 
-Nineteen releases (4.14 to 4.32) ship together. In upgrade order, what each one asks of an existing repo
+Twenty releases (4.14 to 4.33) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -60,9 +52,10 @@ Nineteen releases (4.14 to 4.32) ship together. In upgrade order, what each one 
 - **4.29 — profiles and review-report attachment are removed**. Drop `--profile`, `--capabilities-file` and `--attach-review` from any script; no-agent adapter users need the AGENTS.md managed block or `x-host-command-map`.
 - **4.30 — `/sdlc:audit --json` and release tags**. Nothing to do.
 - **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`**. Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
-- **4.32 — the docs cover all four hosts** (above). Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
+- **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
+- **4.33 — Codex's tool working directory is judged** (above). Nothing to do.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.32 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.33 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

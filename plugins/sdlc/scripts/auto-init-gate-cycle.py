@@ -384,6 +384,7 @@ def main():
         return 0
     if data_in.get("tool_name") != "Bash":
         return 0
+    sp.enter_tool_workdir(data_in)
     # A tool call that errored may not have committed anything, so don't stamp
     # a cycle on its say-so. But don't go silent either: `git commit && git
     # push` reports ONE error status for two commands, so the commit may well

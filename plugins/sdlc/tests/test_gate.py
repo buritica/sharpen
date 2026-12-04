@@ -1287,6 +1287,67 @@ class RenamedSkillRedirectTest(unittest.TestCase):
         self.assertIn("simplify", read_json(self.gp)["feat/x"]["gates"])
 
 
+class ToolWorkdirTest(unittest.TestCase):
+    """Codex runs a shell call in `tool_input.workdir` instead of a `cd` in
+    the command. The first live Codex run committed in a /sdlc:plan worktree
+    that way, and the hooks, judging from their own cwd (the main checkout,
+    on main), stamped nothing. Both hooks now judge the tool's directory."""
+
+    def setUp(self):
+        self.repo = make_repo("main")
+        self.wt = os.path.join(tempfile.mkdtemp(), "wt")
+        git(self.repo, "worktree", "add", "-q", "-b", "feat/wt", self.wt)
+        git(self.wt, "commit", "-q", "--allow-empty", "-m", "work")
+        self.gp = os.path.join(tempfile.mkdtemp(), "gates.json")
+
+    def commit_payload(self, **tool_input):
+        tool_input["command"] = "git add a.py\ngit commit -m 'feat: x'"
+        return {"tool_name": "Bash", "tool_input": tool_input, "cwd": self.repo}
+
+    def armed(self):
+        return os.path.exists(self.gp) and "feat/wt" in read_json(self.gp)
+
+    def test_auto_init_arms_the_worktree_named_by_workdir(self):
+        r = run_hook(
+            AUTO_INIT, self.commit_payload(workdir=self.wt), self.repo, self.gp
+        )
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+        self.assertTrue(self.armed())
+
+    def test_auto_init_reads_a_file_uri_cwd(self):
+        payload = self.commit_payload(cwd="file://" + self.wt)
+        run_hook(AUTO_INIT, payload, self.repo, self.gp)
+        self.assertTrue(self.armed())
+
+    def test_relative_workdir_resolves_from_the_session_cwd(self):
+        rel = os.path.relpath(self.wt, self.repo)
+        run_hook(AUTO_INIT, self.commit_payload(workdir=rel), self.repo, self.gp)
+        self.assertTrue(self.armed())
+
+    def test_without_workdir_the_main_checkout_is_judged(self):
+        run_hook(AUTO_INIT, self.commit_payload(), self.repo, self.gp)
+        self.assertFalse(self.armed())
+
+    def test_a_missing_workdir_changes_nothing(self):
+        payload = self.commit_payload(workdir=os.path.join(self.wt, "gone"))
+        run_hook(AUTO_INIT, payload, self.repo, self.gp)
+        self.assertFalse(self.armed())
+
+    def test_enforce_judges_the_worktree_named_by_workdir(self):
+        run_cli(["--init", "small-medium"], self.wt, self.gp)
+        payload = {
+            "tool_name": "Bash",
+            "tool_input": {
+                "command": "gh pr create --title t --body b",
+                "workdir": self.wt,
+            },
+            "cwd": self.repo,
+        }
+        r = run_hook(ENFORCE, payload, self.repo, self.gp)
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+        self.assertIn("feat/wt", r.stderr.decode())
+
+
 class AutoInitTest(unittest.TestCase):
     """auto-init-gate-cycle.py: PostToolUse Bash hook that initializes a gate
     cycle on the first git commit to a non-default branch."""

@@ -123,6 +123,7 @@ def main():
         # reaches nobody (see hook_out), so this goes to the user instead.
         ho.emit(ho.warn("block-direct", f"could not parse hook stdin ({e})"))
         return 0
+    sp.enter_tool_workdir(data)
     try:
         allowed, error = check_direct_record(
             data.get("tool_name"), data.get("tool_input", {})

@@ -7,6 +7,25 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.32.0 — the docs describe all four hosts as they are today
+
+Docs only; the one optional step is below. sharpen's own READMEs, `AGENTS.md` and `docs/hosts.md`, and the
+AGENTS.md managed block, now describe sharpen as plugins for four native hosts (Claude Code,
+Codex, pi and OpenCode), with Claude Code as one of them, and the sdlc docs name OpenCode
+wherever a host list left it out. One grumpy sentence (`/grumpy:audit`, on choosing a model
+per subagent) still names only Codex and pi and sits on the checker's allowlist until
+grumpy's own docs change. `/sdlc:gate` no longer names a host called fx. The README's account of how
+Codex support was found moved to the "History" section at the bottom of
+[`CHANGELOG.md`](CHANGELOG.md).
+
+`scripts/check-marketplace.py` in the sharpen repo now fails when a prose sentence lists two
+or more native hosts without naming every one in `HOSTS` (`hosts.py`), so the next host
+can't be half-documented. `HOSTS` rows for native hosts carry a `prose_names` key for it.
+
+`/sdlc:gate` reports the AGENTS.md managed block as stale until you re-run `/sdlc:init`
+step 10, which picks up its new wording (OpenCode's `session.idle` sweeps receipts too). It
+changes nothing a gate does.
+
 ## 4.31.0 — `/sdlc:spec` folds into `/sdlc:plan`, `/sdlc:new` into `/sdlc:init`
 
 Two commands are folded into the command they always handed off to: `/sdlc:spec` into

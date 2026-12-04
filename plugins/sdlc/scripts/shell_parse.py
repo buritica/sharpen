@@ -37,6 +37,11 @@ Public API:
     flag_value(argv, *flags) -> str | None
         First value of `--flag value` / `--flag=value` in an argv list.
 
+    enter_tool_workdir(payload) -> str | None
+        chdir into the directory a host ran the shell tool in, when the host
+        passes it beside the command (Codex's `workdir`), so every "this
+        process's cwd" fallback means the directory the command ran in.
+
 ## Scope: this is a lexer, not a security boundary
 
 It exists because agents legitimately wrap commands — `bash -c "…"`, `cd x &&
@@ -87,6 +92,7 @@ Pure stdlib.
 import os
 import re
 import shlex
+from urllib.parse import unquote, urlparse
 
 # Characters that separate one command from the next. shlex groups runs of them
 # into standalone tokens — `&&`, but also `;(` in `foo;(gh pr create)` — so a
@@ -558,3 +564,42 @@ def flag_value(argv, *flags):
             if tok.startswith(flag + "="):
                 return tok[len(flag) + 1 :]
     return None
+
+
+def enter_tool_workdir(payload):
+    """chdir into the shell tool's own working directory, when the host
+    passes one beside the command, and return it; None when it doesn't.
+
+    Codex runs a shell call in `tool_input.workdir` (absolute, or relative to
+    the session's `cwd`) instead of putting a `cd` in the command text. A
+    `/sdlc:plan` worktree is exactly that case: Codex committed there with
+    `workdir` set and no `cd`, so the hooks, judging from their own cwd (the
+    main checkout, on main), stamped no cycle (first live Codex run,
+    2026-12-04). After this call a `cd` or `-C` in the command still wins,
+    and resolves from where the command really ran. A value that names no
+    existing directory changes nothing: the honest fallback, as in
+    resolve_workdir."""
+    if not isinstance(payload, dict):
+        return None
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    # Codex's model passes `workdir` to exec_command, and its execution event
+    # carries the same directory as `cwd`, as a file:// URI. Which of the two
+    # its hook payload carries is unconfirmed, so read either.
+    workdir = tool_input.get("workdir") or tool_input.get("cwd")
+    if not isinstance(workdir, str) or not workdir:
+        return None
+    if workdir.startswith("file://"):
+        workdir = unquote(urlparse(workdir).path)
+    base = payload.get("cwd")
+    if not os.path.isabs(workdir) and isinstance(base, str) and base:
+        workdir = os.path.join(base, workdir)
+    workdir = _existing_dir(workdir)
+    if not workdir:
+        return None
+    try:
+        os.chdir(workdir)
+    except OSError:
+        return None
+    return workdir
