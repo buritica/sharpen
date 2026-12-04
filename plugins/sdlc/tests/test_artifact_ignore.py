@@ -320,6 +320,28 @@ class WorktreeCommandsTest(unittest.TestCase):
         self.assertGreaterEqual(seen, 1)
 
 
+class FoldedCommandsTest(unittest.TestCase):
+    """sdlc 4.30 folded /sdlc:spec into plan and /sdlc:new into init. Pin the
+    steps that took their place, so deleting one fails here."""
+
+    def test_spec_and_new_are_steps_not_commands(self):
+        for name in ("spec", "new"):
+            for rel in (f"commands/{name}.md", f"skills/{name}/SKILL.md"):
+                self.assertFalse(
+                    os.path.exists(os.path.join(PLUGINS, "sdlc", rel)), rel
+                )
+        with open(PLAN_MD) as f:
+            plan = f.read()
+        self.assertIn("## Step 2 — Spec", plan)
+        self.assertIn("save the spec to `$ARTIFACT_DIR/spec.md`", plan)
+        self.assertIn("`Answer:` line", plan)
+        with open(INIT_MD) as f:
+            init = f.read()
+        self.assertIn("## 2b. Empty repo", init)
+        self.assertIn("- `--stack <name>`", init)
+        self.assertIn("git config core.hooksPath .githooks", init)
+
+
 class InitProbeTest(RepoTest):
     """init dedupes its ignore block with `git check-ignore -v`. The folder's
     own self-ignore file also matches that probe, so init has to look at the

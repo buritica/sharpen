@@ -21,7 +21,9 @@ commands become 21 (sdlc 11 to 9).
   takes the stack from `--stack` (or asks), then writes `README.md`, `.gitignore` and a
   1Password `.env.op` template, each only if missing, and carries on with the pipeline as
   for any repo. `--deploy` matters most there: it is the only evidence of a runtime that
-  an empty repo has.
+  an empty repo has. A repo that already has a manifest gets none of these files, where
+  `/sdlc:new` wrote them on any repo: add a README yourself, and `/sdlc:secrets` writes
+  `.env.op`.
 - **What to change.** Run `/sdlc:plan` where you ran `/sdlc:spec`, and `/sdlc:init` where
   you ran `/sdlc:new` (`--stack` and `--deploy` carry over). Re-run `/sdlc:init` step 10
   to refresh the AGENTS.md managed block, whose Lifecycle section no longer names

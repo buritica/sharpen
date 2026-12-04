@@ -100,8 +100,8 @@ usually name the exact tools the maintainers already use.
 ## 2b. Empty repo: the files a repo starts with
 
 Run this step only when step 2 found no manifest at all (a brand-new or empty
-repo), or `--stack` was passed and no manifest exists. On any other repo, skip
-it and say so in one line.
+repo). On any other repo, skip it and say so in one line: these files are not
+written into a repo that already has a manifest.
 
 1. **The stack.** Use `--stack` when given. Otherwise ask the user which stack
    the repo will use (read `stacks.md` for the list); there is nothing to detect.
@@ -140,7 +140,11 @@ it and say so in one line.
 
 Then continue with step 3 for the chosen stack. Steps 3 to 5 set up the
 formatter and linter the stack needs, so an empty repo leaves this command with
-the same toolchain an existing one has. In step 11, list these files as created
+the same toolchain an existing one has. After step 5, check the hooks are wired:
+`git config core.hooksPath` is set, or a Node `prepare` script sets it. A stack
+with no `prepare` lifecycle and no hook framework has no idiomatic path yet, so
+run `git config core.hooksPath .githooks` and say that it applies to this clone
+only. In step 11, list these files as created
 or skipped, and add the next steps an empty repo needs: fill in the README
 placeholders, run `/sdlc:secrets`, push a branch and open a PR so `ci.yml` runs.
 

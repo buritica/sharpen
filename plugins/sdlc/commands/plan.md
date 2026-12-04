@@ -12,7 +12,7 @@ Open an isolated worktree, then analyze the task, classify its size, and produce
 
 The argument is a task description or issue number. If an issue number is given, fetch it:
 ```bash
-gh issue view <number> --json title,body,labels
+gh issue view <number> --json title,body,labels,comments
 ```
 
 `--spec` forces the spec step (Step 2) and `--no-spec` skips it; without either, Step 2 decides.
@@ -49,7 +49,7 @@ Write a spec before planning when any of these hold:
 - Acceptance criteria need agreeing before implementation starts.
 - The change affects user-facing behavior or an API contract.
 
-Skip it for a bug fix with a clear expected behavior, a purely internal change (refactor, deps, tooling) with no behavior change, or when `$ARTIFACT_DIR/spec.md` already exists (Step 7 sets `$ARTIFACT_DIR`; an older sdlc wrote specs under `.claude/sdlc/<branch>/`, so check there too). An existing spec whose open questions are still unanswered is not a skip: list them and stop, as below. Say which applies in one line: `Spec: skipped (bug fix)` or `Spec: writing (open product decisions)`.
+Skip it for a bug fix with a clear expected behavior, a purely internal change (refactor, deps, tooling) with no behavior change, or when `$ARTIFACT_DIR/spec.md` already exists (Step 7 sets `$ARTIFACT_DIR`; an older sdlc wrote specs under `.claude/sdlc/<branch>/`, so check there too). An existing spec whose open questions are still unanswered (an empty `Answer:` line, below) is not a skip: list them and stop, as below. A spec an older `/sdlc:spec` wrote has no `Answer:` lines; ask the person whether its questions are settled. Say which applies in one line: `Spec: skipped (bug fix)` or `Spec: writing (open product decisions)`.
 
 Research first, one pass: search for related commands, patterns and prior art, any existing spec or plan (`ls .sharpen/sdlc/ .claude/sdlc/`), and tests or interfaces that constrain the design. If the description is too vague to spec (one word, no context), ask one clarifying question before writing.
 
@@ -60,9 +60,10 @@ The spec has these sections:
 - **Non-goals.** 2 to 4 bullets of what this won't do. A feature you're tempted to add goes here.
 - **Success metrics.** The check you'd run to confirm it worked, behavioral or measurable.
 - **User scenarios (BDD).** One `Given / When / Then` block per key flow: at least the happy path, an error or edge case, and the handoff to the plan. Describe what a user observes, not implementation details.
-- **Open questions.** Each unresolved decision as a question, with its impact if left open and your recommendation in parentheses when you have one. Zero open questions usually means you haven't looked hard enough.
+- **Open questions.** Each unresolved decision as a question, with its impact if left open and your recommendation in parentheses when you have one, followed by an `Answer:` line left empty. A question is resolved once its `Answer:` line holds the person's answer; an empty one means it is still open. Zero open questions usually means you haven't looked hard enough.
 - **References.** Related commands, issues, prior art, one line each.
 
+<!-- ponytail: this spec.md shares a name with templates/spec.md, the pipeline spec /sdlc:init and /sdlc:audit cite; rename this one if a report or issue shows an agent reading one for the other -->
 Never invent requirements: anything unclear goes under Open questions. Create `$ARTIFACT_DIR` as in Step 7 and save the spec to `$ARTIFACT_DIR/spec.md` with the Write tool, then output:
 
 ```
@@ -71,7 +72,7 @@ Spec saved to .sharpen/sdlc/<branch>/spec.md
 Answer the open questions above, then re-run /sdlc:plan to plan from this spec.
 ```
 
-**Stop here while open questions remain.** They need a person's answers, and a plan built on a guessed answer is work thrown away. When they're answered (in the spec, or by the user in chat, which you then write into it), continue from Step 3. The spec is a living document until planning starts; a scope change after that needs a spec update before the plan changes.
+**Stop here while open questions remain.** They need a person's answers, and a plan built on a guessed answer is work thrown away. When the person answers in chat, write each answer into its question's `Answer:` line before going on, so a re-run in a fresh session can tell an answered spec from a new one. Once every `Answer:` line is filled, continue from Step 3. The spec is a living document until planning starts; a scope change after that needs a spec update before the plan changes.
 
 ## Step 3 — Classify the tier
 

@@ -26,9 +26,10 @@ a quick second merge can't cancel the first one's result. `/sdlc:audit` will rep
 deviations from `spec.md`; they are deliberate, not regressions.
 
 `/sdlc:init`'s empty-repo step is for new consumer repos, not this one; this repo is
-already scaffolded. The managed **SDLC** block at the bottom of this file is `/sdlc:init` step 10's output — when
-the toolchain changes, re-run `python3 plugins/sdlc/scripts/agents_md.py --root .` with the
-new commands rather than editing inside the markers.
+already scaffolded. The managed **SDLC** block at the bottom of this file is
+`/sdlc:init` step 10's output — when the toolchain changes, re-run
+`python3 plugins/sdlc/scripts/agents_md.py --root .` with the new commands rather than
+editing inside the markers.
 
 Review runs through `grumpy`, not by hand: `/grumpy:review` and `/grumpy:imagine` are gates
 3 and 5, and `/grumpy:fix` is how their findings get resolved. Reviewing your own diff in
