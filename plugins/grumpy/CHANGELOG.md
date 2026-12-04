@@ -7,15 +7,19 @@ past release's behavior change stays discoverable without bloating the current R
 
 The `tests` aspect used to be one line ("quality, completeness, behavioral coverage
 gaps"). It now names what to look for, taken from the two sdlc commands that sdlc 4.34.0
-removes: a new source file no test touches (searched for, in-file test modules such as
-Rust's `#[cfg(test)]` included, not guessed), changed behavior or a new error branch with no
-test that would fail without it, assertions that can't fail (a loose matcher such as
-`expect.anything()` or `toBeTruthy` as the only check among them), tests with no assertion
-or only a snapshot, a mock that replaces the thing the test says it tests, a skip with no
-linked issue, shared state or a resource a test leaves behind, copy-pasted tests that
-should be parameterized, and a vague title. A gap in new code, a test that can't fail, a
-test with no assertion and a skip with no linked issue are WARN, matching test-critique's
-HIGH; the rest is NOTE. test-critique's "several unrelated checks in one test" was dropped.
+removes. Gaps, checked in source the diff adds or changes: a new source file no test
+touches (searched for, in-file test modules such as Rust's `#[cfg(test)]` included, not
+guessed), and changed behavior or a new error branch with no test that would fail without
+it; generated code, config and docs need no test, as in test-gaps. Quality, checked in test
+files the diff adds or changes (test-critique's default `--scope changed`): assertions that
+can't fail (a loose matcher such as `expect.anything()` or `toBeTruthy` as the only check
+among them), tests with no assertion or only a snapshot, a mock that replaces the thing the
+test says it tests, a skip with no linked issue, state or a resource a test leaves behind,
+copy-pasted tests that should be parameterized, and a vague title. A gap confirmed by a
+search, a test that can't fail, a test with no assertion and a skip with no linked issue
+are WARN, matching test-critique's HIGH; a gap the reviewer couldn't search for (the
+no-agent oneshot path has no tools) and the rest are NOTE. test-critique's "several
+unrelated checks in one test" was dropped.
 The finding format and the other aspects are unchanged. A whole-suite audit, the old
 `/sdlc:test-critique --scope all`, is `/grumpy:survey --dimensions review`.
 
