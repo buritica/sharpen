@@ -5,6 +5,7 @@ The script resolves its root from its own location, so each test copies it
 into a temp repo laid out like this one, the way test_check_marketplace does.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "release-tags.py")
@@ -32,6 +34,29 @@ def write_marketplace(repo, versions):
     plugins = [{"name": n, "version": v} for n, v in versions.items()]
     with open(os.path.join(repo, ".claude-plugin", "marketplace.json"), "w") as fh:
         json.dump({"name": "m", "plugins": plugins}, fh)
+
+
+def load_script():
+    spec = importlib.util.spec_from_file_location("release_tags", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class RemoteTagsTest(unittest.TestCase):
+    def test_peeled_line_wins_and_non_tag_refs_are_skipped(self):
+        listing = "\n".join(
+            [
+                "aaa\trefs/tags/sdlc-v1.0.0",
+                "bbb\trefs/tags/sdlc-v1.0.0^{}",
+                "ccc\trefs/heads/main",
+                "ddd\trefs/tags/grumpy-v2.0.0",
+            ]
+        )
+        module = load_script()
+        with mock.patch.object(module, "_git", return_value=listing):
+            tags = module.remote_tags("origin")
+        self.assertEqual(tags, {"sdlc-v1.0.0": "bbb", "grumpy-v2.0.0": "ddd"})
 
 
 class ReleaseTagsTest(unittest.TestCase):

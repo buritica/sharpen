@@ -69,6 +69,31 @@ _CHECK_ORDER = {c: i for i, c in enumerate(CHECKS)}
 P8_SUBCHECKS = ("P8-A", "P8-B", "P8-C", "P8-D", "P8-E")
 
 
+def _finding(i, f):
+    """Return findings[i] normalized, or raise ValueError."""
+    if not isinstance(f, dict):
+        raise ValueError(f"findings[{i}] must be an object")
+    check = f.get("check")
+    if not isinstance(check, str) or check not in CHECKS:
+        raise ValueError(f"findings[{i}].check: unknown check {check!r}")
+    severity = f.get("severity")
+    if severity not in SEVERITIES:
+        raise ValueError(
+            f"findings[{i}].severity must be one of: {', '.join(SEVERITIES)}"
+        )
+    text = f.get("finding")
+    if not (isinstance(text, str) and text.strip()):
+        raise ValueError(f"findings[{i}].finding must be a non-empty string")
+    pattern, name = CHECKS[check]
+    return {
+        "check": check,
+        "name": name,
+        "pattern": pattern,
+        "severity": severity,
+        "finding": text.strip(),
+    }
+
+
 def validate(data):
     """Return the normalized report document, or raise ValueError."""
     if not isinstance(data, dict):
@@ -83,32 +108,11 @@ def validate(data):
     seen = set()
     out = []
     for i, f in enumerate(findings):
-        if not isinstance(f, dict):
-            raise ValueError(f"findings[{i}] must be an object")
-        check = f.get("check")
-        if not isinstance(check, str) or check not in CHECKS:
-            raise ValueError(f"findings[{i}].check: unknown check {check!r}")
-        if check in seen:
-            raise ValueError(f"findings[{i}].check: {check} reported twice")
-        seen.add(check)
-        severity = f.get("severity")
-        if severity not in SEVERITIES:
-            raise ValueError(
-                f"findings[{i}].severity must be one of: {', '.join(SEVERITIES)}"
-            )
-        text = f.get("finding")
-        if not (isinstance(text, str) and text.strip()):
-            raise ValueError(f"findings[{i}].finding must be a non-empty string")
-        pattern, name = CHECKS[check]
-        out.append(
-            {
-                "check": check,
-                "name": name,
-                "pattern": pattern,
-                "severity": severity,
-                "finding": text.strip(),
-            }
-        )
+        finding = _finding(i, f)
+        if finding["check"] in seen:
+            raise ValueError(f"findings[{i}].check: {finding['check']} reported twice")
+        seen.add(finding["check"])
+        out.append(finding)
 
     missing = [c for c in CHECKS if c not in seen]
     if missing:

@@ -102,6 +102,7 @@ class ValidateTest(unittest.TestCase):
         cases = {
             "not an object": [],
             "findings missing": {"repo": "o/r"},
+            "finding not an object": {"findings": complete + ["P4"]},
             "unknown check": full(dict(ok, check="P99")),
             "check not a string": {"findings": complete + [dict(ok, check=["P4"])]},
             "bad severity": full(dict(ok, severity="pass")),
