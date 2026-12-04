@@ -100,14 +100,23 @@ op --account <address> vault create dev               # skip if it exists
 op --account <address> vault get <provisioning-vault> >/dev/null \
   && tok=$(op --account <address> service-account create dev \
              --vault dev:read_items --expires-in 90d --raw) \
-  && op --account <address> item create --vault <provisioning-vault> \
-       --category "API Credential" --title dev-service-account-token \
-       "credential[password]=$tok" </dev/null >/dev/null
+  && if op --account <address> item get dev-service-account-token \
+          --vault <provisioning-vault> >/dev/null 2>&1; then
+       op --account <address> item edit dev-service-account-token \
+         --vault <provisioning-vault> "credential[password]=$tok" </dev/null >/dev/null
+     else
+       op --account <address> item create --vault <provisioning-vault> \
+         --category "API Credential" --title dev-service-account-token \
+         "credential[password]=$tok" </dev/null >/dev/null
+     fi
 unset tok
 ```
 
 The token goes straight from the mint into an item in a vault the workstation provisioning
-can already read (rule 3), and never reaches the terminal. If the vault check fails,
+can already read (rule 3), and never reaches the terminal. On a rotation the item is
+updated in place, never created twice: two items with the same title make every
+`op://<provisioning-vault>/dev-service-account-token/...` reference ambiguous, and
+provisioning fails on every workstation. If the vault check fails,
 nothing was minted: fix the vault name and run it again. If the item write fails after the
 mint, the token is gone: delete the `dev` service account in the 1Password app and run the
 block again.
@@ -154,23 +163,35 @@ is in place.
 
 These are account-level operations. Show the commands and let the user run the ones that
 mint credentials, after telling them where each token goes (rule 3). The CI mint pipes its
-token straight into the GitHub secret from §6, so it never prints:
+token straight into the GitHub repo secret `OP_SERVICE_ACCOUNT_TOKEN`, so it never prints:
 
 ```bash
 op --account <address> vault create <repo>-ci
-tok=$(op --account <address> service-account create <repo>-ci-sa \
-        --vault <repo>-ci:read_items --expires-in 90d --raw) \
+gh secret list --repo <owner>/<repo> >/dev/null \
+  && tok=$(op --account <address> service-account create <repo>-ci-sa \
+             --vault <repo>-ci:read_items --expires-in 90d --raw) \
   && printf '%s' "$tok" | gh secret set OP_SERVICE_ACCOUNT_TOKEN --repo <owner>/<repo>
 unset tok
 ```
 
-The `&&` keeps a failed mint from writing an empty secret over a working one.
+`gh secret list` fails first, before anything is minted, when the repo name is wrong or
+your `gh` login can't manage that repo's secrets. The `&&` keeps a failed mint from writing
+an empty secret over a working one. If `gh secret set` still fails after the mint, the
+token is gone: delete `<repo>-ci-sa` in the 1Password app and run the block again.
 
 For the prod tier, `--scaffold-prod` (§6b) creates the vault, mints the SA (named
 `<repo>-prod-ro`), archives the token and places it, in one script. Don't also run a prod
 mint by hand: you'd end up with two prod service accounts. A repo that doesn't use the
 script mirrors the CI lines with `<repo>-prod` and pipes the token to where §6 says the
 prod token lives.
+
+**Rotating** (rule 4). Service-account names are unique, so a mint block can't run again
+while the old SA exists. To rotate the dev or CI tier, delete the old service account in
+the 1Password app, then run the same block again: the dev block updates its item in place,
+and `gh secret set` replaces the CI secret. Workstations pick up the new dev token on their
+next provisioning run. Whatever used the old token fails closed in between, so do it in one
+sitting, then move the reminder. The prod tier rotates the same way with the scaffolded
+script, which tells you when its SA already exists.
 
 Link the docs:
 - https://developer.1password.com/docs/service-accounts/get-started/
@@ -201,20 +222,18 @@ In `ci.yml` (or wherever CI needs secrets), inject before the step that needs th
 ```
 Set `env.APP_ENV: <repo>-ci` at the job or workflow level for CI.
 
-## 6. Set the GitHub secret
+## 6. Where the tokens live in GitHub
 
-```bash
-gh secret set OP_SERVICE_ACCOUNT_TOKEN --repo <owner>/<repo>   # reads the CI-tier token from stdin
-```
-
-`gh secret set` prompts for the value without echoing it. Pipe the token in from where it
-was minted rather than pasting it into a chat.
+§3 already set the CI-tier token as the repo secret `OP_SERVICE_ACCOUNT_TOKEN`, straight
+from the mint; `gh secret list --repo <owner>/<repo>` shows it. There is nothing to set by
+hand, and a token is never pasted into a prompt or a chat.
 
 For a hosted deploy that needs prod secrets, store the prod-tier token in a GitHub
 **Environment** named `production` (with branch protection and, optionally, a required
-reviewer) instead of a plain repo secret:
+reviewer) instead of a plain repo secret. Feed it on stdin from the mint, the same way §3
+does for CI:
 ```bash
-gh secret set OP_SERVICE_ACCOUNT_TOKEN --repo <owner>/<repo> --env production
+... | gh secret set OP_SERVICE_ACCOUNT_TOKEN --repo <owner>/<repo> --env production
 ```
 For a **self-hosted deploy box**, keep the prod token on the box (default
 `~/.config/op/<repo>-prod-token`) and `op inject` at deploy time: nothing prod-scoped enters
@@ -239,8 +258,9 @@ the target repo, substitute all four, and `chmod +x` the result:
 | `{{rotation_host}}` | the deploy box that holds the prod token. **Ask**: there is no sensible default, and a wrong one SSHes somewhere real |
 | `{{archive_vault}}` | the 1Password vault where the SA token is archived. **Ask** |
 
-Each can also be overridden at run time (`BOOTSTRAP_OP_ACCOUNT`, `ROTATION_HOST`,
-`ARCHIVE_VAULT`), and the dev token path with `DEV_TOKEN_PATH`. The account override is
+All but `{{repo}}` can also be overridden at run time: `{{account}}` with
+`BOOTSTRAP_OP_ACCOUNT`, the other two with `ROTATION_HOST` and `ARCHIVE_VAULT`, and the dev
+token path with `DEV_TOKEN_PATH`. The account override is
 not `op`'s own `OP_ACCOUNT`, so a default account exported for daily use can't replace the
 one chosen here. The script refuses to run while any
 placeholder is unsubstituted or empty, so a half-filled copy fails loudly instead of acting
