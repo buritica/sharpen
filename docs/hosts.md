@@ -300,8 +300,10 @@ so an installed pi copy stays out). Hooks can then fire from two versions, so
 the `commit` step passes only when the pre-push hook's recorded installer
 path (`git config sharpen.sdlcScripts`) is under the copied plugins, not the
 installed cache, and says so when an installed hook won. The result's
-`installed_sharpen` lists any installed copy found, and the run prints a
-warning, since that copy's hooks may be the ones that denied or recorded.
+`installed_sharpen` lists any installed copy found, and the run warns when
+the host under test loads it (Claude Code's cache on Claude Code, a global
+`opencode.json` on OpenCode), since that copy's hooks may be the ones that
+denied or recorded.
 Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust

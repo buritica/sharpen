@@ -659,6 +659,19 @@ class RunTest(unittest.TestCase):
         self.assertIn("an installed sharpen was found", out.getvalue())
         self.assertIn("sharpen-x", out.getvalue())
 
+    def test_no_warning_for_an_install_the_host_does_not_load(self):
+        # pi runs with --no-extensions, so Claude Code's cache can't load there.
+        cache = os.path.join(self.env["CLAUDE_CONFIG_DIR"], "plugins", "cache")
+        os.makedirs(os.path.join(cache, "mk", "sharpen-x", "1.0"))
+        bindir = self.env["PATH"].split(os.pathsep)[0]
+        shutil.copy(os.path.join(bindir, "claude"), os.path.join(bindir, "pi"))
+        out = io.StringIO()
+        env = dict(self.env, FAKE_MODE="good")
+        with mock.patch.dict(os.environ, env):
+            with contextlib.redirect_stdout(out):
+                pc.main(["--host", "pi", "--out", self.out, "--steps", "commit"])
+        self.assertNotIn("an installed sharpen was found", out.getvalue())
+
     def test_fixture_failure_exits_2_and_cleans_up(self):
         boom = subprocess.CalledProcessError(1, ["git", "init"], stderr="boom")
         err = io.StringIO()

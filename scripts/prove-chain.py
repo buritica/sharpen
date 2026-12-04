@@ -967,8 +967,12 @@ def main(argv=None):
     print(
         "prove-chain: %s (%s), workdir %s" % (args.host, result["host_version"], work)
     )
-    # ponytail: the warning fires for every host, though pi (--no-extensions) cannot load the Claude cache and on codex the installed copy is the subject; make it per host if a pi or codex operator ever acts on it
-    found = [p for p in result["installed_sharpen"].values() if p]
+    # Only an install this host loads beside the copy can muddy the result:
+    # pi runs with --no-extensions, and on Codex the installed copy is the
+    # one under test, so neither warns (a Codex run printed this needlessly).
+    found = [
+        p for host, p in result["installed_sharpen"].items() if p and host == args.host
+    ]
     if found:
         print(
             "prove-chain: an installed sharpen was found (%s); its hooks load "
