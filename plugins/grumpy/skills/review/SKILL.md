@@ -151,12 +151,13 @@ roughly 1,500 diff lines) runs **single**: every aspect in one agent, one
 after another. A larger diff runs **fanout**: one agent per aspect. `--single`
 or `--fanout` overrides the rule. Most of a pass's cost is the agent reading
 the repository around the diff, not the diff itself; one agent reads it once, fanout
-once per aspect. On seven real-size replays (CHANGELOG 2.24.0, 2026-12-04), single
-found 68% of planted issues on the cases it was tuned on and 67% on two held-out ones,
-at about $0.80 a run with one to three false blockers; fanout found 78% on the tuned
-cases but 48% on the held-out ones, at $1.70 to $1.80 a run with two to five. Say which
-mode ran, and why, in the report's `_Model:_` line.
+once per aspect. On seven real-size replays (CHANGELOG 2.24.0, 2026-12-04, which names
+where the cases live), single found 68% of planted issues on the cases it was tuned on
+and 67% on two held-out ones, at about $0.80 a run with one to three false blockers;
+fanout found 78% on the tuned cases but 48% on the held-out ones, at $1.70 to $1.80 a
+run with two to five. Say which mode ran, and why, in the report's `_Model:_` line.
 
+<!-- ponytail: this paragraph, the single bullet's last sentence and the "or you run the passes yourself" sentence under Model state one rule three times; fold them into this paragraph on the next change to this prompt that gets a bench run -->
 **If your harness supports spawning independent subagents** (a task/agent
 dispatch primitive that runs separately from this conversation; on Claude Code,
 the Agent tool), you must launch them. Running the passes yourself on such a

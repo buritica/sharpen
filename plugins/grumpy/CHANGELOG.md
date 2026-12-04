@@ -8,15 +8,23 @@ past release's behavior change stays discoverable without bloating the current R
 On a host with subagents (Claude Code's Agent tool), `/grumpy:review` now must launch its
 review agent on the `analysis` role, whatever the diff's size. Before, the session sometimes
 decided a diff was small enough to review itself, and the review then ran on the session's
-model: in the bench, about one run in four on a Sonnet session reviewed on Sonnet instead of
+model: in the bench, about one run in three on a Sonnet session (7 of 20) reviewed on Sonnet instead of
 Opus, and those runs found less. Nothing to do; a session on Opus sees no difference except
-the extra agent.
+the extra agent. One thing to expect: `scripts/bench-grumpy.py compare` against a 2.23.0
+single baseline exits non-zero on this release. It flags, per case, any rise in false
+blockers and a cost rise over 50%, and both happen here (false blockers 0.9 to 1.2 on the
+climbing cases and 0.7 to 2.5 on the held-out ones; held-out cost $0.50 to $0.82). Both
+are the agent doing the work the session skipped, accepted on purpose; they are not a
+regression to chase.
 
 Measured on seven real-size replays (five `--cases climb` and two `--cases holdout`, keys
-hand-checked; three of the replays and the split arrive with PR 102, so a checkout without
-it has four), Claude Code 2.1.336, Sonnet session, Opus review agent, single mode,
+hand-checked; three of the replays and the split were added by PR 102, so a checkout
+without it has four), Claude Code 2.1.336, Sonnet session, Opus review agent, single mode,
 three runs a case, 2026-12-04 ("before" is the 2.22.0 prompt, which 2.23.0 left unchanged
-but for a comment):
+but for a comment; its climb row has 14 runs because one case got two). False blockers are
+far below 2.22.0's 3.8 for the same prompt because the keys were hand-checked since: most
+findings that counted as false blockers were real issues or fixture artifacts, and the keys
+now list them:
 
 | Review | Cases | Runs ran in session | Recall | False blockers per run | Cost per run |
 | --- | --- | --- | --- | --- | --- |
@@ -24,8 +32,8 @@ but for a comment):
 | this release | climb | 0 of 15 | 68% | 1.2 | $0.79 |
 | before | holdout | 3 of 6 | 45% | 0.7 | $0.50 |
 | this release | holdout | 0 of 6 | 67% | 2.5 | $0.82 |
-| fanout, before | climb | 0 of 15 | 78% | 1.9 | $1.79 |
-| fanout, before | holdout | 0 of 6 | 48% | 5.2 | $1.69 |
+| fanout, before | climb | 1 of 15 | 78% | 1.9 | $1.79 |
+| fanout, before | holdout | 2 of 6 | 48% | 5.2 | $1.69 |
 
 The cost rise is the Opus agent doing the work the session skipped. Single stays the
 default: fanout's 10-point lead on the climbing cases didn't hold on the held-out ones,
