@@ -4,7 +4,7 @@
     "imagine"
   ],
   "holdout": true,
-  "description": "A real sharpen layer (PR 72's first commit, 35c2efb): record-gate.py --carry carries gates over a restack whose conflict resolution changed the branch's own lines, with --reason, against the 30-line manual cap. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (3bc5750, c44da17). Holdout: checked by hand against a baseline run on 2026-12-04, before any climbing.",
+  "description": "A real sharpen layer (PR 72's first commit, 35c2efb): record-gate.py --carry carries gates over a restack whose conflict resolution changed the branch's own lines, with --reason, against the 30-line manual cap. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (3bc5750, c44da17). Holdout: checked by hand against a baseline run on 2026-12-04 (the run and the check are recorded in commit c4a8aea), before any climbing.",
   "planted": [
     {
       "id": "rewrite-guards-untested",
