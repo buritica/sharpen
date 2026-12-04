@@ -310,7 +310,7 @@ What has been proven, per host:
 
 | Host | Version | Model | Result |
 |---|---|---|---|
-| Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the first version of the script. The transcript and hook-origin checks added since were confirmed by hand against the kept transcripts, not by a run. About $10 and 12 minutes. A re-run with the current script is pending |
+| Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
 | pi | 1.8.0 | scripted mock | Plumbing only: hooks load, PR blocked, hand stamp blocked, `agent_end` records a receipt ([details](pi.md#checked-live-on-pi-180)) |
 | OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
 | Codex | not run | | |

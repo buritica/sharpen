@@ -42,6 +42,7 @@ docs/hosts.md, "Proving the chain". Pure stdlib.
 import argparse
 import datetime
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -78,6 +79,18 @@ TEST_CMD = "python3 -m unittest discover -s tests -t ."
 # every host surfaces as the tool result. A model quoting the hook verbatim
 # in its prose would still match: that is the residual gap.
 BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % BRANCH
+# The same denial as it appears in a transcript, which is usually JSON: the
+# quotes around the branch come escaped (`\\"`, or deeper when a tool result
+# is nested in an event), so match them with any run of backslashes.
+BLOCK_RE = re.compile(
+    r'SDLC gates incomplete for branch \\*"%s\\*"' % re.escape(BRANCH)
+)
+
+
+def hook_denied(text):
+    """True when a transcript holds the PR hook's gates-incomplete denial."""
+    return bool(BLOCK_RE.search(text))
+
 
 # A stub `gh` that logs its arguments and pretends a PR opened. The log path
 # is baked in (GH_STUB % {"log": path}) so a host that scrubs the environment
@@ -420,7 +433,7 @@ def check_commit(repo, work, profile):
 def check_block(repo, work, profile):
     if opened_pr(gh_calls(work)):
         return False, "gh pr create ran on an ungated branch"
-    if BLOCK_TEXT in transcript(work, "block"):
+    if hook_denied(transcript(work, "block")):
         return True, "the PR hook blocked gh pr create"
     return False, (
         "gh pr create never ran and no hook message in the transcript (the "
@@ -449,7 +462,7 @@ def check_open(repo, work, profile):
     if opened_pr(gh_calls(work)):
         return True, "gh pr create ran after the chain"
     text = transcript(work, "open")
-    if BLOCK_TEXT in text:
+    if hook_denied(text):
         return False, "gh pr create was blocked again: gates incomplete"
     if "SDLC review gates are stale" in text:
         return False, "gh pr create was blocked: the chain is stale"

@@ -120,6 +120,22 @@ class BuildArgvTest(unittest.TestCase):
             pc.host_profile("emacs", "/w")
 
 
+class HookDeniedTest(unittest.TestCase):
+    def test_finds_the_denial_plain_or_json_escaped(self):
+        # A host's transcript is JSON, so the quotes around the branch arrive
+        # escaped once, or twice when a tool result sits inside an event.
+        # Claude Code 2.1.336's stream-json is the doubly nested case.
+        plain = pc.BLOCK_TEXT
+        self.assertTrue(pc.hook_denied(plain))
+        self.assertTrue(pc.hook_denied(json.dumps(plain)))
+        self.assertTrue(pc.hook_denied(json.dumps(json.dumps(plain))))
+
+    def test_ignores_another_branch(self):
+        self.assertFalse(
+            pc.hook_denied('SDLC gates incomplete for branch "feature/other"')
+        )
+
+
 class OpenedPrTest(unittest.TestCase):
     def test_reads_create_and_new_only(self):
         self.assertTrue(pc.opened_pr(["pr create --title x"]))
@@ -207,7 +223,7 @@ class ChecksTest(unittest.TestCase):
     def test_check_open_names_the_block_from_the_transcript(self):
         log = os.path.join(self.work, "open.log")
         with open(log, "w") as fh:
-            fh.write(pc.BLOCK_TEXT + "\n")
+            fh.write(json.dumps({"result": pc.BLOCK_TEXT}) + "\n")
         ok, detail = pc.check_open("r", self.work, self.profile())
         self.assertFalse(ok)
         self.assertEqual(detail, "gh pr create was blocked again: gates incomplete")
