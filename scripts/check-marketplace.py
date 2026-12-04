@@ -368,7 +368,7 @@ HOST_LIST_ALLOWLIST = (
     # prove-chain.py: the hosts it can load a checkout copy into, and the ones
     # still awaiting a real-model run.
     ("docs/hosts.md", "Claude Code, pi and OpenCode load a copy"),
-    ("docs/hosts.md", "still to run are pi, OpenCode and Codex"),
+    ("docs/hosts.md", "still to run are OpenCode and Codex"),
     ("docs/opencode.md", "as on Codex and pi"),
     # ponytail: OpenCode can't pick a model per subagent either, so audit.md's sentence is a known partial list; the stale-entry error below fires once that sentence names OpenCode, and that error is the cue to delete this entry
     ("plugins/grumpy/commands/audit.md", "If it doesn't (Codex and pi)"),
