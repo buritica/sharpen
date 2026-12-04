@@ -215,7 +215,8 @@ The tests and the adapter stubs prove the scripts, not that a real host with a r
 gets through the chain. `python3 scripts/prove-chain.py --host claude|codex|pi|opencode`
 does that in a throwaway repo, checking each step from outside the agent, and writes its
 verdict to the gitignored `.sharpen/prove/`. It spends real model time, so it is manual, not
-CI. Run it for a host after changing that host's adapter, the hooks, or `gate.md`, and see
+CI. Run it for a host after changing that host's adapter, its profile in
+`scripts/prove_chain_hosts.py`, the hooks, or `gate.md`, and see
 `docs/hosts.md`, "Proving the chain", for what has been proven on which host. On Codex
 it proves the sharpen installed in Codex, not this checkout, so install the branch's copy
 there first (steps in that section), or a branch change passes against the old install.

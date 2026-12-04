@@ -244,7 +244,8 @@ What is known about writing under `.claude/`, per host:
 <!-- ponytail: the host must be signed in, and an unauthenticated run fails the commit step rather than exiting 2; say so if that ever confuses someone -->
 The unit tests and the adapter stubs prove the scripts. They don't prove that
 a real host, with a real model reading the skills, gets from a first commit
-to an opened PR. `scripts/prove-chain.py` does, in a throwaway repo with a
+to an opened PR. `scripts/prove-chain.py` does (each host's command line and
+gate prompt live in `scripts/prove_chain_hosts.py`), in a throwaway repo with a
 bare `origin` and a stub `gh` on PATH:
 
 ```sh
