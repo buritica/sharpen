@@ -1301,6 +1301,24 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(r["status"], "error")
         self.assertIn("error", r)
 
+    def test_a_fable_run_records_which_fable_it_ran(self):
+        args = argparse.Namespace(
+            timeout=5, keep=False, host="claude", analysis="fable"
+        )
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ANTHROPIC_DEFAULT_FABLE_MODEL", None)
+            r = bench._run_labelled(
+                "no-such-case", "review", ["x"], None, self.tmp, "z", args
+            )
+        self.assertEqual(r["analysis"], "fable")
+        self.assertEqual(r["fable_model"], "unset")
+        env = {"ANTHROPIC_DEFAULT_FABLE_MODEL": "claude-fable-5-2"}
+        with mock.patch.dict(os.environ, env):
+            r = bench._run_labelled(
+                "no-such-case", "review", ["x"], None, self.tmp, "z", args
+            )
+        self.assertEqual(r["fable_model"], "claude-fable-5-2")
+
     def test_analysis_pin_is_written_where_the_passes_read_it(self):
         probe = [sys.executable, "-c", "print(open('.sharpen/models.yaml').read())"]
         bench.run_one(
@@ -1329,7 +1347,8 @@ class RunnerTest(unittest.TestCase):
         for name, body in roles.items():
             cols = dict(re.findall(r"^    (\w+): (\S+)", body, re.M))
             self.assertEqual(set(cols), {"claude", "native", "codex", "openai"}, name)
-            self.assertIn(cols["native"], {"haiku", "sonnet", "opus"}, name)
+            self.assertIn(cols["native"], set(bench.CLAUDE_ALIASES), name)
+        self.assertIn("fable", bench.CLAUDE_ALIASES)
         ladder = re.search(r"^escalation: \[(.*)\]", text, re.M).group(1)
         self.assertEqual(
             [r.strip() for r in ladder.split(",")], ["exec-trivial", "exec", "analysis"]
@@ -1848,6 +1867,12 @@ class UsageTest(unittest.TestCase):
         )
         self.assertEqual(
             bench._analysis_pin(ns(host="claude", analysis="opus"), "sonnet"), "opus"
+        )
+        self.assertEqual(
+            bench._analysis_pin(ns(host="claude", analysis=None), "fable"), "fable"
+        )
+        self.assertEqual(
+            bench._analysis_pin(ns(host="claude", analysis="fable"), "opus"), "fable"
         )
         self.assertIsNone(
             bench._analysis_pin(ns(host="claude", analysis=None), "claude-sonnet-5-5")

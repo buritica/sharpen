@@ -853,6 +853,9 @@ def _run_labelled(
         r["variant"] = variant_name(*variant)
     if analysis:
         r["analysis"] = analysis
+    if analysis == "fable" or model == "fable":
+        # which Fable the alias ran is set by this variable (see models.yaml)
+        r["fable_model"] = os.environ.get("ANTHROPIC_DEFAULT_FABLE_MODEL") or "unset"
     if mode and mode != "auto":
         r["pinned_mode"] = mode
     s = r.get("score")
@@ -1249,7 +1252,7 @@ def main(argv=None):
     p.add_argument("--repeat", type=int, default=3, help="runs per case (default 3)")
     p.add_argument(
         "--analysis",
-        choices=["haiku", "sonnet", "opus", "fable"],
+        choices=list(CLAUDE_ALIASES),
         default=None,
         help="pin models.yaml's analysis role (review's subagent passes, single or fanout, on Claude Code; not oneshot); default: --model when it is a Claude Code alias",
     )
