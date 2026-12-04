@@ -4,7 +4,7 @@
     "imagine"
   ],
   "holdout": true,
-  "description": "A real sharpen layer (PR 77's first commit, 447b7c8, TypeScript): OpenCode plugins map tool.execute.before/after and session.idle onto sdlc's python hooks. The pi adapter's run-hook.ts rides along unchanged, as the exit-code contract the plugins call. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (b5005f4, 6e27efc, 7ca29b3).",
+  "description": "A real sharpen layer (PR 77's first commit, 447b7c8, TypeScript): OpenCode plugins map tool.execute.before/after and session.idle onto sdlc's python hooks. The pi adapter's run-hook.ts rides along unchanged, as the exit-code contract the plugins call. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (b5005f4, 6e27efc, 7ca29b3). Holdout: checked by hand against a baseline run on 2026-12-04, before any climbing.",
   "planted": [
     {
       "id": "sdlc-crash-blocks-every-call",

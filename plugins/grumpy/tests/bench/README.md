@@ -20,7 +20,8 @@ python3 scripts/bench-grumpy.py run --host claude --model claude-opus-5-5 --pass
 python3 scripts/bench-grumpy.py run --host claude --model sonnet,opus --mode inline,fanout \
     --cases replay-declared-commands,replay-oneshot-imagine
 python3 scripts/bench-grumpy.py run --host codex --cases billing-planted --repeat 1
-# climb on one set, then check the gain on the cases nobody tuned for
+# climb on one set, then check the gain on the cases nobody tuned for; compare each
+# against a baseline run with the same --cases (compare fails on a case the candidate lacks)
 python3 scripts/bench-grumpy.py run --host claude --pass review --cases climb
 python3 scripts/bench-grumpy.py run --host claude --pass review --cases holdout
 python3 scripts/bench-grumpy.py run --host oneshot --provider openai          # OPENAI_API_KEY set
@@ -251,10 +252,17 @@ three to six times worse than it was.
 
 `"holdout": true` in a key puts the case in the holdout. Tune a prompt against
 `--cases climb` only, reading those reports as much as you like, and run `--cases
-holdout` to check that the gain holds on diffs nobody tuned for. A new holdout key is
-checked by hand once, against a baseline run, before any climbing; after that, don't
-read holdout reports finding by finding while you climb. Once you have, the case is a
-climbing case and the holdout needs a new one.
+holdout` to check that the gain holds on diffs nobody tuned for. Compare a climb run
+against a climb baseline and a holdout run against a holdout baseline: `compare` counts
+a case the candidate lacks as a regression, so a split run never compares clean against
+a full one. Know what the holdout can tell you: it is two replays with about nine planted
+issues per pass, so one issue found or missed moves its recall by about eleven points at
+three repeats, and it holds no clean or comment-only diff, so it says nothing about
+blocking noise; read the climb run's noise cases for that. A new holdout key is checked
+by hand once, against a baseline run, before any climbing, and its description records
+that check (the date and the run); after that, don't read holdout reports finding by
+finding while you climb. Once you have, the case is a climbing case and the holdout
+needs a new one.
 
 The replays are scored against the union of what review and imagine found, so a pass's
 recall there is lower than on a toy case by design: compare runs against each other, not

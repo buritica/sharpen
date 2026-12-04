@@ -3,7 +3,7 @@
     "review",
     "imagine"
   ],
-  "description": "A real sharpen layer (PR 73's first commit, 9088c33): /grumpy:fix picks its own receipt stage with --stage auto. sdlc's gate_store.py is included unchanged, as the context the stage has to agree with. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (d8120b4, 20ffe5d). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
+  "description": "A real sharpen layer (PR 73's first commit, 9088c33): /grumpy:fix picks its own receipt stage with --stage auto. sdlc's gate_store.py is included unchanged, as the context the stage has to agree with. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (d8120b4, 20ffe5d), plus one marked found_by bench: bench runs reported it, a person checked it against the code, and a later rewrite fixed it. Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
   "planted": [
     {
       "id": "both-owed-disagrees-with-sdlc",

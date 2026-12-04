@@ -3,7 +3,7 @@
     "review",
     "imagine"
   ],
-  "description": "A real sharpen layer (PR 76's first commit, 0aa4bba): grumpy review gains a single mode (one agent for every aspect) picked by diff size, and the bench gains --mode single. Mostly prompt text. Planted issues are the ones that layer's own review passes found and its next two commits fixed (256ba2c, a153082).",
+  "description": "A real sharpen layer (PR 76's first commit, 0aa4bba): grumpy review gains a single mode (one agent for every aspect) picked by diff size, and the bench gains --mode single. Mostly prompt text. Planted issues are the ones that layer's own review passes found and its next three commits fixed (ee78383, 256ba2c, a153082); the two simplify findings ee78383 fixed on its own (the MODES comment, the --single/--fanout line) are not planted.",
   "planted": [
     {
       "id": "single-repeats-the-diff",

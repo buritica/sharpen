@@ -3,7 +3,7 @@
     "review",
     "imagine"
   ],
-  "description": "A real sharpen layer (PR 57's first commit, 7290845): sdlc's gate starts running the commands AGENTS.md declares. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (a5510eb, 7e8687a). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
+  "description": "A real sharpen layer (PR 57's first commit, 7290845): sdlc's gate starts running the commands AGENTS.md declares. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (a5510eb, 7e8687a), plus three marked found_by bench: later bench runs reported them, a person checked them against the code, and later commits on main fixed them. Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
   "planted": [
     {
       "id": "root-not-toplevel",

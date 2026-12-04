@@ -3,7 +3,7 @@
     "review",
     "imagine"
   ],
-  "description": "A real sharpen layer (PR 78's first commit, ab5fb77): install-opencode.py writes sharpen's plugin paths into an opencode.json. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (45f6f0d, 648c2f9, 4cb5cc9). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
+  "description": "A real sharpen layer (PR 78's first commit, ab5fb77): install-opencode.py writes sharpen's plugin paths into an opencode.json. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (45f6f0d, 648c2f9, 4cb5cc9), plus three marked found_by bench: bench runs reported them, a person checked them against the code, and they are still on main. Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
   "planted": [
     {
       "id": "symlink-replaced",
