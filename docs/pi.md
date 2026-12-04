@@ -153,3 +153,31 @@ prints SKIP when Node is missing; CI's `adapters` job passes the flag, so it
 can't skip there. The stub covers only what the extensions call at
 runtime, so a change in pi's real event shape is not caught here; that still
 needs a live pi session.
+
+### Checked live on pi 1.8.0
+
+On 2026-12-04, pi 1.8.0 (npm `@earendil-works/pi-coding-agent`; the older
+`@mariozechner/pi-coding-agent` is deprecated, and the extensions don't load
+under it because they import the new name) ran headless (`--print --mode
+json`) in a throwaway repo, with sharpen installed by `pi install <checkout>`
+and again loaded per run with `-e` and `--skill`. A local mock
+OpenAI-compatible server scripted the model's bash calls, so this proves the
+event wiring, not a model following the skills:
+
+- The bash tool saw `SDLC_PLUGIN_ROOT`, `GRUMPY_PLUGIN_ROOT`,
+  `GUARDRAILS_PLUGIN_ROOT` and `SHARPEN_HOST`, and `session_start` wrote
+  `capabilities.pi.json` with `x-recording: automatic`.
+- A first commit on a feature branch armed a `small-medium` cycle and
+  installed the pre-push hook.
+- `gh pr create` was blocked headless with the missing gates as the tool's
+  result and `terminate: true`; the stub `gh` never ran.
+- `record-gate.py --record grumpy-review` was blocked the same way.
+- A review receipt written by `receipt.py`, with no `--verify` after it, was
+  recorded as `grumpy-review` by the `agent_end` sweep.
+
+One gap showed up: the "gate cycle armed" notice goes to `ctx.ui.notify`
+only, so in headless mode the model never reads it. The OpenCode plugin
+appends the same notice to the bash tool's output, and pi's `tool_result`
+event can modify the result too. A model following `/sdlc:gate` and the
+grumpy passes on pi is still unproven; `scripts/prove-chain.py --host pi`
+runs that check (see [`hosts.md`](hosts.md#proving-the-chain)).

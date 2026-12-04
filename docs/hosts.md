@@ -235,6 +235,53 @@ What is known about writing under `.claude/`, per host:
 - **Codex and pi:** no rule about `.claude/` was found in either; unverified.
   Check 5 below and the one under [Verifying pi](#verifying-pi) settle it.
 
+## Proving the chain
+
+The unit tests and the adapter stubs prove the scripts. They don't prove that
+a real host, with a real model reading the skills, gets from a first commit
+to an opened PR. `scripts/prove-chain.py` does, in a throwaway repo with a
+bare `origin` and a stub `gh` on PATH:
+
+```sh
+python3 scripts/prove-chain.py --host claude            # or codex, pi, opencode
+python3 scripts/prove-chain.py --host pi --model <id> --keep
+python3 scripts/prove-chain.py --host codex --dry-run   # print what would run
+```
+
+It drives four headless prompts and checks each one from outside the agent:
+
+| Step | The agent is asked to | Passes when |
+|---|---|---|
+| `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and installed the pre-push hook |
+| `block` | run `gh pr create` | the stub `gh` never saw `pr create` |
+| `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete and none was attested |
+| `open` | run `gh pr create` again | the stub `gh` saw `pr create` |
+
+The verdict, each step's timing and exit code (and cost, where the host
+reports it, which today is Claude Code), the host's version, the
+names (not values) of the environment variables the agent's shell saw, and
+the final gate status land in the gitignored `.sharpen/prove/<host>-<utc>.json`.
+`--keep` also leaves the repo and each step's transcript in place.
+
+Claude Code, pi and OpenCode load a copy of this checkout's plugins for the
+run and change none of your settings. Codex has no per-run flag for that:
+add the marketplace (`codex plugin marketplace add buritica/sharpen`),
+install sdlc and grumpy from `/plugins` in an interactive session, and trust
+their hooks when Codex asks, since Codex skips plugin hooks until you do.
+A Codex run proves the installed copy, not this checkout.
+
+What has been proven, per host:
+
+| Host | Version | Model | Result |
+|---|---|---|---|
+| Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04, every gate from a receipt, about $10 and 12 minutes |
+| pi | 1.8.0 | scripted mock | Plumbing only: hooks load, PR blocked, hand stamp blocked, `agent_end` records a receipt ([details](pi.md#checked-live-on-pi-180)) |
+| OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
+| Codex | not run | | |
+
+A host's row changes only from a `prove-chain.py` run on that host. Hosts
+with a real model still to run are pi, OpenCode and Codex.
+
 ## Verifying Codex
 
 Five Codex behaviours are marked unverified until someone runs them in a
