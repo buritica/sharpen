@@ -35,7 +35,7 @@ cd .claude/worktrees/<short-name>
 
 `git fetch` (not `git pull`) is deliberate: it updates the `origin/main` remote-tracking ref without needing a working tree, without touching local `main`, and without merging into whatever branch you happen to be on. The worktree then branches off `origin/main` directly, so local `main` staleness is irrelevant — **never use bare `main` as the base**. If fetch fails, stop and resolve before proceeding.
 
-If you're already inside a worktree off the right base, skip this step. If you're on main with uncommitted changes, **stop and ask the user how to handle them** before moving — do not silently discard or carry them across.
+If you're already inside a worktree off the right base, skip this step. If `.claude/worktrees/` already holds this task's worktree (a re-run after a spec, say), `cd` into it and skip this step: the spec lives in that worktree's `.sharpen/sdlc/<branch>/`, and a second worktree would never see it. If you're on main with uncommitted changes, **stop and ask the user how to handle them** before moving — do not silently discard or carry them across.
 
 State the worktree path in one line: `Worktree: .claude/worktrees/<short-name> on <prefix>/<short-name>`.
 
@@ -67,9 +67,9 @@ The spec has these sections:
 Never invent requirements: anything unclear goes under Open questions. Create `$ARTIFACT_DIR` as in Step 7 and save the spec to `$ARTIFACT_DIR/spec.md` with the Write tool, then output:
 
 ```
-Spec saved to .sharpen/sdlc/<branch>/spec.md
+Spec saved to .claude/worktrees/<short-name>/.sharpen/sdlc/<branch>/spec.md
 
-Answer the open questions above, then re-run /sdlc:plan to plan from this spec.
+Answer the open questions above, then re-run /sdlc:plan from .claude/worktrees/<short-name> to plan from this spec.
 ```
 
 **Stop here while open questions remain.** They need a person's answers, and a plan built on a guessed answer is work thrown away. When the person answers in chat, write each answer into its question's `Answer:` line before going on, so a re-run in a fresh session can tell an answered spec from a new one. Once every `Answer:` line is filled, continue from Step 3. The spec is a living document until planning starts; a scope change after that needs a spec update before the plan changes.

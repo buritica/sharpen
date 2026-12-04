@@ -100,9 +100,10 @@ usually name the exact tools the maintainers already use.
 
 ## 2b. Empty repo: the files a repo starts with
 
-Run this step only when step 2 found no manifest at all (a brand-new or empty
-repo). On any other repo, skip it and say so in one line: these files are not
-written into a repo that already has a manifest.
+Run this step only on an empty repo: step 2 found no manifest and `git ls-files`
+lists no source file or manifest in any subdirectory (step 2 looks only at the
+root, so a repo with manifests in subdirectories is not empty). On any other
+repo, skip this step and say so in one line.
 
 1. **The stack.** Use `--stack` when given. Otherwise ask the user which stack
    the repo will use (read `stacks.md` for the list); there is nothing to detect.

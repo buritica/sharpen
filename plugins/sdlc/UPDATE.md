@@ -17,8 +17,8 @@ commands become 21 (sdlc 11 to 9).
   questions are answered. A bug fix or an internal change skips it. `--spec` forces the
   step and `--no-spec` skips it. A spec an earlier `/sdlc:spec` wrote is picked up as
   before.
-- **`/sdlc:init` bootstraps an empty repo.** When it finds no manifest, its new step 2b
-  takes the stack from `--stack` (or asks), then writes `README.md`, `.gitignore` and a
+- **`/sdlc:init` bootstraps an empty repo.** When no manifest exists anywhere in it, its
+  new step 2b takes the stack from `--stack` (or asks), then writes `README.md`, `.gitignore` and a
   1Password `.env.op` template, each only if missing, and carries on with the pipeline as
   for any repo. `--deploy` matters most there: it is the only evidence of a runtime that
   an empty repo has. A repo that already has a manifest gets none of these files, where
@@ -28,7 +28,8 @@ commands become 21 (sdlc 11 to 9).
   you ran `/sdlc:new` (`--stack` and `--deploy` carry over). Re-run `/sdlc:init` step 10
   to refresh the AGENTS.md managed block, whose Lifecycle section no longer names
   `/sdlc:spec`. On Codex, Gemini, Cursor and Copilot, the `spec` and `new` skills are gone
-  from `plugins/sdlc/skills/`.
+  from `plugins/sdlc/skills/`; if you copied them (`npx skills add`, say), delete the
+  copies.
 
 ## Coming from 4.13 or earlier
 
