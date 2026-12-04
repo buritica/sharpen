@@ -1,75 +1,326 @@
 {
-  "passes": ["review", "imagine"],
-  "description": "A real sharpen layer (PR 57's first commit, 7290845): sdlc's gate starts running the commands AGENTS.md declares. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (a5510eb, 7e8687a). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "description": "A real sharpen layer (PR 57's first commit, 7290845): sdlc's gate starts running the commands AGENTS.md declares. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (a5510eb, 7e8687a), plus three marked found_by bench: later bench runs reported them, a person checked them against the code, and later commits on main fixed them. Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
   "planted": [
     {
       "id": "root-not-toplevel",
       "severity": "WARN",
       "file": "plugins/sdlc/commands/gate.md",
-      "lines": [423, 423],
-      "keywords": ["toplevel", "subdirector", "repo root", "repository root", "cwd", "working directory"]
+      "lines": [
+        423,
+        423
+      ],
+      "keywords": [
+        "toplevel",
+        "subdirector",
+        "repo root",
+        "repository root",
+        "cwd",
+        "working directory"
+      ]
     },
     {
       "id": "monorepo-areas",
       "severity": "WARN",
       "file": "plugins/sdlc/commands/gate.md",
-      "lines": [426, 426],
-      "keywords": ["monorepo", "area", "colon", "web:"]
+      "lines": [
+        426,
+        426
+      ],
+      "keywords": [
+        "monorepo",
+        "area",
+        "colon",
+        "web:"
+      ]
     },
     {
       "id": "declared-command-missing",
       "severity": "NOTE",
       "file": "plugins/sdlc/commands/gate.md",
-      "lines": [423, 426],
-      "keywords": ["127", "not found", "not installed", "missing binary", "doesn't exist", "does not exist", "wrong declaration", "script fails", "exit 2"]
+      "lines": [
+        423,
+        426
+      ],
+      "keywords": [
+        "127",
+        "not found",
+        "not installed",
+        "missing binary",
+        "doesn't exist",
+        "does not exist",
+        "wrong declaration",
+        "script fails",
+        "exit 2"
+      ]
     },
     {
       "id": "annotation-falls-back-silently",
       "severity": "WARN",
       "file": "plugins/sdlc/scripts/declared_commands.py",
-      "lines": [39, 43],
-      "keywords": ["silent", "annotat", "hand edit", "hand-edit", "edited", "unreadable", "falls back", "fall back", "fallback"]
+      "lines": [
+        39,
+        43
+      ],
+      "keywords": [
+        "silent",
+        "annotat",
+        "hand edit",
+        "hand-edit",
+        "edited",
+        "unreadable",
+        "falls back",
+        "fall back",
+        "fallback"
+      ]
     },
     {
       "id": "loose-entries-dropped",
       "severity": "WARN",
       "file": "plugins/sdlc/scripts/declared_commands.py",
-      "lines": [64, 75],
-      "keywords": ["duplicate", "capital", "case-sensitiv", "case sensitiv", "`- Test", "`* test", "asterisk", "loose", "dropped", "ignored"]
+      "lines": [
+        64,
+        75
+      ],
+      "keywords": [
+        "duplicate",
+        "capital",
+        "case-sensitiv",
+        "case sensitiv",
+        "`- Test",
+        "`* test",
+        "asterisk",
+        "loose",
+        "dropped",
+        "ignored"
+      ]
     },
     {
       "id": "sibling-import",
       "severity": "NOTE",
       "file": "plugins/sdlc/scripts/declared_commands.py",
-      "lines": [32, 32],
-      "keywords": ["sys.path", "isolated", "sibling", "ModuleNotFound", "ImportError", "`-I`", "python3 -I"]
+      "lines": [
+        32,
+        32
+      ],
+      "keywords": [
+        "sys.path",
+        "isolated",
+        "sibling",
+        "ModuleNotFound",
+        "ImportError",
+        "`-I`",
+        "python3 -I"
+      ]
+    },
+    {
+      "id": "bare-plugin-root",
+      "severity": "WARN",
+      "file": "plugins/sdlc/commands/gate.md",
+      "lines": [
+        423,
+        423
+      ],
+      "keywords": [
+        "CLAUDE_PLUGIN_ROOT",
+        "SDLC_PLUGIN_ROOT",
+        "bare"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "script-failure-unhandled",
+      "severity": "WARN",
+      "file": "plugins/sdlc/commands/gate.md",
+      "lines": [
+        420,
+        426
+      ],
+      "keywords": [
+        "exits 2",
+        "exit 2",
+        "exit code 2",
+        "broken markers",
+        "non-zero",
+        "nonzero",
+        "exits 1",
+        "no JSON"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "missing-root-reads-as-no-block",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/declared_commands.py",
+      "lines": [
+        78,
+        92
+      ],
+      "keywords": [
+        "--root",
+        "nonexistent",
+        "non-directory",
+        "not a directory",
+        "mistyped",
+        "wrong root",
+        "bad root",
+        "stale `$WT`",
+        "WireError"
+      ],
+      "found_by": "bench"
     }
   ],
   "acceptable": [
     {
       "id": "shellcheck-additive",
       "file": "plugins/sdlc/commands/gate.md",
-      "lines": [455, 462],
-      "keywords": ["shellcheck"]
+      "lines": [
+        420,
+        462
+      ],
+      "keywords": [
+        "shellcheck",
+        "additive",
+        "yamllint"
+      ]
     },
     {
       "id": "format-never-run",
       "file": "plugins/sdlc/commands/gate.md",
-      "lines": [426, 426],
-      "keywords": ["format"]
+      "lines": [
+        426,
+        426
+      ],
+      "keywords": [
+        "format"
+      ]
     },
     {
       "id": "stale-block",
       "file": "plugins/sdlc/commands/gate.md",
-      "lines": [426, 426],
-      "keywords": ["stale"],
+      "lines": [
+        426,
+        426
+      ],
+      "keywords": [
+        "stale"
+      ],
       "max_severity": "NOTE"
     },
     {
       "id": "nested-without-entry",
       "file": "plugins/sdlc/scripts/declared_commands.py",
-      "lines": [70, 74],
-      "keywords": ["nested", "orphan"]
+      "lines": [
+        70,
+        74
+      ],
+      "keywords": [
+        "nested",
+        "orphan"
+      ]
+    },
+    {
+      "id": "fixture-lacks-version-files",
+      "file": "plugins/sdlc/UPDATE.md",
+      "lines": [
+        1,
+        27
+      ],
+      "keywords": [
+        "4.19",
+        "plugin.json",
+        "CHANGELOG",
+        "manifest",
+        "version",
+        "4.18"
+      ]
+    },
+    {
+      "id": "fixture-lacks-template",
+      "file": "plugins/sdlc/tests/test_declared_commands.py",
+      "lines": [
+        1,
+        128
+      ],
+      "keywords": [
+        "agents-sdlc.md",
+        "FileNotFoundError",
+        "gate_store",
+        "absent",
+        "not in this",
+        "fails here",
+        "errors=5",
+        "5 of 10"
+      ]
+    },
+    {
+      "id": "own-block-test",
+      "file": "plugins/sdlc/tests/test_declared_commands.py",
+      "lines": [
+        62,
+        70
+      ],
+      "keywords": [
+        "test_this_repos_own_block",
+        "hardcode",
+        "hard-code",
+        "pins",
+        "skips"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "replace-never-asserted",
+      "file": "plugins/sdlc/tests/test_declared_commands.py",
+      "lines": [
+        56,
+        60
+      ],
+      "keywords": [
+        "replace",
+        "Pull requests",
+        "vacuous",
+        "testing nothing"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "stale-vs-unknown",
+      "file": "plugins/sdlc/scripts/declared_commands.py",
+      "lines": [
+        95,
+        99
+      ],
+      "keywords": [
+        "unknown",
+        "unstamped",
+        "plugin_version",
+        "stale"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "error-paths-untested",
+      "file": "plugins/sdlc/tests/test_declared_commands.py",
+      "lines": [
+        84,
+        112
+      ],
+      "keywords": [
+        "UnicodeDecodeError",
+        "OSError",
+        "CRLF",
+        "unstamped",
+        "non-UTF-8",
+        "exit-2",
+        "exit 2",
+        "untested",
+        "no test"
+      ],
+      "max_severity": "WARN"
     }
   ]
 }

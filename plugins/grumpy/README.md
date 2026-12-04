@@ -97,8 +97,8 @@ there lowers review's passes, survey's dimensions and fix's ceiling together.
 `scripts/bench-grumpy.py` (repo-level, not shipped in the plugin) benchmarks the
 review and imagine passes. It runs the real pass headlessly on Claude Code, Codex,
 pi or OpenCode, or with no agent through `scripts/oneshot.py` (`--host oneshot`, see "No agent
-installed"), against fixture repos in `tests/bench/` (small planted ones plus four
-real sharpen layers replayed at full size), scores the report the pass writes against
+installed"), against fixture repos in `tests/bench/` (small planted ones plus seven
+real sharpen layers replayed at full size, two of them held out from prompt tuning), scores the report the pass writes against
 each case's answer key, records what each run cost and whether its passes ran in one
 session, one subagent or several, and compares runs:
 

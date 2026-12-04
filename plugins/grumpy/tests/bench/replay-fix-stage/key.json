@@ -1,47 +1,250 @@
 {
-  "passes": ["review", "imagine"],
-  "description": "A real sharpen layer (PR 73's first commit, 9088c33): /grumpy:fix picks its own receipt stage with --stage auto. sdlc's gate_store.py is included unchanged, as the context the stage has to agree with. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (d8120b4, 20ffe5d). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "description": "A real sharpen layer (PR 73's first commit, 9088c33): /grumpy:fix picks its own receipt stage with --stage auto. sdlc's gate_store.py is included unchanged, as the context the stage has to agree with. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (d8120b4, 20ffe5d), plus one marked found_by bench: bench runs reported it, a person checked it against the code, and a later rewrite fixed it. Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
   "planted": [
     {
       "id": "both-owed-disagrees-with-sdlc",
       "severity": "WARN",
       "file": "plugins/grumpy/scripts/receipt.py",
-      "lines": [165, 205],
-      "keywords": ["determine_gate", "post-imagine", "post_imagine", "sdlc", "refuse", "refused", "reject", "disagree", "tiebreak", "mismatch"]
+      "lines": [
+        165,
+        205
+      ],
+      "keywords": [
+        "determine_gate",
+        "post-imagine",
+        "post_imagine",
+        "sdlc",
+        "refuse",
+        "refused",
+        "reject",
+        "disagree",
+        "tiebreak",
+        "mismatch"
+      ]
     },
     {
       "id": "stage-chosen-before-checks",
       "severity": "NOTE",
       "file": "plugins/grumpy/scripts/receipt.py",
-      "lines": [216, 219],
-      "keywords": ["before", "order", "require_clean", "named_branch", "dirty", "detached", "check"]
+      "lines": [
+        216,
+        219
+      ],
+      "keywords": [
+        "before",
+        "order",
+        "require_clean",
+        "named_branch",
+        "dirty",
+        "detached",
+        "check"
+      ]
     },
     {
       "id": "untested-legacy-and-mtime",
       "severity": "NOTE",
       "file": "plugins/grumpy/tests/test_receipt.py",
-      "lines": [113, 198],
-      "keywords": ["legacy", ".claude", "mtime", "written_at", "fallback", "fall back"]
+      "lines": [
+        113,
+        198
+      ],
+      "keywords": [
+        "legacy",
+        ".claude",
+        "mtime",
+        "written_at",
+        "fallback",
+        "fall back"
+      ]
+    },
+    {
+      "id": "fix-review-ignores-new-round",
+      "severity": "WARN",
+      "file": "plugins/grumpy/scripts/receipt.py",
+      "lines": [
+        192,
+        198
+      ],
+      "keywords": [
+        "new round",
+        "round",
+        "stale",
+        "earlier",
+        "previous",
+        "never checks",
+        "never asks",
+        "predate",
+        "leftover",
+        "older than"
+      ],
+      "found_by": "bench"
     }
   ],
   "acceptable": [
     {
       "id": "stageless-fix-json",
       "file": "plugins/grumpy/scripts/receipt.py",
-      "lines": [165, 205],
-      "keywords": ["stageless", "fix.json", "plain fix"]
+      "lines": [
+        165,
+        205
+      ],
+      "keywords": [
+        "stageless",
+        "fix.json",
+        "plain fix"
+      ]
     },
     {
       "id": "clock-or-tie",
       "file": "plugins/grumpy/scripts/receipt.py",
-      "lines": [149, 205],
-      "keywords": ["clock", "tie", "same second", "equal", "skew", "timezone", "naive"]
+      "lines": [
+        149,
+        205
+      ],
+      "keywords": [
+        "clock",
+        "tie",
+        "same second",
+        "equal",
+        "skew",
+        "timezone",
+        "naive"
+      ]
     },
     {
       "id": "sleep-in-tests",
       "file": "plugins/grumpy/tests/test_receipt.py",
-      "lines": [113, 198],
-      "keywords": ["sleep", "flaky", "timing"],
+      "lines": [
+        113,
+        198
+      ],
+      "keywords": [
+        "sleep",
+        "flaky",
+        "timing"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "docstring-imagine-only",
+      "file": "plugins/grumpy/scripts/receipt.py",
+      "lines": [
+        169,
+        173
+      ],
+      "keywords": [
+        "docstring",
+        "imagine alone",
+        "only imagine",
+        "imagine-only",
+        "only an imagine",
+        "imagine receipt and no review"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "mtime-fallback",
+      "file": "plugins/grumpy/scripts/receipt.py",
+      "lines": [
+        149,
+        163
+      ],
+      "keywords": [
+        "mtime",
+        "getmtime",
+        "corrupt",
+        "unreadable",
+        "vanish",
+        "truncated"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "legacy-untested-cited-in-source",
+      "file": "plugins/grumpy/scripts/receipt.py",
+      "lines": [
+        180,
+        190
+      ],
+      "keywords": [
+        "legacy",
+        ".claude"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "readme-second-fix-wording",
+      "file": "plugins/grumpy/README.md",
+      "lines": [
+        449,
+        454
+      ],
+      "keywords": [
+        "once more",
+        "re-run imagine",
+        "rerun imagine",
+        "ambiguous",
+        "no agent",
+        "agent",
+        "oneshot",
+        "imagine already ran"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "readme-repeats-changelog",
+      "file": "plugins/grumpy/README.md",
+      "lines": [
+        339,
+        344
+      ],
+      "keywords": [
+        "CHANGELOG",
+        "release history",
+        "history",
+        "run-on"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "fix-md-wiring",
+      "file": "plugins/grumpy/commands/fix.md",
+      "lines": [
+        763,
+        775
+      ],
+      "keywords": [
+        "that --stage",
+        "--stage",
+        "tested nowhere",
+        "no test",
+        "nothing tests",
+        "five places",
+        "stage:"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "auto-tests-shallow",
+      "file": "plugins/grumpy/tests/test_receipt.py",
+      "lines": [
+        113,
+        196
+      ],
+      "keywords": [
+        "returncode",
+        "any failure",
+        "fix.json",
+        "stdout",
+        "written",
+        "throw away",
+        "return values",
+        "doesn't test what its name"
+      ],
       "max_severity": "WARN"
     }
   ]

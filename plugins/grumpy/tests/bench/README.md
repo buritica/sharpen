@@ -20,6 +20,12 @@ python3 scripts/bench-grumpy.py run --host claude --model claude-opus-5-5 --pass
 python3 scripts/bench-grumpy.py run --host claude --model sonnet,opus --mode inline,fanout \
     --cases replay-declared-commands,replay-oneshot-imagine
 python3 scripts/bench-grumpy.py run --host codex --cases billing-planted --repeat 1
+# climb on one set, then check the gain on the cases nobody tuned for; compare each
+# against a baseline run with the same --cases (compare fails on a case the candidate lacks).
+# One after the other: two runs at once double the provider's concurrent calls, and a 429
+# shows up in compare as a failed-run rise, which it reads as the prompt's fault
+python3 scripts/bench-grumpy.py run --host claude --pass review --cases climb
+python3 scripts/bench-grumpy.py run --host claude --pass review --cases holdout
 python3 scripts/bench-grumpy.py run --host oneshot --provider openai          # OPENAI_API_KEY set
 python3 scripts/bench-grumpy.py run --host oneshot --provider compatible --model qwen3-coder  # SHARPEN_LLM_URL set
 python3 scripts/bench-grumpy.py compare .sharpen/bench/<before>/results.json .sharpen/bench/<after>/results.json
@@ -186,15 +192,18 @@ OpenAI; it is planted toy code, but say so if that matters where you run it.
 
 ## Cost
 
-Eleven cases: five for review, two for imagine, and four real-size replays that run both.
-`run --pass all` with the default three repeats is 45 headless sessions per host, model
-and mode, so a two-model, two-mode eval is 180. The replays are where the money goes: on
+Fourteen cases: five for review, two for imagine, and seven real-size replays that run
+both. `run --pass all` with the default three repeats is 63 headless sessions per host,
+model and mode, so a two-model, two-mode eval is 252. The replays are where the money goes: on
 Claude Code a toy case costs about $0.15 per run, a review of a replay $0.50 to $1.40
-single and $1.40 to $4.80 fanned out (2026-12-04). `--cases` and `--repeat 1` give a
-quick check. On `oneshot` a run is API calls rather than a session: eight per review run
+single and $1.40 to $4.80 fanned out (2026-12-04). `--cases climb` is not the cheap half:
+51 sessions (17 case/pass slots, three repeats), five of them replays run twice, hours of
+wall time at the 1200-second ceiling, and enough to meet a provider's rolling usage cap
+mid-run (there is no early stop; each remaining run then fails short). `--cases
+holdout` is 12. `--cases <names>` and `--repeat 1` give a quick check. On `oneshot` a run is API calls rather than a session: eight per review run
 (seven aspects and an aggregation) and six per imagine run (five simulations and an
 aggregation), each carrying the diff and the changed files, so `--pass all` with three
-repeats is 324 calls.
+repeats is 450 calls.
 
 Before you run it:
 
@@ -230,19 +239,52 @@ Before you run it:
 | `capability-bait` | review | A correct two-line fix with tests, in code with no logging or transactions. Missing capabilities are fine as NOTEs and noise as CRIT/WARN. |
 | `imagine-concurrency` | imagine | A parallel bulk refresh: rate limit exceeded, retries with no backoff, a counter race, failures that vanish. |
 | `imagine-first-deploy` | imagine | A NOT NULL column with no default, no down migration, code that breaks if it deploys before the migration, a crash on a missing account. |
-| `replay-declared-commands` | both | A real sharpen layer (PR 57's first commit, a 16 KB diff): the gate starts running the commands AGENTS.md declares. Planted: the six issues that layer's own review and imagine found and its next two commits fixed (gate.md's root and monorepo handling, silent fallbacks in the parser, a sibling import). |
-| `replay-oneshot-imagine` | both | A real sharpen layer (PR 71 as its review saw it, a 120 KB diff): the no-agent path runs imagine. Planted: the ten issues its review and imagine found and its next two commits fixed. |
-| `replay-install-opencode` | both | A real sharpen layer (PR 78's first commit, an 18 KB diff): `install-opencode.py` writes plugin paths into `opencode.json`. Planted: the nine issues its simplify, review and imagine found and its next three commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, escaped non-ASCII, a traceback and a leftover temp file on a failed write, unused parameters, a setup user mismatch in the docs). |
-| `replay-fix-stage` | both | A real sharpen layer (PR 73's first commit, an 18 KB diff): `/grumpy:fix` picks its own receipt stage. sdlc's `gate_store.py` rides along unchanged, because the stage has to agree with its `determine_gate`. Planted: the three issues its review and imagine found and its next two commits fixed. |
+| `replay-declared-commands` | both | A real sharpen layer (PR 57's first commit, a 16 KB diff): the gate starts running the commands AGENTS.md declares. Planted: the six issues that layer's own review and imagine found and its next two commits fixed (gate.md's root and monorepo handling, silent fallbacks in the parser, a sibling import), and three the bench found that were fixed later (a bare `${CLAUDE_PLUGIN_ROOT}`, no word on what to do when the script fails, a missing `--root` read as "no block"). |
+| `replay-oneshot-imagine` | both | A real sharpen layer (PR 71 as its review saw it, a 120 KB diff): the no-agent path runs imagine. Planted: the ten issues its review and imagine found and its next two commits fixed, and one the bench found that is still on main (`--cmd "{python} ..."` fails the PATH check). |
+| `replay-install-opencode` | both | A real sharpen layer (PR 78's first commit, an 18 KB diff): `install-opencode.py` writes plugin paths into `opencode.json`. Planted: the nine issues its simplify, review and imagine found and its next three commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, escaped non-ASCII, a traceback and a leftover temp file on a failed write, unused parameters, a setup user mismatch in the docs), and three the bench found that are still on main (a plain rerun drops sdlc-guardrails, `--uninstall` on a `.jsonc` says to add entries by hand, the docs point at a deleted "option 1"). |
+| `replay-fix-stage` | both | A real sharpen layer (PR 73's first commit, an 18 KB diff): `/grumpy:fix` picks its own receipt stage. sdlc's `gate_store.py` rides along unchanged, because the stage has to agree with its `determine_gate`. Planted: the three issues its review and imagine found and its next two commits fixed, and one the bench found that a later rewrite fixed (a `fix-review` receipt from an earlier round is never checked against a newer review). |
+| `replay-review-single` | both | A real sharpen layer (PR 76's first commit, a 12 KB diff, mostly prompt text): review gains a single mode picked by diff size, and the bench gains `--mode single`. Planted: the seven issues its review passes found and its next three commits fixed. |
+| `replay-carry-restack` | both, holdout | A real sharpen layer (PR 72's first commit, a 29 KB diff): `record-gate.py --carry` carries gates over a restack whose conflict resolution changed the branch's own lines. Planted: the four issues its review and imagine found and its next two commits fixed. |
+| `replay-opencode-plugins` | both, holdout | A real sharpen layer (PR 77's first commit, TypeScript): OpenCode plugins map `tool.execute.before`/`after` and `session.idle` onto sdlc's python hooks, with the pi adapter's `run-hook.ts` riding along unchanged as the contract they call. Planted: the five issues its simplify, review and imagine found and its next three commits fixed. |
 
 The replays' acceptable lists hold real issues later runs found that the layer didn't
-fix. The replays are scored against the union of what review and imagine found, so a pass's
+fix, and things a run can only see because the replay leaves files out (a version
+bump, a template, the plugin files an installer points at). A planted issue marked
+`"found_by": "bench"` is one no pass on the layer itself caught: bench runs reported it,
+and it was checked by hand against the code before it went in the key. Without that
+check a real issue a run finds is scored as a false blocker, which once made noise look
+three to six times worse than it was. Adding one changes the key's hash and lowers every
+earlier run's recall on that case once rescored (the denominator grew), so the first
+`compare` after a key gains planted issues (as four replay keys did on 2026-12-04)
+needs `rescore` on both results.json files first, or it reports a recall drop that is a
+key change.
+
+`"holdout": true` in a key puts the case in the holdout. Tune a prompt against
+`--cases climb` only, reading those reports as much as you like, and run `--cases
+holdout` to check that the gain holds on diffs nobody tuned for. Compare a climb run
+against a climb baseline and a holdout run against a holdout baseline: `compare` counts
+a case the candidate lacks as a regression, so a split run never compares clean against
+a full one. Know what the holdout can tell you: it is two replays, scored per case and
+pass like every other row (`compare` computes no per-split recall), with four and five
+planted issues, so one issue missed in one repeat of three moves that row's recall by 7 or
+8 points, missed in every repeat by 20 or 25, and `compare` calls any drop a regression
+until you pass `--recall-drop`. It holds no clean or comment-only diff, so it says nothing
+about blocking noise; read the climb run's noise cases for that. A holdout run with a
+timed-out or `exit-nonzero` run is rerun, not read: twelve sessions leave no room for a
+missing repeat, and `compare` reports the failed-run rise as a regression. A new holdout
+key is checked by hand once, against a baseline run, before any climbing, and its
+description records that check (the date, and the run or the commit whose message
+records it); after that, don't read holdout reports finding by finding while you climb.
+Once you have, the case is a climbing case and the holdout needs a new one.
+
+The replays are scored against the union of what review and imagine found, so a pass's
 recall there is lower than on a toy case by design: compare runs against each other, not
 against 100%. They carry only the files the layer changed (and, for the first, the module
 its new script imports), minus version bumps, changelogs and generated SKILL.md files,
 whose basenames would collide. `replay-fix-stage` makes two exceptions: it keeps grumpy's
 `CHANGELOG.md`, because its planted fix edits it, and carries sdlc's unchanged
-`gate_store.py`, because the stage has to agree with its `determine_gate`. To add one, copy a merged layer's changed files at its
+`gate_store.py`, because the stage has to agree with its `determine_gate`; `replay-opencode-plugins`
+carries the pi adapter's unchanged `run-hook.ts`, the contract its plugins call. To add one, copy a merged layer's changed files at its
 reviewed commit and its parent into `after/` and `before/`, and plant what the layer's own
 later fix commits changed.
 
@@ -282,11 +324,15 @@ refer to files in `after/`. File basenames must be unique within a case.
   alone, so pick words a reviewer would use for this issue and not for its neighbours:
   avoid short stems like `pass` or `except` that also mean something else. A keyword
   that starts with punctuation, such as `` `pass` ``, matches anywhere.
+- **found_by**: `"bench"` on a planted issue no pass on the original layer caught, which
+  bench runs reported and a person checked against the code. Documentation only; the
+  scorer ignores it.
+- **holdout**: `true` puts the case in `--cases holdout` instead of `--cases climb`.
 - **passes**: optional, defaults to both review and imagine. Set it, or a review-only
   case also runs, and scores every planted issue as a miss, under imagine.
 
-`load_key` refuses a key with duplicate ids, an unknown severity or pass, or an
-`expect_absent` id that names no planted issue, so a typo can't silently skew a score.
+`load_key` refuses a key with duplicate ids, an unknown severity or pass, an
+`expect_absent` id that names no planted issue, or a `holdout` that isn't true or false, so a typo can't silently skew a score.
 
 The scorer reads only the severity sections of a rendered report: Critical Issues or
 Bugs Found (CRIT), Serious Concerns (WARN), Questionable Decisions and Simplify This
