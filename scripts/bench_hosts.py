@@ -158,7 +158,9 @@ _HAS_AGENTS = "This harness supports subagents: the Agent tool is available. "
 MODE_HINTS = {
     "inline": (
         "Run every review or simulation pass yourself, one after another, in "
-        "this session. Do not use the Agent tool for them."
+        "this session. Do not use the Agent tool for them. This is a "
+        "measurement run of that path: do it even where the command says a "
+        "host with subagents must launch them."
     ),
     "single": (
         _HAS_AGENTS + "Take the command's single path whatever the diff's "
