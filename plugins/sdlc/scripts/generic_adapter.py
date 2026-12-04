@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 
+import agents_md
 import capabilities
 import declared_commands
 import gate_store as gs
@@ -37,6 +38,10 @@ GATE_CAPABILITIES = ("test", "lint", "typecheck")
 # `web: npm test`: a single space-free token before the first colon names the
 # area, in a list of two or more (gate.md, "AGENTS.md wins").
 _AREA = re.compile(r"^([^\s:]+):\s*(.+)$")
+
+# What resolve_commands maps a capability to when AGENTS.md marks it "not
+# configured": skipped, the way /sdlc:gate skips it, never failed.
+NOT_CONFIGURED = "not configured in AGENTS.md"
 
 
 def _log(msg):
@@ -85,6 +90,19 @@ def _split_areas(entries, root):
     return runs
 
 
+def _read_declared(root, wanted, host_map):
+    """(declared_commands.read result, None), or (None, reason) when AGENTS.md
+    can't be read: broken markers, a decode error, an I/O error. Not read at
+    all when the host map covers every wanted capability, since then nothing
+    in it is used."""
+    if all(cap in host_map for cap in wanted):
+        return None, None
+    try:
+        return declared_commands.read(root), None
+    except (agents_md.WireError, OSError, UnicodeDecodeError) as e:
+        return None, str(e)
+
+
 def resolve_commands(manifest, root):
     """{capability: [(command, cwd)] | str} for each gate capability the
     manifest declares. A list is what to run; a string is why nothing runs.
@@ -92,16 +110,20 @@ def resolve_commands(manifest, root):
     `x-host-command-map` wins (one shell command, run from the root); then
     the AGENTS.md managed block. A capability the block marks "not
     configured" maps to a "not configured" string and is skipped, the way
-    `/sdlc:gate` treats it; one with no command anywhere, or an unreadable
-    line, maps to an error string and fails."""
+    `/sdlc:gate` treats it; one with no command anywhere, an unreadable
+    line, or an AGENTS.md that can't be read at all, maps to an error string
+    and fails."""
     host_map = manifest.get("x-host-command-map") or {}
-    declared = declared_commands.read(root)
+    wanted = [c for c in GATE_CAPABILITIES if c in manifest["capabilities"]]
+    declared, read_error = _read_declared(root, wanted, host_map)
     commands = {}
-    for cap in GATE_CAPABILITIES:
-        if cap not in manifest["capabilities"]:
-            continue
+    for cap in wanted:
         if cap in host_map:
             commands[cap] = [(host_map[cap], root)]
+        elif read_error:
+            commands[cap] = (
+                f"AGENTS.md can't be read ({read_error}), so `{cap}` has no command"
+            )
         elif declared["commands"].get(cap):
             commands[cap] = _split_areas(declared["commands"][cap], root)
         elif cap in declared["unreadable"]:
@@ -117,9 +139,6 @@ def resolve_commands(manifest, root):
                 "(run /sdlc:init) and x-host-command-map maps none"
             )
     return commands
-
-
-NOT_CONFIGURED = "not configured in AGENTS.md"
 
 
 def _result(cap, command, exit_code, duration, stdout, stderr, skipped=None):
@@ -169,6 +188,7 @@ def summarize(results, name="generic-adapter", tail=20):
             _log(f"[{name}] SKIP {r['capability']} ({r['skipped']})")
             continue
         status = "PASS" if r["exit_code"] == 0 else "FAIL"
+        # ponytail: per-area PASS lines name only the capability (a FAIL prints its command); name the area once a repo declares two or more areas for one gate
         _log(f"[{name}] {status} {r['capability']} ({r['duration_s']}s)")
         if r["exit_code"] != 0:
             output = (r["stderr"] or r["stdout"] or "").rstrip()
@@ -383,11 +403,18 @@ def main(argv):
         "generic-adapter",
         "it isn't run here either; a grumpy pass runs review and imagine",
     )
-    failures = summarize(run_gates(manifest))
+    results = run_gates(manifest)
+    failures = summarize(results)
     if failures:
         _log(f"[generic-adapter] {len(failures)} gate command(s) failed")
         return 1
-    _log("[generic-adapter] all gate commands passed")
+    if results:
+        _log("[generic-adapter] all gate commands passed")
+    else:
+        _log(
+            "[generic-adapter] the manifest lists no test, lint or typecheck: "
+            "no gate command ran"
+        )
     declared = declared_passes(manifest)
     if declared:
         _log(

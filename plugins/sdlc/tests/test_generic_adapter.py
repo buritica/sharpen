@@ -115,6 +115,18 @@ class ResolveCommandsTest(unittest.TestCase):
         commands = ga.resolve_commands(manifest, self.repo)
         self.assertIn("`typecheck` line can't be read", commands["typecheck"])
 
+    def test_broken_agents_md_markers_fail_the_gate_not_the_adapter(self):
+        with open(os.path.join(self.repo, "AGENTS.md"), "w") as f:
+            f.write("<!-- sdlc:begin -->\n### Commands\n- test: `true`\n")
+        commands = ga.resolve_commands(make_manifest(["test"]), self.repo)
+        self.assertIn("AGENTS.md can't be read", commands["test"])
+        self.assertIn("sdlc:end", commands["test"])
+        # A host map covering every capability never needs AGENTS.md.
+        mapped = make_manifest(["test"], {"test": "true"})
+        self.assertEqual(
+            ga.resolve_commands(mapped, self.repo), {"test": [("true", self.repo)]}
+        )
+
     def test_repo_root_outside_git_is_the_directory_itself(self):
         with tempfile.TemporaryDirectory() as plain:
             self.assertEqual(ga.repo_root(plain), os.path.abspath(plain))
@@ -205,6 +217,8 @@ class CliTest(unittest.TestCase):
         r = self.run_cli(path)
         self.assertEqual(r.returncode, 0, r.stderr.decode())
         self.assertIn("`imagine` is declared but not run here", r.stderr.decode())
+        self.assertIn("no gate command ran", r.stderr.decode())
+        self.assertNotIn("all gate commands passed", r.stderr.decode())
 
     def test_passing_run_exits_0_and_attaches_nothing(self):
         # A gate summary is not a review: nothing lands in the store.
