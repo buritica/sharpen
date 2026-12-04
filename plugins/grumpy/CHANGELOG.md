@@ -3,6 +3,44 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.23.0 — the gate passes plus one survey
+
+grumpy goes from 11 commands to 5: the four gate-chain passes (`simplify`, `review`,
+`fix`, `imagine`) and `survey`. Where the others went:
+
+| Was | Now |
+| --- | --- |
+| `/grumpy:audit` | `/grumpy:survey`, same phases and report shape. Renamed because pi and OpenCode have flat skill names and sdlc already has `audit`, so both used to drop grumpy's. The pi bundle and the OpenCode plugin now ship it. Its report is `survey.md`; `/grumpy:fix` still reads an `audit.md` left by an older run when the branch has no `survey.md`. |
+| `/grumpy:architecture`, `security`, `product`, `edge-cases`, `cleanup` | Survey dimensions, read from `dimensions/<name>.md`: `/grumpy:survey --dimensions security` runs one. They are no longer commands and have no SKILL.md. |
+| `/grumpy:dispatch` | Removed. Review sizes itself (single or fanout), and nothing else called it. |
+
+Smaller changes that come with it:
+
+- The `audit` role in `models.yaml` is now `survey`. A `.sharpen/models.yaml` override that
+  still sets `audit:` keeps working: its `audit` entry is read as `survey` (a `survey:` entry
+  beside it wins), the report says so, and the override's other pins apply as before. Keep
+  `audit:` in a committed override until everyone who uses the repo runs grumpy 2.23.0 or
+  later: an older grumpy reads `survey:` as an unknown role and ignores the whole override,
+  pins included, while 2.23.0 reads `audit:` through the alias. Any other unknown role still
+  makes a command ignore the whole override.
+- A dimension used to write its own report (`security.md`, `cleanup.md` and so on) and
+  `cleanup` could delete code after asking. Under survey a dimension only returns findings;
+  `/grumpy:fix` acts on the survey's plan. Its 🚨 now means what the survey's 🚨 means:
+  dead code is ⚠️ at most, unless it hides a real bug.
+- `/grumpy:fix` reads only `survey.md`, `review.md`, `imagine.md` and `simplify.md`, plus an
+  `audit.md` when no `survey.md` exists. A report a removed command left on a branch
+  (`architecture.md`, `security.md`, `product.md`, `edge-cases.md`, `cleanup.md`,
+  `dispatch.md`) is no longer read; re-run `/grumpy:survey` to act on that ground.
+- `edge-cases` and `product` used to accept a diff. As dimensions they read the survey's
+  scope only; `edge-cases` starts at the places outside input gets in. There is no
+  diff-scoped product review any more. For a diff, `/grumpy:imagine` and `/grumpy:review`
+  cover the edge-case ground.
+- A check in `scripts/check-marketplace.py` now fails when two plugins ship a skill of the
+  same name, since pi and OpenCode register skills by bare name and one would shadow the
+  other.
+- Survey's model note now names OpenCode alongside Codex and pi as hosts that can't pick a
+  model per subagent.
+
 ## 2.22.0 — review looks past the diff
 
 Every review agent's prompt (single, fanout, inline alike) gains a "how to look" list:

@@ -19,7 +19,7 @@ repo's "pure stdlib" constraint holds — the adapters use only Node's built-in
 # the whole marketplace as one pi package
 pi install git:https://github.com/buritica/sharpen
 
-# or one plugin at a time (needed for grumpy's `audit` skill — see below)
+# or one plugin at a time
 pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc
 pi install git:https://github.com/buritica/sharpen --dir plugins/grumpy
 pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc-guardrails
@@ -108,10 +108,14 @@ rejects any plugin path that isn't spelled this way. See
   fix commit has moved past). grumpy's own extension exports
   `GRUMPY_PLUGIN_ROOT` so the passes find `receipt.py`. `--attest` remains the reason-required
   fallback for a pass that genuinely couldn't leave a receipt.
-- **Flat skill names → the `audit` collision.** pi skills are flat-named, so
-  sdlc's `audit` and grumpy's `audit` cannot coexist in one pi package. The
-  top-level bundle keeps sdlc's `audit` (the pipeline grader) and excludes
-  grumpy's via a `!` glob. Install grumpy alone for its `audit` skill.
+- **Flat skill names.** pi skills are flat-named, so two plugins in one
+  package can't ship a skill of the same name. grumpy renamed its `audit` to
+  `survey` in 2.23.0 so it no longer collides with sdlc's `audit`, and the
+  top-level bundle now carries every skill. `scripts/check-marketplace.py`
+  fails when two plugins ship a skill of the same name. If you installed
+  grumpy on its own next to the bundle for the old `audit` skill, remove that
+  separate install: the bundle now loads grumpy too, and two copies load
+  every grumpy skill twice.
 - **`$ARGUMENTS` in SKILL.md bodies** is a documented cross-host limitation (no
   shared arg convention); pi appends args as `User: <args>` text. Left as-is.
 

@@ -104,11 +104,11 @@ The [pi coding agent](https://github.com/earendil-works/pi-coding-agent) has no 
 # one install, all three plugins (a top-level package.json bundles them)
 pi install git:https://github.com/buritica/sharpen
 
-# or per plugin, if you only want one (avoids the cross-plugin `audit` skill collision)
+# or per plugin, if you only want one
 pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc
 ```
 
-When a hook denies (an ungated `gh pr create`, say), pi shows an interactive confirmation with the reason, and only a human in the TUI can override it. Headless (print/rpc) mode has no human to ask, so it blocks. Gates 2 to 6 record from grumpy's receipts, swept at the end of every turn. pi skills are flat-named, so the top-level bundle keeps sdlc's `audit` and drops grumpy's (install grumpy alone for it). See [`docs/pi.md`](docs/pi.md).
+When a hook denies (an ungated `gh pr create`, say), pi shows an interactive confirmation with the reason, and only a human in the TUI can override it. Headless (print/rpc) mode has no human to ask, so it blocks. Gates 2 to 6 record from grumpy's receipts, swept at the end of every turn. See [`docs/pi.md`](docs/pi.md).
 
 ### OpenCode (and Ramp Inspect)
 

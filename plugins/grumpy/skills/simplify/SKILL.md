@@ -605,7 +605,7 @@ passes on **zero blocking findings after this pass**, not on a report alone.
 
 Group findings that touch the same file into one fix pass, and dispatch
 **sequentially per file, in parallel across different files** — the same
-safeguard `/grumpy:cleanup` and `/grumpy:fix` both use, for the same reason:
+safeguard `/grumpy:fix` uses, for the same reason:
 findings from four independent parallel measurement agents can easily name
 the same file, and two uncoordinated fixes landing on it at once will
 corrupt or silently drop one of them. If your harness has no independent-

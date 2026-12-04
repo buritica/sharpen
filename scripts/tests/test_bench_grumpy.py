@@ -1428,7 +1428,7 @@ class RunnerTest(unittest.TestCase):
             (m.group(1), m.group(2))
             for m in re.finditer(r"^  ([a-z-]+):[^\n]*\n((?:    .*\n)+)", text, re.M)
         )
-        self.assertEqual(set(roles), {"audit", "analysis", "exec", "exec-trivial"})
+        self.assertEqual(set(roles), {"survey", "analysis", "exec", "exec-trivial"})
         for name, body in roles.items():
             cols = dict(re.findall(r"^    (\w+): (\S+)", body, re.M))
             self.assertEqual(set(cols), {"claude", "native", "codex", "openai"}, name)

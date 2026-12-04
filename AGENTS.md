@@ -169,8 +169,8 @@ Claude hook payloads the existing `scripts/*.py` read on stdin. **The gate logic
 python scripts — the TS adapter is a thin spawn-and-map layer, never a reimplementation** (Node
 stdlib only, mirroring the repo's pure-stdlib rule). See `docs/pi.md` for the event mapping, the
 interactive gate-confirmation replication, and the pi-only gaps (no `Skill` tool, so skill
-gates record from grumpy receipts via `--verify` and the `agent_end` sweep; flat skill names →
-the sdlc/grumpy `audit` collision).
+gates record from grumpy receipts via `--verify` and the `agent_end` sweep; flat skill names,
+so no two plugins may share a skill name).
 
 Every adapter runs the scripts through `extensions/lib/run-hook.ts`, one file copied into sdlc
 and sdlc-guardrails (`scripts/tests/pi/extensions.test.mjs` fails when the copies differ). It

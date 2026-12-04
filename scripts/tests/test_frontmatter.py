@@ -83,7 +83,7 @@ class ParseArrayTest(unittest.TestCase):
         self.assertEqual(result["allowed-tools"], ["Bash", "Glob", "Grep"])
 
     def test_multiline_array_with_trailing_comma(self):
-        # plugins/grumpy/commands/cleanup.md and fix.md's shape.
+        # plugins/grumpy/commands/fix.md's shape.
         text = (
             'allowed-tools:\n  [\n    "Bash",\n    "Edit",\n    "AskUserQuestion",\n  ]'
         )

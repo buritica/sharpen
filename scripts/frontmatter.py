@@ -16,7 +16,7 @@ Shapes handled:
   - `key: ["a", "b"]` — a single-line JSON-style array.
   - `key:` followed by an indented `[`, one item per line, closing `]`,
     with a trailing comma before the close — a multi-line JSON-style array
-    (cleanup.md/fix.md's `allowed-tools:`). The trailing comma makes it
+    (grumpy's fix.md `allowed-tools:`). The trailing comma makes it
     invalid JSON as written, so it's stripped before parsing.
 
 Used by generate-skill.py to translate Claude Code command frontmatter into

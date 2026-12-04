@@ -224,8 +224,7 @@ The generated body still says `$ARGUMENTS`, since there is no cross-host
 argument convention.
 
 Command text describes capabilities, not one host's tools: "spawn a subagent
-if your harness supports it, otherwise do the work yourself". The one
-Claude-Code-only note left is in grumpy's `dispatch.md`; see
+if your harness supports it, otherwise do the work yourself"; see
 [`../grumpy/README.md`](../grumpy/README.md), "Portability beyond Claude Code".
 
 ## Finding grumpy from session-start
@@ -293,8 +292,9 @@ script the extension references still exists.
 receipt, the gate chain runs `record-gate.py --verify <pass>`, and the
 `agent_end` sweep catches a skipped one. grumpy's own pi extension exports
 `GRUMPY_PLUGIN_ROOT` so the passes find `receipt.py`. `--attest` stays the last resort. See [`docs/pi.md`](../../docs/pi.md) for
-the full contract and the flat-name `audit` skill collision in the top-level
-bundle.
+the full contract and why no two plugins may ship a skill of the same name
+(pi's skill names are flat; `scripts/check-marketplace.py` fails on a
+duplicate).
 
 ## OpenCode support
 

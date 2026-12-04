@@ -1,5 +1,7 @@
 # Prior art & inspiration — `grumpy:audit`
 
+> The command this note planned shipped as `/grumpy:audit` and was renamed `/grumpy:survey` in grumpy 2.23.0. Its dimensions other than `review` are now prompt files in `plugins/grumpy/dimensions/`, not commands. The text below is kept as written.
+
 Non-binding reference for building `grumpy:audit` (see issue #31). This is the *why* and the *influences*, not the spec. The build is driven by a `/goal` condition stated in the issue; treat everything here as raw material to draw from, not requirements to satisfy.
 
 ## What `grumpy:audit` is
