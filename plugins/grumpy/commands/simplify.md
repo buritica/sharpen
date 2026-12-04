@@ -427,8 +427,8 @@ why, and mark every row ⚪. You add the voice; you do not change a status.
 
 Scorecard: one row per metric. **Target** is the finding's own `threshold`
 (and `tolerance`, and for LOC its tier ladder) as the script resolved it —
-never the default from the table above, which a language override may have
-replaced. **Worst observed** is the single highest
+never the default from the table in `references/policy.md`, which a language
+override may have replaced. **Worst observed** is the single highest
 head value for a per-function/per-file metric (complexity, Halstead,
 LOC/file, CRAP; lowest for coverage) and the total instance count for a
 count-based metric (dead code, redundant code, `any`/`unknown`, surviving
