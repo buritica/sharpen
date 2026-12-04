@@ -26,6 +26,7 @@ commands become 21 (sdlc 11 to 9).
   an empty repo has. A repo that already has a manifest gets none of these files, where
   `/sdlc:new` wrote them on any repo: add a README yourself, and `/sdlc:secrets` writes
   `.env.op`.
+<!-- ponytail: a consumer AGENTS.md keeps naming /sdlc:spec until init step 10 re-runs and nothing flags it; add an agents_md.py --check nudge if an issue or session log shows an agent invoking /sdlc:spec on sdlc 4.31 or later -->
 - **What to change.** Run `/sdlc:plan` where you ran `/sdlc:spec`, and `/sdlc:init` where
   you ran `/sdlc:new` (`--stack` and `--deploy` carry over, but `--stack` now applies only to an empty
   repo: where manifests exist, init uses the detected stack and says it ignored the

@@ -99,8 +99,9 @@ usually name the exact tools the maintainers already use.
 
 Run this step only on an empty repo: step 2 found no manifest and
 `git ls-files --cached --others --exclude-standard` lists no source file or
-manifest in any subdirectory. If `ls-files` fails (not a git repo), stop: that
-is not empty. On any other repo, skip this step and say so in one line.
+manifest in any subdirectory. If `ls-files` fails (not a git repo), stop and
+tell the user to run `git init` there first, then re-run `/sdlc:init`: every
+later step needs a repository. On any other repo, skip this step and say so in one line.
 
 1. **The stack.** Use `--stack` when given. Otherwise ask the user which stack
    the repo will use (read `stacks.md` for the list); there is nothing to detect.
@@ -467,7 +468,7 @@ from the template on the next run.
 - Confirm each generated workflow is valid YAML (parse each file).
 - Print a table of files created/changed/skipped, the derived toolchain, whether
   branch protection on `ci-pass` was applied (or the command to run), and the
-  next steps (run `/sdlc:secrets`).
+  next steps (run `/sdlc:secrets`; after step 2b, fill in the README placeholders).
 - Confirm `AGENTS.md` contains the managed SDLC block (between the
   `sdlc:begin`/`sdlc:end` markers) and `CLAUDE.md` contains `@AGENTS.md`, by
   reading both back — not by trusting the script's table alone.
