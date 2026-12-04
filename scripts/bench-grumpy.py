@@ -11,7 +11,7 @@ runs in CI, and results land in the gitignored .sharpen/bench/.
     bench-grumpy.py run --host claude [--model ID[,ID...]] [--pass review|imagine|all]
                         [--mode auto|inline|single|fanout[,...]]
                         [--provider openai|compatible]
-                        [--cases a,b] [--repeat N] [--invoke native|inline]
+                        [--cases a,b|climb|holdout] [--repeat N] [--invoke native|inline]
                         [--analysis haiku|sonnet|opus|fable]
                         [--cmd TEMPLATE] [--timeout S] [--out DIR] [--keep]
     bench-grumpy.py score REPORT --case NAME
@@ -121,6 +121,11 @@ def validate_key(key, case="key"):
     bad = sorted(set(key["passes"]) - set(PASSES))
     if bad:
         raise ValueError(f"{case}: unknown passes {bad}")
+    for t in key["planted"] + key["acceptable"]:
+        if t.get("found_by", "bench") != "bench":
+            raise ValueError(f"{case}: {t['id']} found_by {t['found_by']!r}")
+    if not isinstance(key.get("holdout", False), bool):
+        raise ValueError(f"{case}: holdout {key['holdout']!r} must be true or false")
 
 
 def _tree_files(root):
@@ -821,10 +826,20 @@ def cmd_binary(cmd):
     return first.replace("{grumpy}", GRUMPY).replace("{python}", sys.executable)
 
 
+def _split(key):
+    """`climb` is every case a prompt change may be tuned against; `holdout`
+    (`"holdout": true` in the key) checks that a gain holds on diffs nobody tuned for."""
+    return "holdout" if key.get("holdout") else "climb"
+
+
 def _selected_cases(arg):
     available = list_cases()
     if not arg:
         return available
+    # ponytail: a split name only as the whole --cases value ("climb,<case>" falls through to "unknown case"); accept the mix when a climb round needs one case added to a split
+    # ponytail: "climb" and "holdout" are not refused as case directory names, so a fixture named either is reachable only in a list; reserve them in load_key if such a fixture is ever added
+    if arg in ("climb", "holdout"):
+        return [c for c in available if _split(load_key(c)) == arg]
     wanted = [c.strip() for c in arg.split(",") if c.strip()]
     unknown = [c for c in wanted if c not in available]
     if unknown:
@@ -987,13 +1002,21 @@ def _plan(args, invoke, provider):
     return plan
 
 
+def _named_split(args):
+    """The split `--cases` named as its whole value, or None."""
+    cases = getattr(args, "cases", None)
+    return cases if cases in ("climb", "holdout") else None
+
+
 def _run_id(args, provider, stamp):
-    """The results directory name: stamp, host, model(s) and any mode(s)."""
+    """The results directory name: stamp, host, model(s), any mode(s) and split."""
     host_id = f"{args.host}-{provider}" if provider else args.host
     models = "+".join(m or "default" for m in _list(args.model)).replace("/", "_")
     modes = [m or "auto" for m in _list(args.mode)]
     modes = "" if modes == ["auto"] else "-" + "+".join(modes)
-    return f"{stamp}-{host_id}-{models}{modes}"
+    split = _named_split(args)
+    split = f"-{split}" if split else ""
+    return f"{stamp}-{host_id}-{models}{modes}{split}"
 
 
 def _variant_tags(variant):
@@ -1014,6 +1037,7 @@ def cmd_run(args):
     # Everything that can fail before a paid session does, before the first,
     # and a bad flag is named before a missing binary.
     try:
+        # ponytail: an empty plan (a split whose keys skip --pass) still creates the results dir and runs cli_version before "error: no runs"; check the plan here first when a holdout key stops listing a pass
         plan = _plan(args, invoke, provider)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -1033,6 +1057,8 @@ def cmd_run(args):
         "provider": provider,
         "model": args.model,
         "mode": args.mode or "auto",
+        "cases": args.cases,
+        "split": _named_split(args),
         "variants": [variant_name(*v) for v in _variants(args)],
         "analysis": args.analysis,
         "invoke": invoke,
@@ -1068,6 +1094,14 @@ def cmd_run(args):
     except KeyboardInterrupt:
         meta["interrupted"] = True
         print("[bench] interrupted; writing the runs so far", file=sys.stderr)
+    changed = _keys_changed(meta)
+    if changed:
+        meta["keys_changed_during_run"] = changed
+        print(
+            f"[bench] key(s) changed during the run: {', '.join(changed)}; "
+            "rescore this results.json before comparing it",
+            file=sys.stderr,
+        )
     meta["summary"] = summarize(meta["runs"])
     write_json(path, meta)
     print_summary(meta["summary"], host=args.host)
@@ -1111,6 +1145,15 @@ def key_hash(case, cases_dir=CASES_DIR):
         return hashlib.sha256(f.read()).hexdigest()[:16]
 
 
+def _keys_changed(meta, cases_dir=CASES_DIR):
+    """Re-hash the planned cases' keys, store the end-of-run hashes in meta,
+    and return the sorted cases whose key changed since the run started."""
+    start = meta["key_hashes"]
+    end = {c: key_hash(c, cases_dir) for c in start}
+    meta["key_hashes"] = end
+    return sorted(c for c in start if end[c] != start[c])
+
+
 def cmd_score(args):
     key = load_key(args.case)
     with open(args.report, encoding="utf-8") as f:
@@ -1150,9 +1193,11 @@ def cmd_rescore(args):
             r.pop("score", None)
             r["status"] = "unparsed"
     meta["summary"] = summarize(meta["runs"])
+    # ponytail: rebuilt from the cases with runs while `run` builds it from the plan, so rescoring an interrupted run shrinks it; build both from the plan if a compare against a rescored interrupted run ever notes "keys differ" on byte-identical keys
     meta["key_hashes"] = {
         c: key_hash(c) for c in sorted({r["case"] for r in meta["runs"]})
     }
+    meta.pop("keys_changed_during_run", None)  # every run now scored on these keys
     meta["rescored_at"] = datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y%m%dT%H%M%SZ"
     )
@@ -1233,7 +1278,7 @@ def cmd_cases(_args):
     for case in list_cases():
         key = load_key(case)
         print(
-            f"{case:24} {','.join(key['passes']):14} planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
+            f"{case:24} {','.join(key['passes']):14} {_split(key):8} planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
         )
     return 0
 
@@ -1271,7 +1316,7 @@ def main(argv=None):
     p = sub.add_parser("run", help="run passes on a host and score them")
     host_args(p)
     p.add_argument(
-        "--cases", default=None, help="comma-separated case names (default: all)"
+        "--cases", default=None, help="case names, or climb / holdout (default: all)"
     )
     p.add_argument("--repeat", type=int, default=3, help="runs per case (default 3)")
     p.add_argument(

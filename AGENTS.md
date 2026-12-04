@@ -40,10 +40,16 @@ your head does not record a gate, by design.
 
 If you edit `plugins/grumpy/commands/review.md` or `imagine.md` (or their generated
 SKILL.md), or change the model a pass runs on, run the review benchmark before merging and
-compare against your last baseline:
+compare against your last baseline. Tune against `--cases climb`, then run `--cases
+holdout` once the change is done to check that the gain holds on cases nobody tuned for,
+and compare each run against a baseline with the same `--cases` (`compare` counts a case
+the candidate lacks as a regression). Don't read the holdout's reports finding by finding
+while you tune: once you have, that case is a climbing case and the holdout needs a new
+one (the bench README's holdout section has the rest):
 
 ```sh
-python3 scripts/bench-grumpy.py run --host claude --pass review   # or imagine, all
+python3 scripts/bench-grumpy.py run --host claude --pass review --cases climb    # or imagine, all
+python3 scripts/bench-grumpy.py run --host claude --pass review --cases holdout
 python3 scripts/bench-grumpy.py compare <baseline results.json> <new results.json>
 ```
 

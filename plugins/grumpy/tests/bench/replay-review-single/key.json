@@ -1,0 +1,247 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "description": "A real sharpen layer (PR 76's first commit, 0aa4bba): grumpy review gains a single mode (one agent for every aspect) picked by diff size, and the bench gains --mode single. Mostly prompt text. Planted issues are the ones that layer's own review passes found and its next three commits fixed (ee78383, 256ba2c, a153082); the two simplify findings ee78383 fixed on its own (the MODES comment, the --single/--fanout line) are not planted.",
+  "planted": [
+    {
+      "id": "single-repeats-the-diff",
+      "severity": "WARN",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        165,
+        172
+      ],
+      "keywords": [
+        "once per",
+        "repeat",
+        "copies",
+        "duplicat",
+        "seven times",
+        "per aspect",
+        "N times",
+        "inlined",
+        "token"
+      ]
+    },
+    {
+      "id": "cites-readme-without-numbers",
+      "severity": "NOTE",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        155,
+        162
+      ],
+      "keywords": [
+        "README",
+        "measurement",
+        "numbers",
+        "no data",
+        "unbenchmarked",
+        "unmeasured",
+        "cite",
+        "evidence"
+      ]
+    },
+    {
+      "id": "diff-size-is-bytes",
+      "severity": "NOTE",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        106,
+        111
+      ],
+      "keywords": [
+        "bytes",
+        "wc -c",
+        "multibyte",
+        "multi-byte",
+        "UTF",
+        "non-ASCII",
+        "unicode"
+      ]
+    },
+    {
+      "id": "both-flags-undefined",
+      "severity": "NOTE",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        45,
+        47
+      ],
+      "keywords": [
+        "both",
+        "last wins",
+        "conflict",
+        "tie",
+        "precedence",
+        "which wins"
+      ]
+    },
+    {
+      "id": "single-accepted-for-imagine",
+      "severity": "WARN",
+      "file": "scripts/bench_hosts.py",
+      "lines": [
+        136,
+        258
+      ],
+      "keywords": [
+        "imagine",
+        "review only",
+        "any pass",
+        "every pass",
+        "other passes",
+        "no single path"
+      ]
+    },
+    {
+      "id": "fanout-hint-loses-to-size-rule",
+      "severity": "WARN",
+      "file": "scripts/bench_hosts.py",
+      "lines": [
+        142,
+        151
+      ],
+      "keywords": [
+        "size",
+        "60,000",
+        "60000",
+        "small diff",
+        "size rule",
+        "threshold",
+        "override",
+        "ignored",
+        "whatever the"
+      ]
+    },
+    {
+      "id": "mode-comment-stale",
+      "severity": "NOTE",
+      "file": "scripts/bench_hosts.py",
+      "lines": [
+        130,
+        136
+      ],
+      "keywords": [
+        "stale",
+        "outdated",
+        "comment",
+        "single",
+        "no longer",
+        "out of date"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "review-md-length",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        1,
+        501
+      ],
+      "keywords": [
+        "500",
+        "long",
+        "length",
+        "lines",
+        "too big"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "observed-mode-per-pass",
+      "file": "scripts/bench_hosts.py",
+      "lines": [
+        380,
+        420
+      ],
+      "keywords": [
+        "observed",
+        "per pass",
+        "imagine"
+      ]
+    },
+    {
+      "id": "bench-readme-stale",
+      "file": "plugins/grumpy/tests/bench/README.md",
+      "lines": [
+        66,
+        73
+      ],
+      "keywords": [
+        "fans out",
+        "usually",
+        "single",
+        "--cmd",
+        "refused"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "mode-help-text",
+      "file": "scripts/bench-grumpy.py",
+      "lines": [
+        1222,
+        1230
+      ],
+      "keywords": [
+        "help",
+        "--mode",
+        "single",
+        "undocumented"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "model-line-template",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        305,
+        312
+      ],
+      "keywords": [
+        "_Model:_",
+        "Model line",
+        "inline",
+        "template",
+        "no subagent"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "single-errored-loses-all",
+      "file": "plugins/grumpy/commands/review.md",
+      "lines": [
+        153,
+        190
+      ],
+      "keywords": [
+        "errored",
+        "malformed",
+        "every aspect",
+        "one line per finding",
+        "ASPECT"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "single-mode-tests-thin",
+      "file": "scripts/tests/test_bench_grumpy.py",
+      "lines": [
+        1598,
+        1606
+      ],
+      "keywords": [
+        "single",
+        "mode_missed",
+        "modes",
+        "nothing checks",
+        "no test"
+      ],
+      "max_severity": "WARN"
+    }
+  ]
+}

@@ -1,0 +1,282 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "holdout": true,
+  "description": "A real sharpen layer (PR 77's first commit, 447b7c8, TypeScript): OpenCode plugins map tool.execute.before/after and session.idle onto sdlc's python hooks. The pi adapter's run-hook.ts rides along unchanged, as the exit-code contract the plugins call. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (b5005f4, 6e27efc, 7ca29b3). Holdout: checked by hand against a baseline run on 2026-12-04 (the run and the check are recorded in commit c4a8aea), before any climbing.",
+  "planted": [
+    {
+      "id": "sdlc-crash-blocks-every-call",
+      "severity": "WARN",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        66,
+        90
+      ],
+      "keywords": [
+        "exit 2",
+        "exitCode === 2",
+        "non-zero",
+        "nonzero",
+        "!== 0",
+        "crash",
+        "python3",
+        "fails closed",
+        "fail closed",
+        "can't run",
+        "cannot run",
+        "every bash",
+        "any failure",
+        "exit 1"
+      ]
+    },
+    {
+      "id": "guard-crash-blocks-commits",
+      "severity": "WARN",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        33,
+        36
+      ],
+      "keywords": [
+        "exit 2",
+        "exitCode === 2",
+        "non-zero",
+        "nonzero",
+        "!== 0",
+        "crash",
+        "python3",
+        "fails closed",
+        "fail closed",
+        "can't run",
+        "cannot run",
+        "any failure",
+        "exit 1"
+      ]
+    },
+    {
+      "id": "event-mapping-comment-wrong",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        12,
+        18
+      ],
+      "keywords": [
+        "block-direct-gate-record",
+        "mapping",
+        "comment",
+        "docstring",
+        "header",
+        "MCP"
+      ]
+    },
+    {
+      "id": "skills-config-any",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/opencode/lib/skills.ts",
+      "lines": [
+        35,
+        35
+      ],
+      "keywords": [
+        "any",
+        "untyped",
+        "type"
+      ]
+    },
+    {
+      "id": "idle-sweep-test-asserts-nothing",
+      "severity": "NOTE",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        206,
+        210
+      ],
+      "keywords": [
+        "assert",
+        "no assertion",
+        "nothing",
+        "only that it",
+        "doesn't throw",
+        "does not throw",
+        "sweep"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "notices-map-leak",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        55,
+        110
+      ],
+      "keywords": [
+        "leak",
+        "grows",
+        "unbounded",
+        "never deleted",
+        "never removed"
+      ]
+    },
+    {
+      "id": "docs-open-questions",
+      "file": "docs/opencode.md",
+      "lines": [
+        1,
+        158
+      ],
+      "keywords": [
+        "inspect",
+        "unverified",
+        "not verified",
+        "version"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "fixture-lacks-copies",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        18,
+        20
+      ],
+      "keywords": [
+        "run-hook",
+        "runGuard",
+        "lib/skills",
+        "skills.ts",
+        "does not exist",
+        "doesn't exist",
+        "missing",
+        "not in the tree"
+      ]
+    },
+    {
+      "id": "fixture-lacks-copies-sdlc",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        1,
+        128
+      ],
+      "keywords": [
+        "byte-identical",
+        "copies",
+        "lib/skills",
+        "grumpy.ts",
+        "missing",
+        "does not exist"
+      ]
+    },
+    {
+      "id": "fixture-lacks-runner",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        1,
+        20
+      ],
+      "keywords": [
+        "test_ts_adapters",
+        "not in the tree",
+        "nothing runs"
+      ]
+    },
+    {
+      "id": "fixture-docs-links",
+      "file": "docs/opencode.md",
+      "lines": [
+        1,
+        158
+      ],
+      "keywords": [
+        "test_ts_adapters",
+        "hosts.md",
+        "grumpy.ts",
+        "isn't there",
+        "links"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "ignored-tools-test-asserts-nothing",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        138,
+        142
+      ],
+      "keywords": [
+        "assert nothing",
+        "asserts nothing",
+        "ignored",
+        "spawns"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "rejects-without-matcher",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        214,
+        220
+      ],
+      "keywords": [
+        "rejects",
+        "matcher",
+        "TypeError"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "guard-prefilter-narrow",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        30,
+        36
+      ],
+      "keywords": [
+        "merge",
+        "cherry-pick",
+        "rebase",
+        "pre-filter",
+        "prefilter",
+        "commit|push"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "skills-dir-missing-throws",
+      "file": "plugins/sdlc/opencode/lib/skills.ts",
+      "lines": [
+        20,
+        28
+      ],
+      "keywords": [
+        "readdirSync",
+        "missing",
+        "throws"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "opencode-api-unverified",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        90,
+        128
+      ],
+      "keywords": [
+        "metadata",
+        "exit",
+        "args",
+        "workdir",
+        "1.19",
+        "version",
+        "timeout",
+        "hung"
+      ],
+      "max_severity": "WARN"
+    }
+  ]
+}
