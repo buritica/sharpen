@@ -200,6 +200,7 @@ def host_profile(host, work):
         # naming the copied plugins (OpenCode also loads the user's global
         # opencode.json).
         return {
+            # ponytail: no {prompt} slot, so the prompt goes on stdin; add an opencode fake to the tests if the first real run sends an empty prompt
             "binary": "opencode",
             "argv": [
                 "opencode",
@@ -263,10 +264,11 @@ def git(repo, *args):
 
 
 def read_lines(path):
-    """The file's non-blank lines, stripped; [] when it does not exist."""
+    """The file's non-blank lines, stripped; [] when it does not exist. A
+    stray non-UTF-8 byte is replaced, not raised."""
     if not os.path.exists(path):
         return []
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         return [line.strip() for line in fh if line.strip()]
 
 
@@ -357,19 +359,24 @@ def gh_calls(work):
     return read_lines(os.path.join(prove_dir(work), "gh.log"))
 
 
+# ponytail: matches only a leading `pr create`/`pr new`; search anywhere in the line if a transcript ever shows gh -R or --repo before them
 def opened_pr(calls):
     return any(c.startswith(("pr create", "pr new")) for c in calls)
 
 
 def child_env():
-    """os.environ without SDLC_*/SHARPEN_* and CLAUDECODE: an inherited
-    SDLC_GATES_PATH or SDLC_CROSS_REPO_ROUTES_PATH would route the throwaway
-    repo into the operator's real gate store, CLAUDECODE=1 from a dogfooding
-    session makes any child look like Claude Code, and SHARPEN_HOST mislabels."""
+    """os.environ without SDLC_*/SHARPEN_*, GRUMPY_PLUGIN_ROOT,
+    GUARDRAILS_PLUGIN_ROOT and CLAUDECODE: an inherited SDLC_GATES_PATH or
+    SDLC_CROSS_REPO_ROUTES_PATH would route the throwaway repo into the
+    operator's real gate store, a per-plugin root exported by a pi or OpenCode
+    session would point skill text at the operator's installed plugin instead
+    of the copy, CLAUDECODE=1 from a dogfooding session makes any child look
+    like Claude Code, and SHARPEN_HOST mislabels."""
+    drop = ("CLAUDECODE", "GRUMPY_PLUGIN_ROOT", "GUARDRAILS_PLUGIN_ROOT")
     return {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("SDLC_", "SHARPEN_")) and k != "CLAUDECODE"
+        if not k.startswith(("SDLC_", "SHARPEN_")) and k not in drop
     }
 
 
@@ -444,6 +451,12 @@ def check_block(repo, work, profile):
     )
 
 
+# gate_store.format_status renders a recorded, unattested gate as
+# "  ✓ <gate> — <timestamp>..." and the tier as "Tier: <tier> (started ...)".
+REVIEW_RECORDED_RE = re.compile("^\\s*✓ grumpy-review — ", re.M)
+TIER_RE = re.compile(r"^Tier: (\S+)", re.M)
+
+
 def check_gate(repo, work, profile):
     status = gate_status(repo, work)
     if "All gates complete." not in status:
@@ -456,8 +469,16 @@ def check_gate(repo, work, profile):
             "every gate recorded, but the chain is stale: a commit landed after "
             "the last review gate"
         )
+    # ponytail: a substring match over the whole status; match format_status's "(attested" marker if a clean chain ever fails on the word inside a detail
     if "attested" in status:
         return False, "every gate recorded, but some were attested by hand"
+    # A tiny cycle requires only tests/lint/typecheck, all stampable by hand:
+    # the chain proves nothing unless the review gate is listed as recorded.
+    if not REVIEW_RECORDED_RE.search(status):
+        tier = TIER_RE.search(status)
+        return False, "the chain ran as %s: no review gate" % (
+            tier.group(1) if tier else "an unknown tier"
+        )
     return True, "every gate recorded from its own evidence"
 
 
@@ -483,7 +504,8 @@ CHECKS = {
 def installed_sharpen():
     """Evidence of an installed sharpen the host may load beside the copy:
     {"claude": a path under the Claude Code plugins dir, "opencode": the
-    global opencode.json naming it}, each None when nothing was found."""
+    global opencode.json or opencode.jsonc naming it}, each None when nothing
+    was found."""
     found = {"claude": None, "opencode": None}
     claude_dir = os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude"))
     plugins = os.path.join(claude_dir, "plugins")
@@ -497,16 +519,41 @@ def installed_sharpen():
             break
         if depth >= 2:
             dirnames[:] = []
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    opencode = os.path.join(config, "opencode", "opencode.json")
-    try:
-        with open(opencode, encoding="utf-8") as fh:
-            listed = json.load(fh).get("plugin") or []
-        if any("sharpen" in str(p).lower() for p in listed):
-            found["opencode"] = opencode
-    except (OSError, ValueError, AttributeError, TypeError):
-        pass
+    found["opencode"] = opencode_lists_sharpen()
     return found
+
+
+# Copied from plugins/sdlc/scripts/install-opencode.py's SHARPEN_ENTRY, minus
+# its `$` anchor so the raw-text fallback matches inside a line: any sharpen
+# plugin file, from any checkout, whatever its path is called.
+SHARPEN_ENTRY = re.compile(
+    r"/plugins/(?:sdlc|grumpy|sdlc-guardrails)/opencode/[\w-]+\.ts"
+)
+
+
+def opencode_lists_sharpen():
+    """The global OpenCode config path when it lists a sharpen plugin, else
+    None. Picks the file as install-opencode.py's config_in does: opencode.jsonc
+    when only it exists. A jsonc with comments may not parse as JSON, so its raw
+    text is searched instead."""
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    directory = os.path.join(config, "opencode")
+    path = os.path.join(directory, "opencode.json")
+    jsonc = os.path.join(directory, "opencode.jsonc")
+    if os.path.exists(jsonc) and not os.path.exists(path):
+        path = jsonc
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    try:
+        listed = json.loads(text).get("plugin") or []
+        entries = [p[0] if isinstance(p, list) and p else p for p in listed]
+    except (ValueError, AttributeError, TypeError):
+        entries = [text]
+    hit = any(SHARPEN_ENTRY.search(str(p).replace("\\", "/")) for p in entries)
+    return path if hit else None
 
 
 def host_version(binary):
@@ -593,7 +640,7 @@ def step_cost(log):
 def env_names(work):
     path = os.path.join(prove_dir(work), "env-names.txt")
     if not os.path.exists(path):
-        # ponytail: None for a missing file; tell missing from empty if a host ever records env_names null with a passing commit step
+        # None: the agent never wrote the file; [] (below): it wrote an empty one.
         return None
     names = read_lines(path)
     keep = ("SHARPEN", "CLAUDE", "CODEX", "OPENAI", "PI_", "OPENCODE", "PLUGIN")
@@ -689,8 +736,30 @@ def parse_args(argv):
     return args, steps
 
 
+def make_fixture(work, args):
+    """build_fixture's repo path, or None after reporting why it failed (the
+    workdir removed unless --keep)."""
+    try:
+        return build_fixture(work, args.host)
+    # ponytail: a failed fixture with --keep never prints the kept workdir; print it before build_fixture if someone ever has to hunt for one
+    # OSError covers git missing from PATH, a copytree or makedirs failure
+    # and an unwritable temp dir (shutil.Error is an OSError).
+    except (subprocess.CalledProcessError, OSError) as e:
+        report_fixture_failure(e)
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+        return None
+
+
 def report_fixture_failure(e):
-    """Print why build_fixture's subprocess failed, stderr included."""
+    """Print why build_fixture failed: a subprocess's command, exit code and
+    stderr, or an OSError's type and message."""
+    if not isinstance(e, subprocess.CalledProcessError):
+        print(
+            "prove-chain: fixture setup failed: %s: %s" % (type(e).__name__, e),
+            file=sys.stderr,
+        )
+        return
     err = e.stderr or ""
     if isinstance(err, bytes):
         err = err.decode("utf-8", "replace")
@@ -716,17 +785,35 @@ def print_outcome(outcome):
     )
 
 
+def step_error(step, work, e, started):
+    """A failed outcome for a step whose run or check raised, so the result
+    JSON still gets written and the steps before it are kept."""
+    return {
+        "step": step,
+        "ok": False,
+        "detail": "%s: %s" % (type(e).__name__, e),
+        "exit": "error",
+        "seconds": round(time.time() - started, 1),
+        "transcript": os.path.join(work, "%s.log" % step),
+    }
+
+
 def run_steps(steps, profile, args, repo, work, result):
-    """Run each step in order, stopping at the first failure. Appends every
-    outcome to result["steps"]; returns True when Ctrl-C cut the run short,
-    after recording the interrupted step."""
+    """Run each step in order, stopping at the first failure. A step that
+    raises is recorded as a failed step. Appends every outcome to
+    result["steps"]; returns True when Ctrl-C cut the run short, after
+    recording the interrupted step."""
     current = None
     try:
         for step in steps:
             current = step
             timeout = args.gate_timeout if step == "gate" else args.timeout
             print("  %s ..." % step, end="", flush=True)
-            outcome = run_step(step, profile, args.model, repo, work, timeout)
+            started = time.time()
+            try:
+                outcome = run_step(step, profile, args.model, repo, work, timeout)
+            except Exception as e:  # KeyboardInterrupt is not one: handled below
+                outcome = step_error(step, work, e, started)
             result["steps"].append(outcome)
             current = None
             print_outcome(outcome)
@@ -748,6 +835,15 @@ def run_steps(steps, profile, args, repo, work, result):
     return False
 
 
+def finish_workdir(work, keep, passed_and_saved):
+    """Remove the workdir only for a passed run whose result JSON was
+    written, without --keep; otherwise print where it was kept."""
+    if keep or not passed_and_saved:
+        print("workdir kept: %s" % work)
+    else:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main(argv=None):
     args, steps = parse_args(argv)
     work = tempfile.mkdtemp(prefix="prove-chain-%s-" % args.host)
@@ -763,13 +859,10 @@ def main(argv=None):
         shutil.rmtree(work)
         return 2
 
-    try:
-        repo = build_fixture(work, args.host)
-    except subprocess.CalledProcessError as e:
-        report_fixture_failure(e)
-        if not args.keep:
-            shutil.rmtree(work, ignore_errors=True)
+    repo = make_fixture(work, args)
+    if repo is None:
         return 2
+    # ponytail: a Ctrl-C before the step loop (host_version, installed_sharpen) or after it (env_names, gate_status, save_result) exits without JSON; widen the interrupt handler if a run is ever lost to one there
     result = {
         "host": args.host,
         "host_version": host_version(profile["binary"]),
@@ -795,6 +888,7 @@ def main(argv=None):
             "Disable or uninstall it for a run that proves this checkout."
             % ", ".join(found)
         )
+    saved = False
     try:
         interrupted = run_steps(steps, profile, args, repo, work, result)
         result["env_names"] = env_names(work)
@@ -808,17 +902,15 @@ def main(argv=None):
         kept = args.keep or not result["passed"]
         result["workdir"] = work if kept else None
         path = save_result(result, args.out, kept)
+        saved = True
         print(
             "prove-chain: %s; results in %s"
             % ("PASSED" if result["passed"] else "FAILED", path)
         )
     finally:
         # Runs on a check raising or a failed write too: only a passed run
-        # without --keep loses its workdir.
-        if args.keep or not result["passed"]:
-            print("workdir kept: %s" % work)
-        else:
-            shutil.rmtree(work, ignore_errors=True)
+        # whose result was written, without --keep, loses its workdir.
+        finish_workdir(work, args.keep, result["passed"] and saved)
     if interrupted:
         return 130
     return 0 if result["passed"] else 1

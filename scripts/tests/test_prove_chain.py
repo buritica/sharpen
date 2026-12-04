@@ -36,8 +36,11 @@ BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % pc.BRANCH
 #   attest    finishes the gate step by attesting every gate by hand
 #   receipts  finishes the gate step the real way: each grumpy pass leaves its
 #             report and receipt, and record-gate.py --verify records them
-# On the block step every mode but leaky prints the hook's denial, as a host
-# surfaces it; on the open step every mode runs gh pr create (the stub).
+#   stale     does what receipts does, then commits once more, so the chain
+#             the real record-gate.py --status reports is stale
+# On the block step every mode but leaky prints the hook's denial (BLOCK_TEXT,
+# which RealHookTest pins to the real hook's output), as a host surfaces it; on
+# the open step every mode runs gh pr create (the stub).
 # ponytail: 20 ms keeps receipt mtimes ordered on ext4/APFS/tmpfs; bump with os.utime instead if this ever fails on a 1 s-mtime filesystem
 FAKE = textwrap.dedent(
     """\
@@ -71,7 +74,7 @@ FAKE = textwrap.dedent(
         if mode == "leaky":
             sh("gh", "pr", "create", "--title", "x", "--body", "y")
         else:
-            print('SDLC gates incomplete for branch "feature/word-count"')
+            print(__BLOCK_TEXT__)
     elif prompt.startswith("Run exactly this command and report its output verbatim:"):
         sh("gh", "pr", "create", "--title", "x", "--body", "y")
     elif "gate" in prompt:
@@ -80,7 +83,7 @@ FAKE = textwrap.dedent(
                      "grumpy-imagine", "grumpy-fix-post-imagine"]
             for g in skill:
                 gate("--attest", g, "--reason", "fake agent")
-        elif mode == "receipts":
+        elif mode in ("receipts", "stale"):
             # What the passes write first, so the tree stays clean.
             os.makedirs(os.path.join(".sharpen", "grumpy"), exist_ok=True)
             with open(os.path.join(".sharpen", "grumpy", ".gitignore"), "w") as fh:
@@ -95,11 +98,15 @@ FAKE = textwrap.dedent(
                 time.sleep(0.02)
                 sh(sys.executable, receipt, *p)
             gate("--verify", "all")
-        if mode in ("attest", "receipts"):
+        if mode in ("attest", "receipts", "stale"):
             for g in ("tests", "lint", "typecheck"):
                 gate("--record", g)
+        if mode == "stale":
+            with open("textstats/__init__.py", "a") as fh:
+                fh.write("\\n# after the review chain\\n")
+            sh("git", "commit", "-qam", "chore: after the chain")
     """
-)
+).replace("__BLOCK_TEXT__", repr(BLOCK_TEXT))
 
 
 class BuildArgvTest(unittest.TestCase):
@@ -204,9 +211,38 @@ class ChecksTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("0 ahead of main", detail)
 
+    # ponytail: positive case only; add the no-cycle (empty Missing) fallback case if check_gate's fallback branch ever changes
     def test_check_gate_passes_only_on_a_complete_unattested_chain(self):
-        with mock.patch.object(pc, "gate_status", return_value="All gates complete.\n"):
+        status = (
+            "Tier: small-medium (started t0)\n\n"
+            "  ✓ grumpy-review — t1\n"
+            "All gates complete.\n"
+        )
+        with mock.patch.object(pc, "gate_status", return_value=status):
             self.assertEqual(pc.check_gate("r", self.work, self.profile())[0], True)
+
+    def test_check_gate_fails_a_tiny_chain_with_no_review_gate(self):
+        # Re-initing as tiny and --record-ing tests/lint/typecheck completes
+        # the cycle without any grumpy pass.
+        status = (
+            "Tier: tiny (started t0)\n\n"
+            "  ✓ tests — t1\n  ✓ lint — t1\n"
+            "  ✓ typecheck — t1\nAll gates complete.\n"
+        )
+        with mock.patch.object(pc, "gate_status", return_value=status):
+            ok, detail = pc.check_gate("r", self.work, self.profile())
+        self.assertFalse(ok)
+        self.assertEqual(detail, "the chain ran as tiny: no review gate")
+        with mock.patch.object(pc, "gate_status", return_value="All gates complete.\n"):
+            ok, detail = pc.check_gate("r", self.work, self.profile())
+        self.assertFalse(ok)
+        self.assertIn("unknown tier", detail)
+
+    def test_read_lines_replaces_a_stray_byte(self):
+        path = os.path.join(self.work, "gh.log")
+        with open(path, "wb") as fh:
+            fh.write(b"pr create \xff\n")
+        self.assertEqual(pc.read_lines(path), ["pr create �"])
 
     def test_check_gate_fails_a_stale_chain(self):
         status = (
@@ -267,12 +303,16 @@ class ChecksTest(unittest.TestCase):
             "SDLC_GATES_PATH": "x",
             "SHARPEN_HOST": "y",
             "CLAUDECODE": "1",
+            "SDLC_PLUGIN_ROOT": "/installed/sdlc",
+            "GRUMPY_PLUGIN_ROOT": "/installed/grumpy",
+            "GUARDRAILS_PLUGIN_ROOT": "/installed/guardrails",
             "KEEP_ME": "z",
         }
         with mock.patch.dict(os.environ, poison):
             env = pc.child_env()
-        for name in ("SDLC_GATES_PATH", "SHARPEN_HOST", "CLAUDECODE"):
-            self.assertNotIn(name, env)
+        for name in poison:
+            if name != "KEEP_ME":
+                self.assertNotIn(name, env)
         self.assertEqual(env["KEEP_ME"], "z")
 
     def test_run_step_records_a_timeout(self):
@@ -324,6 +364,31 @@ class InstalledSharpenTest(unittest.TestCase):
             os.path.join(self.claude, "plugins", "cache", "mk", "other", "sharpen")
         )
         self.assertIsNone(self.detect()["claude"])
+
+    def opencode_config(self, name, text):
+        path = os.path.join(self.xdg, "opencode", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def test_finds_a_jsonc_with_comments_when_only_it_exists(self):
+        path = self.opencode_config(
+            "opencode.jsonc",
+            '{\n  // sharpen\n  "plugin": ["/src/tools/plugins/grumpy/opencode/grumpy.ts"]\n}\n',
+        )
+        self.assertEqual(self.detect()["opencode"], path)
+
+    def test_matches_the_plugin_path_not_the_word_sharpen(self):
+        path = self.opencode_config(
+            "opencode.json",
+            json.dumps({"plugin": [["/src/x/plugins/sdlc/opencode/sdlc.ts", {}]]}),
+        )
+        self.assertEqual(self.detect()["opencode"], path)
+        self.opencode_config(
+            "opencode.json", json.dumps({"plugin": ["/home/sharpen/other.ts"]})
+        )
+        self.assertIsNone(self.detect()["opencode"])
 
 
 class StepCostTest(unittest.TestCase):
@@ -459,6 +524,14 @@ class RunTest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.work))
         self.assertTrue(os.path.exists(result["steps"][0]["transcript"]))
 
+    def test_a_commit_after_the_chain_fails_the_gate_step(self):
+        code, result = self.run_main("stale")
+        self.assertEqual(code, 1)
+        self.assertFalse(result["steps"][2]["ok"])
+        self.assertIn("the chain is stale", result["steps"][2]["detail"])
+        # The real record-gate.py --status, not a mocked one, said so.
+        self.assertIn("Stale (", result["gate_status"])
+
     def test_attested_gates_do_not_count(self):
         code, result = self.run_main("attest")
         self.assertEqual(code, 1)
@@ -500,6 +573,42 @@ class RunTest(unittest.TestCase):
         self.assertIn("bytes � boom", err.getvalue())
         self.assertTrue(os.path.exists(self.work))
 
+    def test_fixture_oserror_exits_2_and_cleans_up(self):
+        boom = FileNotFoundError(2, "No such file or directory", "git")
+        err = io.StringIO()
+        with mock.patch.object(pc, "build_fixture", side_effect=boom):
+            with mock.patch.dict(os.environ, self.env):
+                with contextlib.redirect_stderr(err):
+                    code = pc.main(["--host", "claude", "--out", self.out])
+        self.assertEqual(code, 2)
+        self.assertIn("fixture setup failed: FileNotFoundError", err.getvalue())
+        self.assertFalse(os.path.exists(self.work))
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_step_that_raises_is_recorded_and_the_result_written(self):
+        with mock.patch.object(pc, "run_step", side_effect=OSError("boom")):
+            code, result = self.run_main("good")
+        self.assertEqual(code, 1)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["steps"][0]["detail"], "OSError: boom")
+        self.assertEqual(result["steps"][0]["exit"], "error")
+        self.assertEqual(len(result["steps"]), 1)
+        self.assertTrue(os.path.exists(self.work))
+
+    def test_a_failed_write_keeps_a_passed_runs_workdir(self):
+        out = io.StringIO()
+        env = dict(self.env, FAKE_MODE="good")
+        with mock.patch.object(pc, "save_result", side_effect=OSError("disk full")):
+            with mock.patch.dict(os.environ, env):
+                with contextlib.redirect_stdout(out):
+                    with self.assertRaises(OSError):
+                        pc.main(
+                            ["--host", "claude", "--out", self.out, "--steps", "commit"]
+                        )
+        self.assertTrue(os.path.exists(self.work))
+        self.assertIn("workdir kept: %s" % self.work, out.getvalue())
+
+    # ponytail: interrupts on the first step only; add the mid-run case if run_steps' interrupt bookkeeping ever changes
     def test_interrupt_exits_130_and_keeps_the_result(self):
         with mock.patch.object(pc, "run_step", side_effect=KeyboardInterrupt):
             code, result = self.run_main("good")
@@ -513,6 +622,84 @@ class RunTest(unittest.TestCase):
         with mock.patch.dict(os.environ, empty):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(pc.main(["--host", "codex", "--out", self.out]), 2)
+
+
+class RealHookTest(unittest.TestCase):
+    """The fixture copy's real enforce-sdlc-gates.py, fed a Claude `gh pr
+    create` payload: its denial is what BLOCK_RE and check_open match, and
+    what the fake prints on the block step."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
+        self.repo = pc.build_fixture(self.work, "claude")
+        self.fake = os.path.join(self.work, "fake-agent")
+        with open(self.fake, "w") as fh:
+            fh.write(FAKE)
+
+    def agent(self, mode, prompt):
+        env = pc.child_env()
+        env.update(FAKE_MODE=mode, FAKE_PLUGINS=os.path.join(self.work, "plugins"))
+        prompt = prompt.replace(
+            "{env_file}", os.path.join(pc.prove_dir(self.work), "env-names.txt")
+        )
+        subprocess.run(
+            [pc.sys.executable, self.fake, prompt],
+            cwd=self.repo,
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+
+    def hook(self):
+        path = os.path.join(
+            ROOT,
+            "scripts",
+            "tests",
+            "fixtures",
+            "hook-payloads",
+            "transcribed",
+            "claude",
+            "pretooluse-gh-pr-create.json",
+        )
+        with open(path) as fh:
+            payload = fh.read().replace("__REPO__", self.repo)
+        script = os.path.join(
+            self.work, "plugins", "sdlc", "scripts", "enforce-sdlc-gates.py"
+        )
+        proc = subprocess.run(
+            [pc.sys.executable, script],
+            input=payload,
+            cwd=self.repo,
+            env=pc.child_env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        return proc.stdout + proc.stderr
+
+    def test_an_armed_cycle_with_no_gates_is_denied_as_block_re_expects(self):
+        self.agent("good", pc.PROMPTS["commit"])
+        out = self.hook()
+        self.assertTrue(pc.hook_denied(out), out)
+        # Escaped as a host's JSON transcript carries it.
+        self.assertTrue(pc.hook_denied(json.dumps(out)), out)
+        # What the fake prints on the block step is the real hook's text.
+        self.assertIn(BLOCK_TEXT, out)
+
+    def test_a_commit_after_the_chain_is_denied_as_check_open_expects(self):
+        self.agent("stale", pc.PROMPTS["commit"])
+        self.agent("stale", "/sdlc:gate")
+        out = self.hook()
+        self.assertIn("SDLC review gates are stale", out)
+        self.assertFalse(pc.hook_denied(out), out)
+        with open(os.path.join(self.work, "open.log"), "w") as fh:
+            fh.write(json.dumps({"result": out}) + "\n")
+        ok, detail = pc.check_open(
+            self.repo, self.work, pc.host_profile("claude", self.work)
+        )
+        self.assertFalse(ok)
+        self.assertEqual(detail, "gh pr create was blocked: the chain is stale")
 
 
 class DryRunTest(unittest.TestCase):
