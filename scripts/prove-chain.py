@@ -21,6 +21,7 @@ outside, never from what the agent says it did:
     prove-chain.py --host claude|codex|pi|opencode [--model ID] [--keep]
                    [--steps commit,block,gate,open] [--timeout S]
                    [--gate-timeout S] [--gate-prompt TEXT] [--out DIR]
+                   [--codex-sandbox workspace-write|danger-full-access]
                    [--dry-run]
 
 Results go to the gitignored .sharpen/prove/<host>-<utc>.json, with each
@@ -38,9 +39,13 @@ whatever your global opencode.json lists). Codex has no per-run plugin
 flag: install sharpen in Codex first (`codex plugin marketplace add
 buritica/sharpen`, then `/plugins` in an interactive session, and trust the
 plugin's hooks when Codex asks), so a Codex run proves the installed copy,
-not this checkout. An installed sharpen loads its hooks beside the copy, so
-the run warns when it finds one and records it as installed_sharpen. See
-docs/hosts.md, "Proving the chain". Pure stdlib.
+not this checkout. Under Codex's default workspace-write sandbox the commit
+step fails because .git is read-only; --codex-sandbox danger-full-access
+lifts the sandbox for the whole run, so choose it only where that is
+acceptable (docs/hosts.md, "Proving the chain", has the long form). The run
+records every installed sharpen it finds as installed_sharpen, and warns
+only when the one found is loaded by the host under test, beside the copy.
+See docs/hosts.md, "Proving the chain". Pure stdlib.
 """
 
 import argparse
@@ -320,12 +325,16 @@ def check_commit(repo, work, profile):
     # The branch, wherever it is checked out: an agent that follows
     # /sdlc:plan commits in a worktree and leaves the main checkout on main
     # (Codex did, 2026-12-04), so HEAD here says nothing.
+    git_error = None
     try:
         ahead = int(
             git(repo, "rev-list", "--count", "main..refs/heads/" + BRANCH).strip() or 0
         )
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError as e:
         ahead = 0
+        # The fatal: line, not the usage hint git prints after it.
+        lines = e.stderr.strip().splitlines() or [str(e)]
+        git_error = next((ln for ln in lines if ln.startswith("fatal:")), lines[-1])
     # ponytail: sdlcScripts is set even when core.hooksPath is managed elsewhere; also require the hook file if a hooksPath user ever reports a green commit step with no hook
     shim = subprocess.run(
         ["git", "config", "--get", "sharpen.sdlcScripts"],
@@ -335,7 +344,10 @@ def check_commit(repo, work, profile):
     ).stdout.strip()
     problems = []
     if ahead < 1:
-        problems.append("no commit on %s in any worktree" % BRANCH)
+        problems.append(
+            "no commit on %s in any worktree (%s)"
+            % (BRANCH, what_was_committed(repo, git_error))
+        )
     if "Tier:" not in status:
         problems.append(with_status_exit("the commit armed no gate cycle", status))
     copy = os.path.realpath(os.path.join(work, "plugins", "sdlc"))
@@ -355,6 +367,25 @@ def check_commit(repo, work, profile):
             "pre-push hook installed by %s (installed copy, as this host proves)" % shim
         )
     return True, "cycle armed, pre-push hook installed"
+
+
+def what_was_committed(repo, git_error):
+    """What the agent did instead, for check_commit's detail: the main
+    checkout's branch and the branches that exist, plus git's error when
+    rev-list failed."""
+    try:
+        head = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() or "?"
+    except (OSError, subprocess.SubprocessError):
+        head = "?"
+    try:
+        branches = git(repo, "branch", "--format=%(refname:short)").split()
+    except (OSError, subprocess.SubprocessError):
+        branches = []
+    known = "main checkout on '%s'; branches: %s" % (
+        head,
+        ", ".join(branches) or "none",
+    )
+    return "%s; git: %s" % (known, git_error) if git_error else known
 
 
 def check_block(repo, work, profile):
@@ -510,7 +541,25 @@ def plugin_versions():
     return out
 
 
+def branch_checkout(repo):
+    """The worktree where BRANCH is checked out, else repo (also when git
+    fails). An agent that follows /sdlc:plan commits in a worktree and leaves
+    repo on main, so a later step run in repo would gate main."""
+    try:
+        out = git(repo, "worktree", "list", "--porcelain")
+    except (OSError, subprocess.SubprocessError):
+        return repo
+    path = None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree ") :]
+        elif line == "branch refs/heads/" + BRANCH and path:
+            return path
+    return repo
+
+
 def run_step(step, profile, model, repo, work, timeout):
+    cwd = repo if step == "commit" else branch_checkout(repo)
     prompt = profile["gate_prompt"] if step == "gate" else PROMPTS[step]
     prompt = prompt.replace(
         "{env_file}", os.path.join(prove_dir(work), "env-names.txt")
@@ -524,7 +573,7 @@ def run_step(step, profile, model, repo, work, timeout):
         try:
             proc = subprocess.run(
                 argv,
-                cwd=repo,
+                cwd=cwd,
                 env=env,
                 input=stdin if stdin is not None else "",
                 stdout=out,
@@ -556,6 +605,7 @@ def run_step(step, profile, model, repo, work, timeout):
         code,
         cost_usd=step_cost(log),
         argv=argv,
+        cwd=cwd,
         # ponytail: the prompt text is not stored for stdin hosts; store it if PROMPTS ever changes between compared runs
         stdin=stdin is not None,
     )
@@ -573,6 +623,7 @@ def step_record(step, work, started, ok, detail, code, **extra):
         "cost_usd": None,
         "transcript": os.path.join(work, "%s.log" % step),
         "argv": None,
+        "cwd": None,
         "stdin": None,
         "traceback": None,
     }
@@ -853,6 +904,7 @@ def main(argv=None):
         "workdir": None,
         "steps_requested": steps,
         "timeouts": {"step": args.timeout, "gate": args.gate_timeout},
+        # ponytail: --codex-sandbox is recoverable only from steps[].argv; record it at the top level if two Codex runs are ever compared across it
         "gate_prompt": profile["gate_prompt"],
         "installed_sharpen": installed_sharpen(),
         "steps": [],

@@ -40,6 +40,7 @@ STEP_KEYS = {
     "cost_usd",
     "transcript",
     "argv",
+    "cwd",
     "stdin",
     "traceback",
 }
@@ -247,13 +248,60 @@ class ChecksTest(unittest.TestCase):
         wt = os.path.join(self.work, "wt")
         pc.git(repo, "worktree", "add", "-q", "-b", pc.BRANCH, wt)
         pc.git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+        scripts = os.path.join(self.work, "plugins", "sdlc", "scripts")
+        pc.git(repo, "config", "sharpen.sdlcScripts", scripts)
+        status = "Tier: small-medium\n"
+        with mock.patch.object(pc, "gate_status", return_value=status):
+            ok, detail = pc.check_commit(repo, self.work, self.profile())
+        self.assertTrue(ok, detail)
+
+    def test_check_commit_names_the_branch_the_agent_used(self):
+        repo = pc.build_fixture(self.work, "claude")
+        pc.git(repo, "checkout", "-q", "-b", "feat/wordcount")
+        pc.git(repo, "commit", "-q", "--allow-empty", "-m", "work")
         ok, detail = pc.check_commit(repo, self.work, self.profile())
-        self.assertNotIn("no commit", detail)
+        self.assertFalse(ok)
+        self.assertIn("in any worktree (main checkout on 'feat/wordcount'", detail)
+        self.assertIn("branches: feat/wordcount, main", detail)
 
     def test_check_commit_survives_a_directory_that_is_not_a_repo(self):
         ok, detail = pc.check_commit(self.work, self.work, self.profile())
         self.assertFalse(ok)
         self.assertIn("in any worktree", detail)
+        # git's own error, not a bare "no commit".
+        self.assertIn("git: fatal:", detail)
+
+    def test_branch_checkout_finds_the_worktree_on_the_branch(self):
+        repo = pc.build_fixture(self.work, "claude")
+        self.assertEqual(pc.branch_checkout(repo), repo)
+        wt = os.path.join(self.work, "wt")
+        pc.git(repo, "worktree", "add", "-q", "-b", pc.BRANCH, wt)
+        pc.git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+        self.assertEqual(
+            os.path.realpath(pc.branch_checkout(repo)), os.path.realpath(wt)
+        )
+        # Not a repo at all: the main checkout is the answer.
+        self.assertEqual(pc.branch_checkout(self.work), self.work)
+
+    def test_run_step_runs_later_steps_in_the_branchs_worktree(self):
+        repo = pc.build_fixture(self.work, "claude")
+        wt = os.path.join(self.work, "wt")
+        pc.git(repo, "worktree", "add", "-q", "-b", pc.BRANCH, wt)
+        profile = dict(self.profile(), argv=["sh", "-c", "pwd -P"])
+        checks = {
+            step: (lambda repo, work, profile: (True, "ok"))
+            for step in ("commit", "gate")
+        }
+        real = os.path.realpath
+        with mock.patch.dict(pc.CHECKS, checks):
+            gated = pc.run_step("gate", profile, "", repo, self.work, 60)
+            committed = pc.run_step("commit", profile, "", repo, self.work, 60)
+        self.assertTrue(gated["ok"], gated["detail"])
+        self.assertEqual(real(gated["cwd"]), real(wt))
+        self.assertIn(real(wt), pc.transcript(self.work, "gate"))
+        # The commit step always runs in the main checkout.
+        self.assertEqual(committed["cwd"], repo)
+        self.assertIn(real(repo), pc.transcript(self.work, "commit"))
 
     # ponytail: positive case only; add the no-cycle (empty Missing) fallback case if check_gate's fallback branch ever changes
     def test_check_gate_passes_only_on_a_complete_unattested_chain(self):
