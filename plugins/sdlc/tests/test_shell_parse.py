@@ -441,9 +441,9 @@ def _parse_only(command, name):
 class EnterToolWorkdirTest(unittest.TestCase):
     """The hooks chdir into Codex's `tool_input.workdir` before judging. The
     hook tests in test_gate.py drive the directory cases through the real
-    hooks; these pin the two refusals a hook payload can't reach: a payload
-    that isn't an object, and a directory that exists but can't be entered.
-    Both leave the process where it was."""
+    hooks; these pin the refusals a hook payload can't reach: a payload that
+    isn't an object, a directory that exists but can't be entered, and a
+    `file://` value urlparse rejects. Each leaves the process where it was."""
 
     def setUp(self):
         self.cwd = os.getcwd()
@@ -462,6 +462,15 @@ class EnterToolWorkdirTest(unittest.TestCase):
         payload = {"tool_input": {"workdir": self.d}}
         with mock.patch.object(os, "chdir", side_effect=PermissionError("denied")):
             self.assertIsNone(sp.enter_tool_workdir(payload))
+        self.assertEqual(os.getcwd(), self.cwd)
+
+    def test_a_malformed_uri_changes_nothing(self):
+        # urlparse raises ValueError on "file://[x/y" ("Invalid IPv6 URL"). The
+        # hooks call enter_tool_workdir outside their fail-open guards, so a
+        # raise here would be a traceback and exit 1 in place of a notice.
+        for value in ("file://[x/y", "file://[::1"):
+            payload = {"tool_input": {"cwd": value}}
+            self.assertIsNone(sp.enter_tool_workdir(payload), value)
         self.assertEqual(os.getcwd(), self.cwd)
 
 

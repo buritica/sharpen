@@ -7,7 +7,9 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
 ## New in 4.33.0 — Codex's tool working directory is the one the hooks judge
 
-Nothing to do. Codex runs a shell call in the directory it passes beside the command
+Nothing to do in the repo. On Codex, after the plugin updates its hooks show "Failed" until
+they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Codex"); until
+then the hooks below do not run. Codex runs a shell call in the directory it passes beside the command
 (`workdir`), with no `cd` in the command text. The hooks judged their own working directory
 instead, so on Codex a commit in a `/sdlc:plan` worktree armed no gate cycle and installed no
 pre-push hook, and a `gh pr create` there was judged against the main checkout. The first

@@ -578,20 +578,28 @@ def enter_tool_workdir(payload):
     2026-12-04). After this call a `cd` or `-C` in the command still wins,
     and resolves from where the command really ran. A value that names no
     existing directory changes nothing: the honest fallback, as in
-    resolve_workdir."""
+    resolve_workdir. Never raises: the three hooks call it outside their
+    fail-open guards, and a malformed value is a value that names no
+    directory, not a traceback."""
     if not isinstance(payload, dict):
         return None
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
+    # ponytail: which key Codex's hook payload carries is unconfirmed, docs/hosts.md says `workdir`; drop the other once a recorded Codex payload (scripts/tests/fixtures/hook-payloads/recorded/) settles it
     # Codex's model passes `workdir` to exec_command, and its execution event
     # carries the same directory as `cwd`, as a file:// URI. Which of the two
     # its hook payload carries is unconfirmed, so read either.
+    # ponytail: a `workdir` naming a vanished directory is not retried as `cwd`; try both if a recorded Codex payload (scripts/tests/fixtures/hook-payloads/recorded/) ever carries both keys
     workdir = tool_input.get("workdir") or tool_input.get("cwd")
     if not isinstance(workdir, str) or not workdir:
         return None
     if workdir.startswith("file://"):
-        workdir = unquote(urlparse(workdir).path)
+        try:
+            workdir = unquote(urlparse(workdir).path)
+        except ValueError:
+            # "file://[x/y": urlparse rejects it, so it names no directory.
+            return None
     base = payload.get("cwd")
     if not os.path.isabs(workdir) and isinstance(base, str) and base:
         workdir = os.path.join(base, workdir)
