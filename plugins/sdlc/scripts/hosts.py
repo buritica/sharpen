@@ -19,6 +19,10 @@ Two jobs, both deliberately small:
 
        python3 plugins/sdlc/scripts/hosts.py --write docs/hosts.md
 
+   `native_hosts()` reads the same rows for `check-marketplace.py`'s prose
+   host-list check, so a row without `recording`, or a native row without
+   valid `prose_names`, fails that check too.
+
 Host-neutral and stdlib only. This module reads the environment; the portable
 `capabilities.py` deliberately does not.
 """
@@ -54,11 +58,17 @@ MATRIX_COLUMNS = (
 UNVERIFIED = "unverified"
 
 # One row per host. `recording` is what `recording_mode()` reports for hosts
-# that have an adapter; instructions-only hosts have no adapter at all.
+# that have an adapter; instructions-only hosts have no adapter and set it to
+# None. A native host (one with an adapter) also lists `prose_names`, the
+# names the docs call it by; the first one is the name error messages print.
+# `check-marketplace.py` uses them to fail a prose host list ("on Claude Code
+# and pi ...") that leaves a native host out, so adding a host here flags
+# every list that still names only the old ones.
 # Keep the cell text short: it is rendered into a Markdown table.
 HOSTS = {
     "claude-code": {
         "label": "Claude Code",
+        "prose_names": ("Claude Code",),
         "recording": RECORDING_AUTOMATIC,
         "install": "Plugin marketplace",
         "pr_block": "PreToolUse hook on Bash, Monitor and MCP PR tools (every `pr_paths` path)",
@@ -69,8 +79,10 @@ HOSTS = {
     },
     "codex": {
         "label": "Codex CLI",
+        "prose_names": ("Codex CLI", "Codex"),
         "recording": RECORDING_MANUAL,
-        "install": "Reads the same `hooks/hooks.json`",
+        "install": "`codex plugin marketplace add`, then `/plugins`; hooks trusted "
+        "with `/hooks`; " + UNVERIFIED,
         "pr_block": "PreToolUse hook on every `pr_paths` path; Bash verified live, MCP "
         + UNVERIFIED,
         "pre_push": "Installed by auto-init and `/sdlc:gate`",
@@ -80,6 +92,7 @@ HOSTS = {
     },
     "pi": {
         "label": "pi",
+        "prose_names": ("pi",),
         "recording": RECORDING_AUTOMATIC,
         "install": "`pi install` (TS extensions)",
         "pr_block": "`tool_call` on bash and MCP PR tools (every `pr_paths` path); "
@@ -92,6 +105,7 @@ HOSTS = {
     "opencode": {
         # ponytail: names Inspect on its public write-ups only; drop "(Ramp Inspect)" if Inspect is shown not to run OpenCode
         "label": "OpenCode (Ramp Inspect)",
+        "prose_names": ("OpenCode",),
         "recording": RECORDING_AUTOMATIC,
         "install": "`install-opencode.py` writes `opencode.json` (TS plugins)",
         "pr_block": "`tool.execute.before` on bash and MCP PR tools (every `pr_paths` "
@@ -139,8 +153,8 @@ MANIFEST_SOURCE = "session-start"
 
 
 def manifest_name(host):
-    """One manifest per host, so a Claude Code session and a pi or Codex
-    session in the same repo stop overwriting each other's declaration."""
+    """One manifest per host, so sessions on different native hosts in the
+    same repo stop overwriting each other's declaration."""
     return f"capabilities.{host}.json"
 
 
@@ -151,6 +165,31 @@ def recording_mode(host):
     if row and row.get("recording") == RECORDING_AUTOMATIC:
         return RECORDING_AUTOMATIC
     return RECORDING_MANUAL
+
+
+def native_hosts():
+    """`{host: prose_names}` for every host with an adapter, in `HOSTS`
+    order. Raises ValueError for a row with no `recording` key (so a row can't
+    pass as instructions-only by omission) and for a native row whose
+    `prose_names` is missing or not a tuple of non-empty strings, so a new
+    host can't skip the prose check by leaving them out."""
+    out = {}
+    for name, row in HOSTS.items():
+        if "recording" not in row:
+            raise ValueError("HOSTS[{!r}] has no recording".format(name))
+        if row["recording"] is None:
+            continue
+        names = row.get("prose_names")
+        if (
+            not names
+            or isinstance(names, str)
+            or not all(isinstance(n, str) and n for n in names)
+        ):
+            raise ValueError(
+                "HOSTS[{!r}] needs prose_names, a tuple of non-empty names".format(name)
+            )
+        out[name] = tuple(names)
+    return out
 
 
 def render_matrix():

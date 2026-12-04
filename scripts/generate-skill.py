@@ -7,7 +7,7 @@ frontmatter (`allowed-tools`, `argument-hint`) that other coding-agent hosts
 (Codex CLI, Gemini CLI, Cursor, Copilot) don't read. Those hosts share a
 `SKILL.md` format instead — `name` + `description` frontmatter, then
 markdown instructions. Rather than hand-duplicate every command into a
-second file (drift risk — see plugins/sdlc/README.md, "Codex CLI support"),
+second file (drift risk — see plugins/sdlc/README.md, "SKILL.md for other hosts"),
 this derives `skills/<name>/SKILL.md` mechanically from `commands/<name>.md`:
 parse the existing frontmatter with frontmatter.py, re-emit it in SKILL.md's
 shape, and keep the body verbatim (already agent-neutral as of #24/#25).
