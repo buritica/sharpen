@@ -1,36 +1,26 @@
-# sdlc UPDATE — v4.28.0
+# sdlc UPDATE — v4.29.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.28.0 — `/sdlc:secrets` states its rules and carries no one setup
+## New in 4.29.0 — `/sdlc:audit --json`, and release tags
 
-`/sdlc:secrets` stays opinionated (1Password, a vault and a read-only service account per
-tier) and now says so up front. It opens with the four rules it enforces: only `op://`
-references in the repo, the chat and logs; one read-only credential per tier; a token is
-stored the moment it prints; tokens expire.
-
-- **The 1Password account comes from whoever runs it.** `--account`, or the signed-in `op`
-  session (`op account list`); with several accounts it asks. The prod bootstrap template
-  has a fourth placeholder, `{{account}}` (or `BOOTSTRAP_OP_ACCOUNT` at run time), and refuses to run
-  until it is filled. It no longer assumes `my.1password.com`, which only fits an individual
-  or family account.
-- **The dev vault and token path are defaults.** `dev` and `~/.config/op/dev-token` are
-  stated as defaults; the template reads `DEV_TOKEN_PATH`.
-- **The dev service account is read-only by default.** Granting it `write_items` is now a
-  stated exception, not the default.
-- **Neutral examples**, and the "1Password Environments" wording is gone from the README,
-  `/sdlc:init`, `/sdlc:new` and the pipeline spec: the scoping unit has always been a vault.
-- **If you scaffolded `bootstrap-<repo>-prod-tier.sh` before,** nothing breaks: your copy
-  keeps its hardcoded account. To pick up the new guard, add
-  `ACCOUNT="${BOOTSTRAP_OP_ACCOUNT:-"<your sign-in address>"}"` and `ACCOUNT` to the placeholder loop,
-  or regenerate it with `--scaffold-prod`.
+- **`/sdlc:audit --json`** prints the audit as one JSON document (schema version, repo,
+  counts per severity, and every check with its id, pattern and finding) and nothing else,
+  so a tool can audit many repos without parsing a table. Without the flag the table is
+  unchanged, but it is now rendered from the same JSON by `scripts/audit_report.py`, which
+  refuses an unknown check id or severity. Pattern 8's "is there a deploy at all" check is
+  now named `P8`. Nothing to do.
+- **Releases are tagged.** Each plugin version gets a `<plugin>-v<version>` tag (such as
+  `sdlc-v4.29.0`) at the commit that bumped the version, so an install can pin a release
+  instead of a commit. A tag is only created by a run after CI passed on main at or after
+  that commit; the tagged commit itself may not have passed CI. Nothing to do.
 
 ## Coming from 4.13 or earlier
 
-Fifteen releases (4.14 to 4.28) ship together. In upgrade order, what each one asks of an existing repo
+Sixteen releases (4.14 to 4.29) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -60,9 +50,10 @@ Fifteen releases (4.14 to 4.28) ship together. In upgrade order, what each one a
 - **4.25 — OpenCode support.** Nothing to do outside OpenCode.
 - **4.26 — `install-opencode.py`.** Nothing to do outside OpenCode.
 - **4.27 — a hook that can't run never blocks**. Nothing to do.
-- **4.28 — `/sdlc:secrets` leads with its rules** (above). Nothing to do; see the note on a scaffolded prod script.
+- **4.28 — `/sdlc:secrets` leads with its rules.** Nothing to do; see the note on a scaffolded prod script in `CHANGELOG.md`.
+- **4.29 — `/sdlc:audit --json` and release tags** (above). Nothing to do.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.28 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.29 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 
