@@ -12,8 +12,9 @@ model: in the bench, about one run in four on a Sonnet session reviewed on Sonne
 Opus, and those runs found less. Nothing to do; a session on Opus sees no difference except
 the extra agent.
 
-Measured on seven real-size replays (the bench's five climbing cases and two held-out ones,
-keys hand-checked), Claude Code 2.1.336, Sonnet session, Opus review agent, single mode,
+Measured on seven real-size replays (five `--cases climb` and two `--cases holdout`, keys
+hand-checked; three of the replays and the split arrive with PR 102, so a checkout without
+it has four), Claude Code 2.1.336, Sonnet session, Opus review agent, single mode,
 three runs a case, 2026-12-04 ("before" is the 2.22.0 prompt, which 2.23.0 left unchanged
 but for a comment):
 
