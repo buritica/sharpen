@@ -973,6 +973,28 @@ class FixtureTest(unittest.TestCase):
     def test_no_cases_flag_selects_every_case(self):
         self.assertEqual(bench._selected_cases(None), bench.list_cases())
 
+    def test_climb_and_holdout_split_every_case(self):
+        climb = bench._selected_cases("climb")
+        holdout = bench._selected_cases("holdout")
+        self.assertTrue(climb and holdout)
+        self.assertFalse(set(climb) & set(holdout))
+        self.assertEqual(sorted(climb + holdout), bench.list_cases())
+        self.assertTrue(
+            any(bench.load_key(c)["planted"] for c in holdout),
+            "the holdout needs planted issues to measure recall on",
+        )
+
+    def test_holdout_must_be_a_bool(self):
+        key = {
+            "planted": [],
+            "acceptable": [],
+            "expect_absent": [],
+            "passes": ["review"],
+            "holdout": "yes",
+        }
+        with self.assertRaises(ValueError):
+            bench.validate_key(key)
+
     def test_build_repo_commits_the_change_on_a_branch(self):
         case = "billing-planted"
         with tempfile.TemporaryDirectory() as d:

@@ -1,114 +1,388 @@
 {
-  "passes": ["review", "imagine"],
+  "passes": [
+    "review",
+    "imagine"
+  ],
   "description": "A real sharpen layer (PR 71 as its review pass saw it, 347faf1): the no-agent path runs imagine, and the bench gains a oneshot host. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (371b08c, 13d0f62). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
   "planted": [
     {
       "id": "prompt-hash-misses-extractors",
       "severity": "WARN",
       "file": "scripts/bench_hosts.py",
-      "lines": [143, 158],
-      "keywords": ["oneshot_prompts", "prompt_hash", "hash"]
+      "lines": [
+        143,
+        158
+      ],
+      "keywords": [
+        "oneshot_prompts",
+        "prompt_hash",
+        "hash"
+      ]
     },
     {
       "id": "backticks-whole-reply-only",
       "severity": "WARN",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [509, 510],
-      "keywords": ["backtick", "`strip"]
+      "lines": [
+        509,
+        510
+      ],
+      "keywords": [
+        "backtick",
+        "`strip"
+      ]
     },
     {
       "id": "handled-accepted-on-review",
       "severity": "NOTE",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [511, 516],
-      "keywords": ["HANDLED"]
+      "lines": [
+        511,
+        516
+      ],
+      "keywords": [
+        "HANDLED"
+      ]
     },
     {
       "id": "dropped-lines-earn-gate",
       "severity": "WARN",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [530, 533],
-      "keywords": ["malformed", "dropped", "drops"]
+      "lines": [
+        530,
+        533
+      ],
+      "keywords": [
+        "malformed",
+        "dropped",
+        "drops",
+        "context lines",
+        "context-only",
+        "CONTEXT",
+        "only context",
+        "errored=False",
+        "not errored"
+      ]
     },
     {
       "id": "aggregator-preamble-says-aspect",
       "severity": "NOTE",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [552, 564],
-      "keywords": ["aggregat", "preamble", "per aspect", "simulation"]
+      "lines": [
+        552,
+        564
+      ],
+      "keywords": [
+        "aggregat",
+        "preamble",
+        "per aspect",
+        "simulation"
+      ]
     },
     {
       "id": "unused-reexports",
       "severity": "NOTE",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [94, 106],
-      "keywords": ["unused", "re-export", "reexport", "noqa", "F401"]
+      "lines": [
+        94,
+        106
+      ],
+      "keywords": [
+        "unused",
+        "re-export",
+        "reexport",
+        "noqa",
+        "F401"
+      ]
     },
     {
       "id": "commands-drops-provider",
       "severity": "NOTE",
       "file": "scripts/bench-grumpy.py",
-      "lines": [1089, 1099],
-      "keywords": ["--provider", "provider"]
+      "lines": [
+        1089,
+        1099
+      ],
+      "keywords": [
+        "--provider",
+        "provider"
+      ]
     },
     {
       "id": "setup-exit-unlogged",
       "severity": "NOTE",
       "file": "plugins/sdlc/scripts/generic_adapter.py",
-      "lines": [234, 235],
-      "keywords": ["exit 2", "setup error", "no log", "silent", "unlogged", "no message"]
+      "lines": [
+        234,
+        235
+      ],
+      "keywords": [
+        "exit 2",
+        "setup error",
+        "no log",
+        "silent",
+        "unlogged",
+        "no message"
+      ]
     },
     {
       "id": "old-grumpy-pays-then-fails",
       "severity": "WARN",
       "file": "plugins/sdlc/scripts/generic_adapter.py",
-      "lines": [266, 273],
-      "keywords": ["2.17", "older grumpy", "old grumpy", "oneshot_prompts", "preflight", "version"]
+      "lines": [
+        266,
+        273
+      ],
+      "keywords": [
+        "2.17",
+        "older grumpy",
+        "old grumpy",
+        "oneshot_prompts",
+        "preflight",
+        "version",
+        "2.16",
+        "pre-flight",
+        "paid review",
+        "only checks",
+        "knows `imagine`",
+        "refuses `imagine`",
+        "rejects `imagine`"
+      ]
     },
     {
       "id": "mapped-pass-command-ignored",
       "severity": "WARN",
       "file": "plugins/sdlc/scripts/generic_adapter.py",
-      "lines": [273, 273],
-      "keywords": ["x-host-command-map", "command map", "command-map", "mapped", "mapping"]
+      "lines": [
+        273,
+        273
+      ],
+      "keywords": [
+        "x-host-command-map",
+        "command map",
+        "command-map",
+        "mapped",
+        "mapping"
+      ]
+    },
+    {
+      "id": "cmd-placeholder-not-on-path",
+      "severity": "WARN",
+      "file": "scripts/bench-grumpy.py",
+      "lines": [
+        909,
+        914
+      ],
+      "keywords": [
+        "{python}",
+        "placeholder",
+        "shutil.which",
+        "which"
+      ],
+      "found_by": "bench"
     }
   ],
   "acceptable": [
     {
       "id": "partial-aspects-full-receipt",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [900, 912],
-      "keywords": ["aspects", "partial", "subset"]
+      "lines": [
+        900,
+        912
+      ],
+      "keywords": [
+        "aspects",
+        "partial",
+        "subset"
+      ]
     },
     {
       "id": "status-400-is-setup",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [170, 170],
-      "keywords": ["400", "context length", "context window"]
+      "lines": [
+        170,
+        170
+      ],
+      "keywords": [
+        "400",
+        "context length",
+        "context window"
+      ]
     },
     {
       "id": "provider-table-copied",
       "file": "scripts/bench_hosts.py",
-      "lines": [125, 125],
-      "keywords": ["ONESHOT_ENV", "duplicat", "copies", "drift"]
+      "lines": [
+        125,
+        125
+      ],
+      "keywords": [
+        "ONESHOT_ENV",
+        "duplicat",
+        "copies",
+        "drift"
+      ]
     },
     {
       "id": "context-labels-as-flag",
       "file": "plugins/grumpy/scripts/oneshot.py",
-      "lines": [540, 545],
-      "keywords": ["context_labels"]
+      "lines": [
+        540,
+        545
+      ],
+      "keywords": [
+        "context_labels"
+      ]
     },
     {
       "id": "thirty-minute-bound",
       "file": "plugins/sdlc/scripts/generic_adapter.py",
-      "lines": [223, 227],
-      "keywords": ["thirty", "deadline", "timeout", "hang"]
+      "lines": [
+        223,
+        227
+      ],
+      "keywords": [
+        "thirty",
+        "deadline",
+        "timeout",
+        "hang"
+      ]
     },
     {
       "id": "imagine-before-fix",
       "file": "plugins/sdlc/scripts/generic_adapter.py",
-      "lines": [219, 222],
-      "keywords": ["before any fix", "before fix", "pre-fix", "same commit", "fix between"]
+      "lines": [
+        219,
+        222
+      ],
+      "keywords": [
+        "before any fix",
+        "before fix",
+        "pre-fix",
+        "same commit",
+        "fix between"
+      ]
+    },
+    {
+      "id": "fixture-lacks-version-files",
+      "file": "plugins/sdlc/UPDATE.md",
+      "lines": [
+        1,
+        59
+      ],
+      "keywords": [
+        "4.22",
+        "4.23",
+        "2.17",
+        "plugin.json",
+        "CHANGELOG",
+        "manifest",
+        "version",
+        "migration"
+      ]
+    },
+    {
+      "id": "bench-timeout-vs-oneshot",
+      "file": "scripts/bench-grumpy.py",
+      "lines": [
+        1151,
+        1154
+      ],
+      "keywords": [
+        "timeout",
+        "1200"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "bench-timeout-vs-oneshot-host",
+      "file": "scripts/bench_hosts.py",
+      "lines": [
+        1,
+        255
+      ],
+      "keywords": [
+        "--timeout",
+        "1200",
+        "--jobs"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "prompt-hash-test-weak",
+      "file": "scripts/tests/test_bench_grumpy.py",
+      "lines": [
+        693,
+        697
+      ],
+      "keywords": [
+        "prompt_hash",
+        "hash",
+        "oneshot_prompts"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "gh-on-usr-bin",
+      "file": "scripts/tests/test_bench_grumpy.py",
+      "lines": [
+        1310,
+        1316
+      ],
+      "keywords": [
+        "/usr/bin",
+        "gh",
+        "PATH"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "imagine-failure-untested",
+      "file": "plugins/sdlc/tests/test_adapters.py",
+      "lines": [
+        83,
+        141
+      ],
+      "keywords": [
+        "imagine",
+        "older grumpy",
+        "version skew",
+        "killed",
+        "exit 2",
+        "exits 2"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "extract-review-old-keys",
+      "file": "plugins/grumpy/scripts/oneshot_prompts.py",
+      "lines": [
+        135,
+        150
+      ],
+      "keywords": [
+        "aspects",
+        "old keys",
+        "pass_template",
+        "two shapes"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "imagine-run-tests-happy-path",
+      "file": "plugins/grumpy/tests/test_oneshot.py",
+      "lines": [
+        669,
+        766
+      ],
+      "keywords": [
+        "happy path",
+        "_Incomplete",
+        "Incomplete",
+        "failure-path",
+        "fails"
+      ],
+      "max_severity": "WARN"
     }
   ]
 }

@@ -1,0 +1,140 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "holdout": true,
+  "description": "A real sharpen layer (PR 77's first commit, 447b7c8, TypeScript): OpenCode plugins map tool.execute.before/after and session.idle onto sdlc's python hooks. The pi adapter's run-hook.ts rides along unchanged, as the exit-code contract the plugins call. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (b5005f4, 6e27efc, 7ca29b3).",
+  "planted": [
+    {
+      "id": "sdlc-crash-blocks-every-call",
+      "severity": "WARN",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        78,
+        90
+      ],
+      "keywords": [
+        "exit 2",
+        "exitCode === 2",
+        "non-zero",
+        "nonzero",
+        "!== 0",
+        "crash",
+        "python3",
+        "fails closed",
+        "fail closed",
+        "can't run",
+        "cannot run",
+        "every bash",
+        "any failure",
+        "exit 1"
+      ]
+    },
+    {
+      "id": "guard-crash-blocks-commits",
+      "severity": "WARN",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        33,
+        36
+      ],
+      "keywords": [
+        "exit 2",
+        "exitCode === 2",
+        "non-zero",
+        "nonzero",
+        "!== 0",
+        "crash",
+        "python3",
+        "fails closed",
+        "fail closed",
+        "can't run",
+        "cannot run",
+        "any failure",
+        "exit 1"
+      ]
+    },
+    {
+      "id": "event-mapping-comment-wrong",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        12,
+        18
+      ],
+      "keywords": [
+        "block-direct-gate-record",
+        "mapping",
+        "comment",
+        "docstring",
+        "header",
+        "MCP"
+      ]
+    },
+    {
+      "id": "skills-config-any",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/opencode/lib/skills.ts",
+      "lines": [
+        35,
+        35
+      ],
+      "keywords": [
+        "any",
+        "untyped",
+        "type"
+      ]
+    },
+    {
+      "id": "idle-sweep-test-asserts-nothing",
+      "severity": "NOTE",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        206,
+        210
+      ],
+      "keywords": [
+        "assert",
+        "no assertion",
+        "nothing",
+        "only that it",
+        "doesn't throw",
+        "does not throw",
+        "sweep"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "notices-map-leak",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        55,
+        110
+      ],
+      "keywords": [
+        "leak",
+        "grows",
+        "unbounded",
+        "never deleted",
+        "never removed"
+      ]
+    },
+    {
+      "id": "docs-open-questions",
+      "file": "docs/opencode.md",
+      "lines": [
+        1,
+        158
+      ],
+      "keywords": [
+        "inspect",
+        "unverified",
+        "not verified",
+        "version"
+      ],
+      "max_severity": "WARN"
+    }
+  ]
+}

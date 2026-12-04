@@ -121,6 +121,8 @@ def validate_key(key, case="key"):
     bad = sorted(set(key["passes"]) - set(PASSES))
     if bad:
         raise ValueError(f"{case}: unknown passes {bad}")
+    if not isinstance(key.get("holdout", False), bool):
+        raise ValueError(f"{case}: holdout must be true or false")
 
 
 def _tree_files(root):
@@ -813,10 +815,19 @@ def _passes(arg):
     return list(PASSES) if arg == "all" else [arg]
 
 
+# `--cases climb` is every case a prompt change may be tuned against;
+# `--cases holdout` is the rest, run to check that a gain holds on diffs
+# nobody tuned for. A case joins the holdout with "holdout": true in its key.
+SPLITS = ("climb", "holdout")
+
+
 def _selected_cases(arg):
     available = list_cases()
     if not arg:
         return available
+    if arg in SPLITS:
+        want = arg == "holdout"
+        return [c for c in available if load_key(c).get("holdout", False) == want]
     wanted = [c.strip() for c in arg.split(",") if c.strip()]
     unknown = [c for c in wanted if c not in available]
     if unknown:
@@ -1224,8 +1235,9 @@ def cmd_commands(args):
 def cmd_cases(_args):
     for case in list_cases():
         key = load_key(case)
+        split = "holdout" if key.get("holdout") else "climb"
         print(
-            f"{case:24} {','.join(key['passes']):14} planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
+            f"{case:24} {','.join(key['passes']):14} {split:8} planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
         )
     return 0
 
@@ -1263,7 +1275,9 @@ def main(argv=None):
     p = sub.add_parser("run", help="run passes on a host and score them")
     host_args(p)
     p.add_argument(
-        "--cases", default=None, help="comma-separated case names (default: all)"
+        "--cases",
+        default=None,
+        help="comma-separated case names, or climb / holdout (default: all)",
     )
     p.add_argument("--repeat", type=int, default=3, help="runs per case (default 3)")
     p.add_argument(

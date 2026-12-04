@@ -163,6 +163,53 @@
         "different home",
         "whoever"
       ]
+    },
+    {
+      "id": "rerun-drops-guardrails",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        76,
+        165
+      ],
+      "keywords": [
+        "--guardrails",
+        "guardrails",
+        "guard"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "jsonc-advice-ignores-mode",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        141,
+        150
+      ],
+      "keywords": [
+        "--uninstall",
+        "uninstall",
+        "--check",
+        "by hand",
+        "mode"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "dangling-option-1",
+      "severity": "NOTE",
+      "file": "docs/opencode.md",
+      "lines": [
+        196,
+        203
+      ],
+      "keywords": [
+        "option 1",
+        "numbered",
+        "deleted"
+      ],
+      "found_by": "bench"
     }
   ],
   "acceptable": [
@@ -234,6 +281,148 @@
         "doesn't test",
         "never tests",
         "coverage"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "install-skips-existence-check",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        152,
+        165
+      ],
+      "keywords": [
+        "exist",
+        "partial",
+        "sparse",
+        "dead paths",
+        "missing"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "check-ignores-stale-entries",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        103,
+        108
+      ],
+      "keywords": [
+        "stale",
+        "duplicate",
+        "another checkout",
+        "other checkout",
+        "leftover",
+        "missing on disk"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "entry-options-dropped",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        71,
+        84
+      ],
+      "keywords": [
+        "options",
+        "[path"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "fixture-lacks-plugin-files",
+      "file": "plugins/sdlc/tests/test_install_opencode.py",
+      "lines": [
+        54,
+        67
+      ],
+      "keywords": [
+        "missing",
+        "exist",
+        "fail",
+        "absent",
+        "not in this",
+        "2 of 9"
+      ]
+    },
+    {
+      "id": "fixture-lacks-plugin-files-src",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        40,
+        48
+      ],
+      "keywords": [
+        "exist",
+        "absent",
+        "missing",
+        "not in this",
+        "None of those"
+      ]
+    },
+    {
+      "id": "fixture-lacks-bench",
+      "file": "docs/opencode.md",
+      "lines": [
+        146,
+        151
+      ],
+      "keywords": [
+        "bench-grumpy",
+        "benchmark",
+        "not in this",
+        "no such",
+        "exists"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "uninstall-test-fixture",
+      "file": "plugins/sdlc/tests/test_install_opencode.py",
+      "lines": [
+        96,
+        101
+      ],
+      "keywords": [
+        "only sharpen",
+        "only `[SDLC",
+        "other entries",
+        "survive",
+        "wiped",
+        "non-sharpen"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "docstring-cli-drift",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        12,
+        26
+      ],
+      "keywords": [
+        "docstring",
+        "0, else 1",
+        "exits 2",
+        "three descriptions",
+        "help=",
+        "by hand",
+        "--uninstall"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "prepush-snippet",
+      "file": "docs/opencode.md",
+      "lines": [
+        174,
+        186
+      ],
+      "keywords": [
+        "prePush",
+        "pre-push",
+        "auto-init"
       ],
       "max_severity": "WARN"
     }

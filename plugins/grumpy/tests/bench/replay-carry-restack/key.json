@@ -1,0 +1,125 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "holdout": true,
+  "description": "A real sharpen layer (PR 72's first commit, 35c2efb): record-gate.py --carry carries gates over a restack whose conflict resolution changed the branch's own lines, with --reason, against the 30-line manual cap. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (3bc5750, c44da17).",
+  "planted": [
+    {
+      "id": "rewrite-guards-untested",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        616,
+        634
+      ],
+      "keywords": [
+        "untested",
+        "no test",
+        "not tested",
+        "never tested",
+        "test covers",
+        "coverage",
+        "without a test"
+      ]
+    },
+    {
+      "id": "refusal-strings-duplicated",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        589,
+        634
+      ],
+      "keywords": [
+        "duplicat",
+        "repeated",
+        "copy",
+        "copies",
+        "same string",
+        "verbatim",
+        "shared",
+        "constant",
+        "drift"
+      ]
+    },
+    {
+      "id": "bookkeeping-spends-cap",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        616,
+        641
+      ],
+      "keywords": [
+        "bookkeeping",
+        "version",
+        "renumber",
+        "stamp",
+        "release note",
+        "changelog",
+        "whole patch",
+        "entire patch",
+        "every file",
+        "unrelated"
+      ]
+    },
+    {
+      "id": "doc-says-lower-layers-never-count",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/commands/gate.md",
+      "lines": [
+        268,
+        268
+      ],
+      "keywords": [
+        "never count",
+        "both sides",
+        "both layers",
+        "- line",
+        "minus line",
+        "4 lines",
+        "four lines",
+        "double",
+        "twice",
+        "overstat",
+        "inaccurate",
+        "misleading"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "manual-class-for-restack",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        508,
+        545
+      ],
+      "keywords": [
+        "class",
+        "manual",
+        "restack",
+        "tell apart",
+        "distinguish"
+      ]
+    },
+    {
+      "id": "sequence-matcher-cost",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        635,
+        641
+      ],
+      "keywords": [
+        "quadratic",
+        "slow",
+        "performance",
+        "SequenceMatcher",
+        "large patch",
+        "O(n"
+      ]
+    }
+  ]
+}
