@@ -370,12 +370,12 @@ Gates 2-6 are **skill-gated**: they are recorded only from the receipt the skill
 **"All critical findings resolved" (gates 4 and 6) allows one other outcome besides a fix:** a non-critical finding may instead be deferred with a `ponytail:` comment at its site, per `/grumpy:fix`'s eligibility table — Critical findings are never deferred, so this never weakens what "resolved" means for gates 4/6's own pass criterion.
 
 **Gate 1 proves the suite ran, not that it means anything.** Exit 0 is satisfied
-by tests that assert nothing and by source files no test touches. When the diff
-adds real behavior, `/grumpy:review`'s `tests` aspect (gate 3) names changed
-source with no covering test and tests that can't fail (assertions that prove
-nothing, over-mocking, unjustified skips), and `/grumpy:fix` (gate 4) resolves
-those findings like any other. Without grumpy, self-review against the `tests`
-bullet in grumpy's `commands/review.md`; nothing records or enforces it.
+by tests that assert nothing and by source files no test touches. On grumpy 2.24+,
+`/grumpy:review`'s `tests` aspect (gate 3) names changed source with no covering
+test and tests that can't fail (assertions that prove nothing, over-mocking,
+unjustified skips), and `/grumpy:fix` (gate 4) resolves those findings. Without
+grumpy, self-review against the `tests` bullet in [grumpy's review command](https://github.com/buritica/sharpen/blob/main/plugins/grumpy/commands/review.md);
+nothing records or enforces it.
 `/sdlc:test-flake` is for a suite that passes inconsistently; run it when a gate-1
 failure doesn't reproduce.
 

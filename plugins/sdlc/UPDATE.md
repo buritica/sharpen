@@ -23,6 +23,8 @@ nothing runs or records it. Review only looks at the diff, so for a whole-suite 
 review's aspect list, `tests` included, to the whole project (`--scope <path>` narrows it). If
 a repo's own docs tell people to run `/sdlc:test-gaps` or `/sdlc:test-critique`, point them
 at `/grumpy:review`, or at that survey for a whole-suite pass.
+A repo that installed the SKILL.md copies (with `npx skills add`, say) should delete its
+`test-gaps` and `test-critique` skill folders; an update doesn't remove them.
 
 ## Coming from 4.13 or earlier
 
