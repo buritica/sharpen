@@ -126,6 +126,18 @@ class InstallOpencodeTest(unittest.TestCase):
         r = self.run_cli("--config", path, "--check")
         self.assertEqual(r.returncode, 1)
         self.assertIn("not listed: " + GUARD, r.stdout)
+        # The user never asked for the guard: the check says where the demand
+        # came from. An explicit --guardrails asked, so it gets no such line.
+        self.assertIn("lists it from another checkout", r.stdout)
+        asked = self.run_cli("--config", path, "--check", "--guardrails")
+        self.assertEqual(asked.returncode, 1)
+        self.assertNotIn("another checkout", asked.stdout)
+        # This checkout's guard listed and only grumpy missing: no guard line.
+        self.write(path, {"plugin": [SDLC, GUARD]})
+        other = self.run_cli("--config", path, "--check")
+        self.assertEqual(other.returncode, 1)
+        self.assertIn("not listed: " + GRUMPY, other.stdout)
+        self.assertNotIn("sdlc-guardrails is wanted", other.stdout)
 
     def test_an_explicit_guardrails_flag_is_not_reported_as_kept(self):
         path = os.path.join(self.dir, "opencode.json")

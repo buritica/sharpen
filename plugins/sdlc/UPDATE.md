@@ -15,7 +15,7 @@ Bugs the review benchmark found, none of which asks anything of a repo:
 - `--check` without `--guardrails` now fails when the file lists a guard from another
   checkout but not this one's, where 4.33.0 passed: a listed guard counts as one of this
   checkout's plugins. A setup step whose `--check` turns red after upgrading is seeing a
-  stale guard path; run the installer once to replace it.
+  stale guard path, and the check says so; run the installer once to replace it.
 - On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
   `--check` says what to look for, instead of both telling you to add entries, and a
   guard the file names is in the list even when the file can't be parsed. A
@@ -48,7 +48,7 @@ it carries one, is read from Codex's docs, not from a recorded payload; a re-run
 
 ## Coming from 4.13 or earlier
 
-Twenty releases (4.14 to 4.33) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-one releases (4.14 to 4.33.1) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the

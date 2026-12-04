@@ -228,13 +228,33 @@ def main(argv=None):
         description="Add sharpen's OpenCode plugins to opencode.json."
     )
     where = p.add_mutually_exclusive_group()
-    where.add_argument("--global", dest="glob", action="store_true")
-    where.add_argument("--project", metavar="DIR")
-    where.add_argument("--config", metavar="PATH")
-    p.add_argument("--guardrails", action="store_true")
+    where.add_argument(
+        "--global",
+        dest="glob",
+        action="store_true",
+        help="the user's opencode.json (the default)",
+    )
+    where.add_argument(
+        "--project", metavar="DIR", help="DIR/opencode.json, to commit with the repo"
+    )
+    where.add_argument("--config", metavar="PATH", help="any other file")
+    p.add_argument(
+        "--guardrails",
+        action="store_true",
+        help="also add sdlc-guardrails, the opt-in main-branch guard; a later run "
+        "keeps it while the file lists it, and only --uninstall then a fresh "
+        "install drops it",
+    )
     what = p.add_mutually_exclusive_group()
-    what.add_argument("--uninstall", action="store_true")
-    what.add_argument("--check", action="store_true")
+    what.add_argument(
+        "--uninstall", action="store_true", help="remove every sharpen entry instead"
+    )
+    what.add_argument(
+        "--check",
+        action="store_true",
+        help="change nothing; exit 0 when the file lists this checkout's plugins "
+        "(a listed guard counts) and they exist, else 1",
+    )
     args = p.parse_args(argv)
 
     path = target_path(args)
@@ -258,6 +278,14 @@ def main(argv=None):
 
     if args.check:
         problems = check(config, paths)
+        if guard and not args.guardrails and f"not listed: {paths[-1]}" in problems:
+            # The guard is wanted because of an entry the file already holds,
+            # not because anyone asked: say so, or a check that was green
+            # before the guard counted reads as a demand from nowhere.
+            problems.append(
+                "sdlc-guardrails is wanted because the file lists it from another "
+                "checkout (a stale path); run the installer once to replace it"
+            )
         for line in problems:
             print(f"install-opencode: {line}")
         if not problems:
