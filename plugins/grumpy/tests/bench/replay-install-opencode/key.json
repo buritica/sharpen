@@ -1,0 +1,241 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "description": "A real sharpen layer (PR 78's first commit, ab5fb77): install-opencode.py writes sharpen's plugin paths into an opencode.json. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (45f6f0d, 648c2f9, 4cb5cc9). Both passes are scored against the union, so absolute recall runs lower than on a toy case; compare runs against each other.",
+  "planted": [
+    {
+      "id": "symlink-replaced",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        164,
+        169
+      ],
+      "keywords": [
+        "symlink",
+        "symbolic link",
+        "dotfiles",
+        "realpath"
+      ]
+    },
+    {
+      "id": "file-mode-lost",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        164,
+        169
+      ],
+      "keywords": [
+        "mode",
+        "permission",
+        "0600",
+        "0644",
+        "chmod",
+        "umask",
+        "world-readable",
+        "api key",
+        "secret"
+      ]
+    },
+    {
+      "id": "plugin-not-a-list",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        76,
+        108
+      ],
+      "keywords": [
+        "not a list",
+        "a string",
+        "isinstance",
+        "TypeError",
+        "character",
+        "chars",
+        "non-list",
+        "wrong type",
+        "iterable",
+        "\"plugin\": \""
+      ]
+    },
+    {
+      "id": "global-jsonc-ignored",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        56,
+        124
+      ],
+      "keywords": [
+        "jsonc"
+      ]
+    },
+    {
+      "id": "non-ascii-escaped",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        166,
+        167
+      ],
+      "keywords": [
+        "ascii",
+        "unicode",
+        "ensure_ascii",
+        "escape",
+        "utf"
+      ]
+    },
+    {
+      "id": "write-failure-traceback",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        164,
+        169
+      ],
+      "keywords": [
+        "traceback",
+        "OSError",
+        "unwritable",
+        "read-only",
+        "permission denied",
+        "disk full",
+        "ENOSPC",
+        "exit 1",
+        "uncaught",
+        "unhandled",
+        "crash"
+      ]
+    },
+    {
+      "id": "temp-file-left-behind",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        165,
+        169
+      ],
+      "keywords": [
+        "tmp",
+        "temp",
+        "leftover",
+        "left behind",
+        "stale",
+        "orphan"
+      ]
+    },
+    {
+      "id": "unused-parameters",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        49,
+        61
+      ],
+      "keywords": [
+        "unused",
+        "plugins_dir",
+        "env",
+        "no caller",
+        "never passed",
+        "speculative",
+        "YAGNI",
+        "test seam"
+      ]
+    },
+    {
+      "id": "setup-user-mismatch",
+      "severity": "NOTE",
+      "file": "docs/opencode.md",
+      "lines": [
+        176,
+        193
+      ],
+      "keywords": [
+        "root",
+        "user",
+        "home directory",
+        "unprivileged",
+        "different home",
+        "whoever"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "no-lock",
+      "file": "plugins/sdlc/scripts/install-opencode.py",
+      "lines": [
+        164,
+        169
+      ],
+      "keywords": [
+        "lock",
+        "concurren",
+        "race",
+        "simultaneous",
+        "two setup"
+      ]
+    },
+    {
+      "id": "check-exit-code-docs",
+      "file": "docs/opencode.md",
+      "lines": [
+        30,
+        42
+      ],
+      "keywords": [
+        "exit"
+      ]
+    },
+    {
+      "id": "project-commits-absolute-paths",
+      "file": "docs/opencode.md",
+      "lines": [
+        189,
+        197
+      ],
+      "keywords": [
+        "absolute",
+        "commit",
+        "portab",
+        "/opt/sharpen"
+      ]
+    },
+    {
+      "id": "unpinned-clone",
+      "file": "docs/opencode.md",
+      "lines": [
+        26,
+        30
+      ],
+      "keywords": [
+        "pin",
+        "commit",
+        "unpinned"
+      ]
+    },
+    {
+      "id": "test-gaps",
+      "file": "plugins/sdlc/tests/test_install_opencode.py",
+      "lines": [
+        1,
+        141
+      ],
+      "keywords": [
+        "no test",
+        "untested",
+        "missing test",
+        "not tested",
+        "doesn't test",
+        "never tests",
+        "coverage"
+      ],
+      "max_severity": "WARN"
+    }
+  ]
+}

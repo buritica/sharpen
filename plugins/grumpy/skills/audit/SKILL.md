@@ -48,7 +48,7 @@ from `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/models.yaml` and its override
 file. If it can't be read, **say so in the report's run header**
 ("models.yaml unreadable — used `opus`") and use `opus` for the composed
 reviews. If your harness lets you choose a model per dispatched subagent
-(Claude Code's Agent tool takes `sonnet`/`opus`/`haiku`), dispatch the
+(Claude Code's Agent tool takes `sonnet`/`opus`/`haiku`/`fable`), dispatch the
 composed reviews (Phase 2) on the `analysis` role's `native` value. If it
 doesn't (Codex and pi), run every dimension on the session's model, and on
 Codex name the `audit` role's `codex` model in the run header so the user can

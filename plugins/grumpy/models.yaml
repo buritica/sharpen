@@ -25,7 +25,11 @@
 #           platform.claude.com/docs/en/models/overview on 2026-11-22. Nothing
 #           dispatches by it: Claude Code dispatches by `native`.
 #   native  Claude Code's per-subagent `model` argument: an alias, one of
-#           sonnet / opus / haiku (each resolves to the 5.5 model).
+#           sonnet / opus / haiku (each resolves to the 5.5 model) / fable
+#           (resolved to claude-fable-5-2 on Claude Code 2.1.336, 2026-12-04;
+#           older versions may resolve it to Fable 5.1). scripts/bench_hosts.py's
+#           CLAUDE_ALIASES is the same list; keep the two in step (the test checks
+#           only that each role's alias is in CLAUDE_ALIASES).
 #   codex   The model to start a Codex session on for this role. Codex can't
 #           choose a model per subagent, so every pass runs on the session's
 #           model and this column is advice for next time. Ids are from
@@ -50,6 +54,10 @@ roles:
     codex: gpt-6.2-astra
     openai: gpt-6.2-astra
   analysis:     # review's finding passes, audit's dimension reviews, the top rung of fix's ladder
+                # fable (claude-fable-5-2) measured for review on 2026-12-04: about +4 points of recall
+                # over opus (56% vs 52%, both on the 2.21.0 prompt) at 1.6x the cost, inside run-to-run
+                # noise; opus on the current prompt is 8 points higher still (64%), so opus stays
+                # (CHANGELOG 2.22.0)
     claude: claude-opus-5-5
     native: opus
     codex: gpt-6.2-astra
@@ -80,7 +88,9 @@ escalation: [exec-trivial, exec, analysis]
 # session's model until a larger rerun. That's a pending measurement, not a
 # verdict on opus.
 #
-# Fable is not routed. Claude Code accepts `fable` as an alias, but it resolves
-# to Fable 5.1 unless ANTHROPIC_DEFAULT_FABLE_MODEL is set, and the benchmark
-# doesn't cover /grumpy:audit yet, so moving audit to it would be an unmeasured
-# change.
+# Fable is not routed. Claude Code accepts `fable` as an alias (which Fable it
+# resolves to depends on the Claude Code version and ANTHROPIC_DEFAULT_FABLE_MODEL):
+# the benchmark can pin review's analysis role to it (`--analysis fable`) and an
+# override may name it. Review measured it inside the noise of opus (see the
+# `analysis:` comment). The benchmark doesn't cover /grumpy:audit yet, so moving
+# audit to it would be an unmeasured change.

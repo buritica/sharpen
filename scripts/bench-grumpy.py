@@ -12,7 +12,7 @@ runs in CI, and results land in the gitignored .sharpen/bench/.
                         [--mode auto|inline|single|fanout[,...]]
                         [--provider openai|compatible]
                         [--cases a,b] [--repeat N] [--invoke native|inline]
-                        [--analysis haiku|sonnet|opus]
+                        [--analysis haiku|sonnet|opus|fable]
                         [--cmd TEMPLATE] [--timeout S] [--out DIR] [--keep]
     bench-grumpy.py score REPORT --case NAME
     bench-grumpy.py rescore RESULTS.json
@@ -798,6 +798,11 @@ def _row_notes(s, host):
             " single) reran its agent; check those runs before trusting the"
             " row's mode label"
         )
+    if s.get("model_missed"):
+        notes.append(
+            f"{s['model_missed']} run(s) pinned analysis to an alias Claude never"
+            " reported a model of; the passes ran on another model"
+        )
     return notes
 
 
@@ -853,6 +858,8 @@ def _run_labelled(
         r["variant"] = variant_name(*variant)
     if analysis:
         r["analysis"] = analysis
+    if getattr(args, "host", None) == "claude" and "fable" in (analysis, model):
+        r["fable_model"] = _fable_model(r)
     if mode and mode != "auto":
         r["pinned_mode"] = mode
     s = r.get("score")
@@ -872,6 +879,18 @@ def _run_labelled(
         )
     print(f"[bench] {label}: {r.get('status')}{detail}", file=sys.stderr, flush=True)
     return r
+
+
+def _fable_model(r):
+    """Which Fable a run's `fable` alias resolved to: the fable ids Claude
+    Code reported in `modelUsage`, else ANTHROPIC_DEFAULT_FABLE_MODEL from
+    the bench's environment (Claude Code's version and settings.json env
+    blocks also steer it, and the bench sees neither), else `unset`."""
+    models = (r.get("usage") or {}).get("models") or {}
+    fables = sorted(m for m in models if "fable" in m.lower())
+    return (
+        "+".join(fables) or os.environ.get("ANTHROPIC_DEFAULT_FABLE_MODEL") or "unset"
+    )
 
 
 def _list(arg):
@@ -1249,7 +1268,7 @@ def main(argv=None):
     p.add_argument("--repeat", type=int, default=3, help="runs per case (default 3)")
     p.add_argument(
         "--analysis",
-        choices=["haiku", "sonnet", "opus"],
+        choices=list(CLAUDE_ALIASES),
         default=None,
         help="pin models.yaml's analysis role (review's subagent passes, single or fanout, on Claude Code; not oneshot); default: --model when it is a Claude Code alias",
     )
