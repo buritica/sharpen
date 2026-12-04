@@ -16,9 +16,12 @@
 #      doesn't set keeps this file's value. `analysis: {native: sonnet}` changes
 #      only the alias Claude Code dispatches.
 #   3. Say in the report which model ran. If the override changed anything, name
-#      it and the entries it changed. If the override can't be parsed or names
-#      an unknown role or alias, ignore it and say so. If this file can't be
-#      read, say so and use the command's written fallback.
+#      it and the entries it changed. An override role named `audit` (the
+#      `survey` role's name before grumpy 2.23.0) is read as `survey`, and the
+#      report says so; when it sets `survey` too, `survey` wins. If the override
+#      can't be parsed or names any other unknown role, or an unknown alias,
+#      ignore the whole override and say so. If this file can't be read, say so
+#      and use the command's written fallback.
 #
 # Columns:
 #   claude  Anthropic API id, for reference and API users. Checked against

@@ -3,7 +3,8 @@
  *
  * OpenCode discovers SKILL.md files from `skills.paths` in its config, and the
  * `config` plugin hook may add to that list. Skill names are flat, so no two
- * plugins may ship a skill of the same name. Each skill also gets a
+ * plugins may ship a skill of the same name (`scripts/check-marketplace.py`
+ * fails on a duplicate). Each skill also gets a
  * `/<prefix>:<name>` command, the spelling Claude Code users type, that loads
  * the skill; a command the user defined under that name wins.
  *

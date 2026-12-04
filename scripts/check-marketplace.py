@@ -27,7 +27,10 @@ Checks, per plugin listed in .claude-plugin/marketplace.json:
   - every prose sentence that lists two or more native hosts names all of
     them (HOSTS in hosts.py), apart from an explicit allowlist of deliberate
     subsets (HOST_LIST_ALLOWLIST)
-  (these last two run once, repo-wide, not per plugin: the host-list check
+  - no two listed plugins ship a skill (skills/<name>/SKILL.md) of the same
+    name: pi and OpenCode register skills by bare name, so one would shadow
+    the other with no error
+  (these last three run once, repo-wide, not per plugin: the host-list check
   scans every Markdown file outside its skipped paths)
 
 Also flags plugin directories present on disk but absent from the
@@ -855,12 +858,34 @@ def check_local_imports(script, ref, name):
             )
 
 
+def check_skill_name_collisions(plugin_dirs):
+    """pi and OpenCode register skills by bare directory name, so a skill two
+    plugins both ship loads once and the other copy is shadowed with no error.
+    `plugin_dirs` maps each listed plugin's name to its directory."""
+    owners = {}
+    for name in sorted(plugin_dirs):
+        skills_dir = os.path.join(plugin_dirs[name], "skills")
+        if not os.path.isdir(skills_dir):
+            continue
+        for skill in sorted(os.listdir(skills_dir)):
+            if os.path.isfile(os.path.join(skills_dir, skill, "SKILL.md")):
+                owners.setdefault(skill, []).append(name)
+    for skill, names in sorted(owners.items()):
+        if len(names) > 1:
+            err(
+                "skill '{}' is shipped by more than one plugin ({}): pi and "
+                "OpenCode register skills by bare name, so one shadows the "
+                "other; rename one".format(skill, ", ".join(names))
+            )
+
+
 def main():
     market = load_json(MARKETPLACE)
     if not market:
         return _finish()
 
     listed = {}
+    plugin_dirs = {}
     for entry in market.get("plugins", []):
         name = entry.get("name", "<unnamed>")
         listed[name] = entry
@@ -870,6 +895,7 @@ def main():
         if not os.path.isdir(plugin_dir):
             err("{}: source dir does not exist: {}".format(name, source))
             continue
+        plugin_dirs[name] = plugin_dir
 
         pj = load_json(os.path.join(plugin_dir, ".claude-plugin", "plugin.json"))
         if not pj:
@@ -900,6 +926,7 @@ def main():
     check_top_level_pi_bundle(listed)
     check_hosts_matrix()
     check_host_lists()
+    check_skill_name_collisions(plugin_dirs)
 
     # Plugin dirs on disk but not in the marketplace listing.
     plugins_root = os.path.join(ROOT, "plugins")

@@ -6,9 +6,13 @@ aspect below as its own pass over `[WT_PATH]`.
 Review as an engineer who has maintained this codebase alone for six months:
 weary, not angry. This dimension only finds what should go. It deletes
 nothing: the survey is analysis only, and `/grumpy:fix` acts on its plan.
-Severity reads as: 🚨 should go (no references, no reason to exist), ⚠️
+Severity uses the survey's scale, where 🚨 Critical sits next to security
+and correctness: ⚠️ should go (no references, no reason to exist), 🤔
 probably should go (looks dead, with some ambiguity such as dynamic calls or
-test-only use), 🤔 worth considering (works, but looks vestigial).
+test-only use) or worth considering (works, but looks vestigial). Dead code
+is never 🚨 on its own; it is 🚨 only when it hides a real bug (a handler
+that never runs, so errors go unhandled), and then the finding names that
+bug.
 
 ## dead-code
 

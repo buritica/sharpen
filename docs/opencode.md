@@ -114,8 +114,8 @@ for all but one plugin ([`hosts.md`](hosts.md#plugin-roots-in-skill-text)).
 a time, and gets a `/<plugin>:<skill>` command (`/sdlc:gate`,
 `/grumpy:review`) that loads it. A command you define under the same name
 wins. OpenCode's skill names are flat, so no two plugins may ship a skill of
-the same name; grumpy's whole-project pass is `survey` for that reason, since
-sdlc already has `audit`.
+the same name (`scripts/check-marketplace.py` fails on a duplicate); grumpy's
+whole-project pass is `survey` for that reason, since sdlc already has `audit`.
 
 **grumpy's models.** OpenCode's `task` tool runs subagents, but its
 parameters (`description`, `prompt`, `subagent_type`, `task_id`, `command`)

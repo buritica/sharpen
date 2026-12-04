@@ -19,7 +19,9 @@ This command does not re-invent the wheel. It **composes grumpy's review
 dimensions** — `review` (correctness), `architecture`, `security`, `product`,
 `edge-cases`, `cleanup` — and synthesizes them into one report plus an
 executable improvement plan. Each dimension but `review` is a prompt file in
-grumpy's `dimensions/` folder; none of them is a command of its own. Its job is understanding and direction, not cheap execution. It names
+grumpy's `dimensions/` folder; none of them is a command of its own.
+
+Its job is understanding and direction, not cheap execution. It names
 complexity where it exists; it does not flatten a hard refactor into a fake
 easy task to look productive.
 
@@ -109,7 +111,10 @@ Each dimension's instructions:
 - `review` — the "Available Review Aspects" list in
   `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/commands/review.md`, applied to
   the scope instead of a diff. Use only that list; review's diff capture,
-  sizing, receipt and report steps belong to the gate pass, not here.
+  sizing, receipt and report steps belong to the gate pass, not here. An
+  aspect's "Only if … added/modified" or "Only if docs changed" gate is about
+  a diff and does not apply: over a scope, run `types` when the scope has type
+  definitions and `docs` when it has docs or user-facing behavior.
 - every other dimension — `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/dimensions/<name>.md`.
   If a file can't be read, mark that dimension failed; never run it from memory.
 

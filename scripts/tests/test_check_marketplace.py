@@ -247,6 +247,43 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("no `description`", out)
 
 
+class SkillNameCollisionTest(unittest.TestCase):
+    """pi and OpenCode register skills by bare name, so two plugins shipping
+    skills/<same>/SKILL.md must fail the check."""
+
+    def _with_skills(self, skills_by_plugin):
+        root = make_marketplace({name: {} for name in skills_by_plugin})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for name, skills in skills_by_plugin.items():
+            for skill in skills:
+                sdir = os.path.join(root, "plugins", name, "skills", skill)
+                os.makedirs(sdir)
+                with open(os.path.join(sdir, "SKILL.md"), "w") as f:
+                    f.write('---\nname: {}\ndescription: "x"\n---\n'.format(skill))
+        return run(root)
+
+    def test_same_skill_name_in_two_plugins_is_an_error(self):
+        r = self._with_skills({"foo": ["audit", "gate"], "bar": ["audit"]})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "skill 'audit' is shipped by more than one plugin (bar, foo)", out
+        )
+        self.assertNotIn("'gate'", out)
+
+    def test_distinct_skill_names_pass(self):
+        r = self._with_skills({"foo": ["audit"], "bar": ["survey"]})
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_a_dir_without_skill_md_is_not_a_skill(self):
+        root = make_marketplace({"foo": {}, "bar": {}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for name in ("foo", "bar"):
+            os.makedirs(os.path.join(root, "plugins", name, "skills", "audit"))
+        r = run(root)
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+
 class HookScriptImportTest(unittest.TestCase):
     def _with_hook_script(self, source):
         return make_marketplace(

@@ -64,7 +64,10 @@ only in `$LEGACY_DIR`. Say in the summary which artifacts came from
 already fixes its own Must-Fix/Should-Fix findings inline — this artifact is
 mainly the leftover 🤔 Worth Discussing bucket, plus anything its own fix pass
 skipped as out of scope), and `audit.md`, the survey's report under the name
-grumpy before 2.23.0 wrote it. Use whichever
+grumpy before 2.23.0 wrote it. Read `audit.md` **only when `survey.md` is
+missing** (in both folders): survey never deletes an old `audit.md`, so when
+both exist the `audit.md` is a superseded plan and its steps must not be
+dispatched next to the survey's. Use whichever of the remaining
 files exist as the review output to parse. If multiple exist, parse all and
 combine findings. **Say which artifact(s) you parsed** in the summary (Step 4)
 — same "never silently downgrade" obligation as the `models.yaml`-unreadable

@@ -58,6 +58,7 @@ is a headline, not a finding.
 
 ## Discipline
 
+<!-- ponytail: same paragraph as dimensions/architecture.md's Discipline; move it into survey.md Phase 2 when a third dimension carries it verbatim or the two copies' caps diverge -->
 About 15 high-confidence findings beat 50 speculative ones. Deduplicate across
 aspects before returning. If an aspect is genuinely healthy, return one
 sentence saying so, for the survey's Strengths, instead of manufactured findings.
