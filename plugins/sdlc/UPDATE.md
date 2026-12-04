@@ -1,11 +1,11 @@
-# sdlc UPDATE — v4.29.0
+# sdlc UPDATE — v4.30.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.29.0 — `/sdlc:audit --json`, and release tags
+## New in 4.30.0 — `/sdlc:audit --json`, and release tags
 
 - **`/sdlc:audit --json`** prints the audit as one JSON document (schema version, repo,
   counts per severity, and every check with its id, pattern and finding) and nothing else,
@@ -14,13 +14,13 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
   refuses an unknown check id or severity. Pattern 8's "is there a deploy at all" check is
   now named `P8`. Nothing to do.
 - **Releases are tagged.** Each plugin version gets a `<plugin>-v<version>` tag (such as
-  `sdlc-v4.29.0`) at the commit that bumped the version, so an install can pin a release
+  `sdlc-v4.30.0`) at the commit that bumped the version, so an install can pin a release
   instead of a commit. A tag is only created by a run after CI passed on main at or after
   that commit; the tagged commit itself may not have passed CI. Nothing to do.
 
 ## Coming from 4.13 or earlier
 
-Sixteen releases (4.14 to 4.29) ship together. In upgrade order, what each one asks of an existing repo
+Seventeen releases (4.14 to 4.30) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -50,10 +50,11 @@ Sixteen releases (4.14 to 4.29) ship together. In upgrade order, what each one a
 - **4.25 — OpenCode support.** Nothing to do outside OpenCode.
 - **4.26 — `install-opencode.py`.** Nothing to do outside OpenCode.
 - **4.27 — a hook that can't run never blocks**. Nothing to do.
-- **4.28 — `/sdlc:secrets` leads with its rules.** Nothing to do; see the note on a scaffolded prod script in `CHANGELOG.md`.
-- **4.29 — `/sdlc:audit --json` and release tags** (above). Nothing to do.
+- **4.28 — `/sdlc:secrets` leads with its rules**. Nothing to do (a scaffolded prod script: see its CHANGELOG entry).
+- **4.29 — profiles and review-report attachment are removed**. Drop `--profile`, `--capabilities-file` and `--attach-review` from any script; no-agent adapter users need the AGENTS.md managed block or `x-host-command-map`.
+- **4.30 — `/sdlc:audit --json` and release tags** (above). Nothing to do.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.29 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.30 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

@@ -183,7 +183,7 @@ Open-Inspect's `.openinspect/setup.sh`):
 # would change the gate rules under a running team. Each plugin version is
 # tagged <plugin>-v<version>; all three plugins come from the one checkout.
 git clone https://github.com/buritica/sharpen /opt/sharpen
-git -C /opt/sharpen checkout sdlc-v4.29.0
+git -C /opt/sharpen checkout sdlc-v4.30.0
 python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py
 git config --global sharpen.prePush block
 ```

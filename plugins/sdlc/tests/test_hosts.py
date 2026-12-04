@@ -179,12 +179,10 @@ class AutoInitHostTest(unittest.TestCase):
 
     def test_another_hosts_manifest_is_ignored(self):
         # A Claude Code session's declaration says nothing about pi.
-        self.write_manifest(
-            "capabilities.claude-code.json", "claude-code", BASE + SKILLS
-        )
+        # Written without grumpy, so a reader of it would say so.
+        self.write_manifest("capabilities.claude-code.json", "claude-code", BASE)
         r, cycle = self.commit(SHARPEN_HOST="pi")
-        self.assertNotIn("profile", cycle)
-        self.assertNotIn("capabilities", cycle)
+        self.assertNotIn("lists no grumpy", r.stderr.decode())
 
     def test_unknown_host_is_told_to_run_verify(self):
         r, cycle = self.commit()
@@ -194,14 +192,16 @@ class AutoInitHostTest(unittest.TestCase):
         self.assertIn("record-gate.py --verify <pass>` after each pass", out)
 
     def test_claude_code_falls_back_to_the_pre_4_15_manifest_name(self):
-        self.write_manifest(hosts.LEGACY_MANIFEST_NAME, "claude-code", BASE + SKILLS)
+        self.write_manifest(hosts.LEGACY_MANIFEST_NAME, "claude-code", BASE)
         r, cycle = self.commit(CLAUDECODE="1")
-        self.assertIn("simplify", cycle["capabilities"])
+        # Read: its missing passes are named (a pre-4.15 manifest's silence on
+        # simplify is unknown, not missing).
+        self.assertIn("lists no grumpy review, fix, imagine", r.stderr.decode())
 
     def test_other_hosts_do_not_read_the_pre_4_15_manifest(self):
-        self.write_manifest(hosts.LEGACY_MANIFEST_NAME, "claude-code", BASE + SKILLS)
+        self.write_manifest(hosts.LEGACY_MANIFEST_NAME, "claude-code", BASE)
         r, cycle = self.commit(SHARPEN_HOST="codex")
-        self.assertNotIn("capabilities", cycle)
+        self.assertNotIn("lists no grumpy", r.stderr.decode())
 
     def test_missing_grumpy_passes_are_named_and_tier_stays(self):
         self.write_manifest("capabilities.pi.json", "pi", BASE + ["review"], **CURRENT)
