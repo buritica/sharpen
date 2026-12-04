@@ -329,13 +329,13 @@ What has been proven, per host:
 | Host | Version | Model | Result |
 |---|---|---|---|
 | Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
-| pi | 1.8.0 | scripted mock | Plumbing only: hooks load, PR blocked, hand stamp blocked, `agent_end` records a receipt ([details](pi.md#checked-live-on-pi-180)) |
+| pi | 1.5.0 | local `severo/deepseek-v4-flash` | Passed all four steps on 2026-12-04 with main 40a2c44's plugins: every gate from its own evidence, none attested, about 12 minutes, no cost reported (local model). Earlier, 1.8.0 was checked with a scripted mock ([details](pi.md#checked-live-on-pi-180)) |
 | OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
-| Codex | not run | | |
+| Codex | 0.174.0 | its default | Stopped at `commit` twice: under `workspace-write`, `.git` is read-only. Hooks ran (SessionStart, PreToolUse, PostToolUse, Stop) once re-trusted after a plugin update. A run with `--codex-sandbox danger-full-access` is pending |
 
 A host's row moves to proven only from a `prove-chain.py` run on that host;
 the scripted-mock rows stay as plumbing checks until then. Hosts with a real
-model still to run are pi, OpenCode and Codex.
+model still to run are OpenCode and Codex.
 
 ## Verifying Codex
 

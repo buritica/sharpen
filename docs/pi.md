@@ -179,6 +179,7 @@ One gap showed up: the "gate cycle armed" notice went to `ctx.ui.notify`
 only, so in headless mode the model never read it. sdlc 4.27.0 and later
 (PR 79) append it to the bash tool's result, as the OpenCode plugin already
 did; a copy of the plugins older than that, such as a checkout forked
-before PR 79, still only notifies. A model following `/sdlc:gate` and the
-grumpy passes on pi is still unproven; `scripts/prove-chain.py --host pi`
-runs that check (see [`hosts.md`](hosts.md#proving-the-chain)).
+before PR 79, still only notifies. A real model then followed `/sdlc:gate` and
+every grumpy pass on pi 1.5.0 (a local `deepseek-v4-flash`), through
+`scripts/prove-chain.py --host pi`: all four steps passed and every gate
+recorded from its own evidence (see [`hosts.md`](hosts.md#proving-the-chain)).
