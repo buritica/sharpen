@@ -412,7 +412,11 @@ such primitive.
 
 Every command also has a generated `skills/<name>/SKILL.md` — see `sdlc`'s
 README, "SKILL.md for other hosts", for how generation and the CI staleness check
-work.
+work. `simplify`, `imagine` and `fix` also keep material only some runs need (tone
+examples, simplify's policy tables, fix's deferral, issue-filing and failed-fix
+procedures) in hand-written `skills/<name>/references/<topic>.md` files, which the
+command body points to with `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/<name>/references/…`
+and reads on demand. Generation writes only `SKILL.md`; edit a reference file directly.
 
 ### pi (coding agent)
 

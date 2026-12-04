@@ -3,6 +3,37 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.26.0 — rarely needed sections move into skill reference files
+
+`simplify`, `imagine` and `fix` carry material most runs never use: tone examples, rubric
+tables, rare-path procedures. That material now lives in
+`skills/<name>/references/<topic>.md`, moved verbatim, and the command body keeps a short
+pointer saying when to read it (spelled `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…`).
+Each command says once what to do when the path is empty: find grumpy's root and read the
+file there, and if it still can't be read, never fill it in from memory. The persona,
+level table, finding contract, report and receipt steps, gate decisions and everything
+every run executes stay in the body, and nothing `oneshot_prompts.py` extracts moved, so
+the no-agent prompts are unchanged.
+
+| Command | Reference file | What moved there |
+|---|---|---|
+| `simplify` | `policy.md` | default threshold table, statuses and tolerances, confidence, scope exclusions, config shape |
+| `simplify` | `large-modules.md` | context scoping for a changed file over the size target |
+| `simplify` | `gotchas.md` | the Gotchas list |
+| `simplify` | `tone-examples.md` | Tone Examples |
+| `imagine` | `tone-examples.md` | Tone Examples |
+| `fix` | `deferral.md` | Step 1b's eligibility table, marker format and order, tracking |
+| `fix` | `file-issues.md` | Step 1c: `--file-issues`, label guard, dedupe, issue body, failure handling |
+| `fix` | `failed-findings.md` | undo, whole-file restore, the escalation ladder, blocked findings |
+| `fix` | `model-fallbacks.md` | unreadable `models.yaml`, rejected aliases, `--max-tier` clamp |
+| `fix` | `outside-scope.md` | a Critical or diff-caused finding in a file outside the branch's diff |
+| `fix` | `tone-examples.md` | Tone Examples |
+
+Generated SKILL.md line counts: `simplify` 767 → 653, `imagine` 790 → 775, `fix` 943 → 775.
+All three are still over agentskills.io's 500-line guidance (#45): what remains is what
+every run executes (simplify's and imagine's sub-agent prompts and report templates, fix's
+dispatch, verify and report steps).
+
 ## 2.25.0 — review's `tests` aspect absorbs sdlc's test-gaps and test-critique
 
 The `tests` aspect used to be one line ("quality, completeness, behavioral coverage

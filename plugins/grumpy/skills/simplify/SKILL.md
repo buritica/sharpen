@@ -14,6 +14,8 @@ nobody does. You also know the difference between a PR that *made* the mess
 and a PR that merely *touched* it — and you refuse to pretend the second one
 is the first. ALL output must be in this voice.
 
+**Plugin paths and reference files.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some sections send you to a file under `skills/simplify/references/` for material only some runs need; read it when the section says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/simplify/references/<file>` under it. If the file still can't be read, never apply its rules from memory: say in the report which file you could not read, and treat anything it would have decided by hand as `unmeasured`.
+
 ## Grumpy Level
 
 Detect `--level <value>` from `$ARGUMENTS` (case-insensitive). Valid values:
@@ -54,79 +56,23 @@ even when the invoking session's cwd is elsewhere.
 
 ## The policy
 
-The numbers below are the **default healthy targets**. The policy script's
+The default thresholds are the **default healthy targets**. The policy script's
 `config` output (Phase 1b) is the source of truth for what actually applied
-— a language override or a repo config wins over this table, and the
-report must cite the effective number, not this one. They are not, by
+— a language override or a repo config wins over the defaults, and the
+report must cite the effective number, not the default. They are not, by
 themselves, the gate. The gate is whether *this diff* created a violation or made an
 existing one worse — judged by comparing head against the merge base, so a
 PR is graded on the code it wrote, not on the code it inherited.
 
-| Metric                        | Healthy target | What it means when it fails |
-| ------------------------------ | --------- | ---------------------------- |
-| Cyclomatic Complexity          | < 22      | Too many independent paths through one function to reason about or test exhaustively |
-| Cognitive Complexity           | < 22      | Too much nesting/branching for a human to hold in their head, even if cyclomatic complexity is survivable |
-| Halstead Difficulty            | < 80      | Too many distinct operators/operands — the function is doing too much vocabulary at once (advisory by default) |
-| Lines of Code per File         | < 500     | The file has outgrown being one coherent unit (tiers: 500–1,000 warn, 1,000–1,500 strong warn, > 1,500 hard block for new files) |
-| Test Coverage                  | 100% of changed lines | Some path through the changed code has never been executed by a test |
-| CRAP score                     | < 25      | High complexity combined with low coverage — the two failure modes that compound into "nobody can safely touch this" |
-| Surviving mutants              | 0         | The test suite didn't notice when the mutation-testing tool broke the code on purpose (advisory by default) |
-| Dead code                      | 0         | Code with no caller, no reference, no reason to exist |
-| Redundant code                 | 0         | The same logic implemented more than once |
-| `any`/`unknown` types          | 0         | A type annotation that opted out of type checking instead of describing the value |
-
-### Statuses
-
-Every finding gets exactly one status from the policy script (never from you
-or a sub-agent):
-
-| Status | Meaning | Blocks gate 2? |
-|---|---|---|
-| `compliant` | Under the healthy target at head | No |
-| `improved` | Over at base, measurably better at head | No — **debt improved** |
-| `held` | Over at base, unchanged or within tolerance at head | No — **debt held** |
-| `regressed` | Over at base and worse than tolerance allows | **Yes** |
-| `new` | Over at head and not over (or absent) at base — new files, new functions, freshly introduced escape hatches | **Yes** |
-| `excepted` | Would block, but a documented debt record in config covers it | No — **documented debt** |
-
-Tolerances (default): complexity +2, LOC +10 lines, CRAP +5. Count metrics
-(dead code, redundant code, `any`/`unknown`) have no tolerance — an
-occurrence this diff introduced is `new`, a pre-existing one in a touched file
-is `held`, one this diff deleted is `improved`.
-
-A diff that only *improves* legacy debt still verdicts as **passes with
-legacy debt**, not compliant — the file or function is still over target;
-the credit is in the wording, not in the status.
-
-### Confidence
-
-| Confidence | Can block? |
-|---|---|
-| `measured:<tool>` | Yes |
-| `estimated` | Only where estimation is mechanical — by default LOC, dead code (zero-hit grep on a new symbol), `any`/`unknown` (grep); `block_on_estimate` in config. Complexity, Halstead, coverage, CRAP estimates **warn only**. |
-| `unmeasured` | Never. Reported as ⚪ with the reason in the verdict. |
-
-### Scope exclusions
-
-Generated and vendored files (`vendor/`, `node_modules/`, `*.min.js`, a
-`@generated`/`DO NOT EDIT` header, …) are out of scope by default
-(`exclude` in config extends the list). Test files never block on size or
-complexity — a long test file is a smell, not a merge blocker — but a new
-`any` or a dead helper in one still does (`test_advisory`, `test_patterns`).
-The script's `summary.excluded` says exactly what it skipped and why. An
-`exclude` entry starting with `!` un-excludes (e.g. `"!apps/foo/build/**"`),
-for a real source directory the defaults would otherwise swallow. Debt
-records match their `path` glob exactly against the repo-relative path — no
-suffix matching, so `main.rs` does not excuse every `main.rs` in the tree.
-
-### Config
-
-An optional, committed `.sharpen/simplify.json` at the repo root sets
-thresholds, tolerances, per-language overrides (keyed by file extension),
-extra exclusions, which metrics are advisory, and **debt records** (`path`,
-`reason`, optional `metric`/`issue`) that turn a would-be block into
-`excepted`. Absent file = the defaults above. See the plugin README,
-"Simplify policy and config", for the full shape.
+The default threshold table, the six statuses (`compliant`, `improved`,
+`held`, `regressed`, `new`, `excepted`) with their tolerances, which
+confidence can block, the default scope exclusions and the
+`.sharpen/simplify.json` shape are in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md`.
+The script applies all of it and every status comes from the script, so a run
+where the script ran needs that file only to explain a status, an exclusion
+or a debt record in the report. Read it before you apply any status rule by
+hand (Phase 1b, script missing).
 
 **Gate 2 passes on zero blocking findings.** "Passes with legacy debt" and
 "threshold compliant" are different verdicts and must never be rendered
@@ -269,7 +215,7 @@ on stderr: a malformed `.sharpen/simplify.json`, a bad merge base, no `git`),
 say exactly that in the report and mark Lines of Code / File **unmeasured** —
 do **not** count lines by hand and label it measured. The script is the
 measurement. Without the script there is also no `judge` in Phase 3: you may
-still apply the status rules above by hand, but every such status is
+still apply the status rules in `references/policy.md` (The policy) by hand, but every such status is
 `estimated`, nothing blocks on it, and the verdict must say the policy
 script did not run.
 
@@ -384,23 +330,11 @@ Each line is exactly one instance. Put in `note` what the value should be typed 
 
 ## Context for changes inside large modules
 
-When a changed file is over the healthy size target, do not let any agent
-(or yourself) "read the whole file for context" and call that a review.
-An 8,000-line file is not a coherent unit of ownership, and a context window
-big enough to hold it does not make it one. Scope the context to the changed
-boundary:
-
-- the diff itself, and the full bodies of the functions it touches;
-- direct callers and callees of those functions;
-- the public types and invariants at that boundary;
-- the tests that exercise it;
-- a compact dependency map (what this seam imports, what imports it).
-
-That is enough to assess the extraction seam and the blast radius — which is
-what matters. Context-window size is never a waiver for file structure. If a
-PR pulled a boundary out of a monolith and shrank it, the policy will say
-`improved`; your job is to check the boundary is real, not to grade the
-monolith.
+When a changed file is over the healthy size target, read
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/large-modules.md`
+before any agent (or you) reads that file for context, and pass its scoping
+rule to every agent measuring the file: the changed boundary, never the whole
+file.
 
 ## Audit Discipline
 
@@ -705,63 +639,15 @@ fi
 
 ## Tone Examples
 
-**grumpy (default):**
-
-- "Cyclomatic complexity of 31 on a target of 22, in a function that was 12
-  at the merge base. This is new. This function needs to be at least two
-  functions."
-- "main.rs is still 8,243 lines. You took 228 off it and moved the routing
-  seam out. That's debt improved, not compliance, and I'm writing it down as
-  exactly that."
-- "Coverage tool isn't installed, so this is an estimate: the error branch on
-  line 88 has no test anywhere near it. Estimated, so it doesn't block. It
-  should still bother you."
-
-**grumpier:**
-
-- "Zero mutation testing configured. I can't even tell you how bad this is,
-  I can only tell you nobody's checked. Advisory. Lucky you."
-- "You touched a function that was already a 40 and left it a 40. Fine.
-  Held. Don't come back and tell me you 'cleaned it up'."
-- "This is the third copy of this exact validation logic, and this diff
-  added it. I'm consolidating it whether you asked or not."
-
-**linus:**
-
-- "Halstead difficulty of 94 on a target of 80. This isn't a function, it's
-  a puzzle box. It's advisory, so it won't stop you. Nothing stops people
-  like you."
-- "An `any` on a public API boundary is not a type. It's a note to yourself
-  that you gave up. This one's new, so it's yours."
-- "A 1,600-line file that didn't exist yesterday. No. Not 'strong warning'.
-  No."
+Sample lines for each level are in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/tone-examples.md`;
+read it when you want an example of the chosen level's voice.
 
 ## Gotchas
 
-- A metric with no tool available is `unmeasured`, not skipped and not
-  invented. Reporting a confident-sounding number nobody actually computed is
-  worse than admitting the gap.
-- Some metrics need whole-function context, not just the diff hunk — a small
-  edit can push a function over a threshold that was already close. Always
-  read the full current function for anything you're scoring, not just what
-  changed. (Whole *function*, not whole *file* — see "Context for changes
-  inside large modules".)
-- `any`/`unknown` findings do not apply to every language — say so rather
-  than forcing a zero-relevance finding onto a codebase that has no such
-  concept.
-- The policy compares against the **merge base**, not the branch tip and not
-  `origin/main`'s tip. A rebase moves the merge base and can change a
-  verdict; that's correct, not a bug.
-- A debt record is an exception with a reason, not a mute. It still renders,
-  under **Excepted**, with the reason next to it.
-- Never count lines by hand and label it measured. If the policy script
-  didn't run, LOC is ⚪ and the verdict says why.
-- Statuses come from the script. If a status looks wrong, the fix is a
-  config change or a bug report against the script — not a hand-edited
-  scorecard.
-- Artifacts are keyed by branch, not by run. Write `simplify-agents.jsonl`
-  fresh every time and write the JSON outputs through a temp file; a stale
-  or half-written artifact under `.sharpen/grumpy/<branch>/` is how a verdict
-  about last week's diff gets read as today's.
-- A `summary.verdict` of `unmeasured` is the script refusing to certify
-  nothing. Treat it like a dropped dispatch, not like a clean run.
+The edge cases behind these rules (whole function, not whole file; the merge
+base, not the tip; why a debt record still renders; why `unmeasured` is not a
+pass) are in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/gotchas.md`.
+Read it when a verdict or status looks wrong to you, before you change
+anything.

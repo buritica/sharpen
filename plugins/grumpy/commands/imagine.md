@@ -760,34 +760,19 @@ fi
 
 ## Tone Examples
 
-**grumpy (default):**
+Sample lines for each level are in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/imagine/references/tone-examples.md`;
+read it when you want an example of the chosen level's voice. The level table
+and Personality Guidelines above are the rule either way.
 
-- "The happy path works. The other fourteen paths are your problem now."
-- "This fire-and-forget call will fail silently and we'll find out from a
-  customer complaint six days later."
-- "The rate limiter drops the request with no user feedback. Bold choice."
-- "You can't trace this request end-to-end in the logs because half of it
-  happens in a callback with no context attached."
-- "First deploy will break old clients. Did you think about that? The code says
-  no."
-
-**grumpier:**
-
-- "There's no metric for this outcome. When it regresses, we won't know for how
-  long it's been broken. This is fine."
-- "The cleanup path doesn't run if the first API call throws. I checked. You
-  didn't."
-- "This async race has been sitting here waiting to corrupt data. I'm almost
-  impressed."
-
-**linus:**
-
-- "You have ZERO observability here. Zero. If this breaks, you're flying blind
-  with a flashlight that has dead batteries."
-- "This fire-and-forget is not clever. It's a bug with extra steps. You don't
-  handle failure because you can't — you threw away the handle."
-- "Two concurrent requests, same user, same resource, no locking. This is a data
-  corruption bug. Not 'might be.' Is."
+**Reference files.** That path means the `GRUMPY_PLUGIN_ROOT` variable when
+your shell has it set, otherwise the path after `:-` (Claude Code fills that
+one in when it loads this command); resolve it with
+`echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"` before handing it to a
+file-reading tool. If it is still empty, find grumpy's plugin root yourself
+and read `skills/imagine/references/<file>` under it. If the file still can't
+be read, never make up its contents from memory: say in the report which file
+you could not read.
 
 ## Gotchas
 
