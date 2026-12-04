@@ -15,8 +15,14 @@ gate 3 on every `small-medium` and `significant` cycle, so these checks now run 
 anyone remembering to ask for them. `/sdlc:test-flake` stays: rerunning a suite N times
 is something a review can't do.
 
-Nothing to migrate. If a repo's own docs tell people to run `/sdlc:test-gaps` or
-`/sdlc:test-critique`, point them at `/grumpy:review` instead.
+What changes for users: the checklist needs grumpy **2.24**. With grumpy 2.17 to 2.23 the
+gates still record, but only review's old one-line `tests` aspect runs. A repo without grumpy
+loses these checks; `gate.md`'s gate 1 note points a self-review at the checklist, but
+nothing runs or records it. Review only looks at the diff, so for a whole-suite audit (the old
+`/sdlc:test-critique --scope all`) run `/grumpy:survey --dimensions review`, which applies
+review's aspect list, `tests` included, to the whole project (`--scope <path>` narrows it). If
+a repo's own docs tell people to run `/sdlc:test-gaps` or `/sdlc:test-critique`, point them
+at `/grumpy:review`, or at that survey for a whole-suite pass.
 
 ## Coming from 4.13 or earlier
 
@@ -55,9 +61,10 @@ Twenty releases (4.14 to 4.33) ship together. In upgrade order, what each one as
 - **4.30 — `/sdlc:audit --json` and release tags**. Nothing to do.
 - **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`**. Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 - **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
-- **4.33 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Nothing to do.
+- **4.33 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Needs grumpy 2.24 for the checklist; repoint any docs that name the old commands.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.33 with an older grumpy still records
+Upgrade grumpy to **2.24** at the same time, for 4.33's `tests` checklist; **2.17** is the floor
+for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.33 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 
