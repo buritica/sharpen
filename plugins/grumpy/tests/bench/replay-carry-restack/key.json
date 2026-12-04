@@ -120,6 +120,72 @@
         "large patch",
         "O(n"
       ]
+    },
+    {
+      "id": "gate-md-rebase-plus-edit-stale",
+      "file": "plugins/sdlc/commands/gate.md",
+      "lines": [
+        279,
+        283
+      ],
+      "keywords": [
+        "refused",
+        "rebase plus an edit",
+        "stale",
+        "then reset",
+        "now false"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "count-includes-lower-layer-lines",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        616,
+        641
+      ],
+      "keywords": [
+        "`-` lines",
+        "- lines",
+        "lower",
+        "layer below",
+        "docstring",
+        "4 for"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "merge-restack-not-counted",
+      "file": "plugins/sdlc/scripts/gate_convergence.py",
+      "lines": [
+        505,
+        545
+      ],
+      "keywords": [
+        "merge",
+        "_classify_descendant",
+        "descendant"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "rewrite-tests-thin",
+      "file": "plugins/sdlc/tests/test_convergence.py",
+      "lines": [
+        196,
+        266
+      ],
+      "keywords": [
+        "binary",
+        "empty",
+        "reason",
+        "spent",
+        "cap",
+        "merge",
+        "no test",
+        "nothing"
+      ],
+      "max_severity": "WARN"
     }
   ]
 }

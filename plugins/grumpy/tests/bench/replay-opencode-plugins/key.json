@@ -11,7 +11,7 @@
       "severity": "WARN",
       "file": "plugins/sdlc/opencode/sdlc.ts",
       "lines": [
-        78,
+        66,
         90
       ],
       "keywords": [
@@ -133,6 +133,148 @@
         "unverified",
         "not verified",
         "version"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "fixture-lacks-copies",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        18,
+        20
+      ],
+      "keywords": [
+        "run-hook",
+        "runGuard",
+        "lib/skills",
+        "skills.ts",
+        "does not exist",
+        "doesn't exist",
+        "missing",
+        "not in the tree"
+      ]
+    },
+    {
+      "id": "fixture-lacks-copies-sdlc",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        1,
+        128
+      ],
+      "keywords": [
+        "byte-identical",
+        "copies",
+        "lib/skills",
+        "grumpy.ts",
+        "missing",
+        "does not exist"
+      ]
+    },
+    {
+      "id": "fixture-lacks-runner",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        1,
+        20
+      ],
+      "keywords": [
+        "test_ts_adapters",
+        "not in the tree",
+        "nothing runs"
+      ]
+    },
+    {
+      "id": "fixture-docs-links",
+      "file": "docs/opencode.md",
+      "lines": [
+        1,
+        158
+      ],
+      "keywords": [
+        "test_ts_adapters",
+        "hosts.md",
+        "grumpy.ts",
+        "isn't there",
+        "links"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "ignored-tools-test-asserts-nothing",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        138,
+        142
+      ],
+      "keywords": [
+        "assert nothing",
+        "asserts nothing",
+        "ignored",
+        "spawns"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "rejects-without-matcher",
+      "file": "scripts/tests/opencode/plugins.test.mjs",
+      "lines": [
+        214,
+        220
+      ],
+      "keywords": [
+        "rejects",
+        "matcher",
+        "TypeError"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "guard-prefilter-narrow",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        30,
+        36
+      ],
+      "keywords": [
+        "merge",
+        "cherry-pick",
+        "rebase",
+        "pre-filter",
+        "prefilter",
+        "commit|push"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "skills-dir-missing-throws",
+      "file": "plugins/sdlc/opencode/lib/skills.ts",
+      "lines": [
+        20,
+        28
+      ],
+      "keywords": [
+        "readdirSync",
+        "missing",
+        "throws"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "opencode-api-unverified",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        90,
+        128
+      ],
+      "keywords": [
+        "metadata",
+        "exit",
+        "args",
+        "workdir",
+        "1.19",
+        "version",
+        "timeout",
+        "hung"
       ],
       "max_severity": "WARN"
     }
