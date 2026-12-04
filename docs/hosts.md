@@ -237,6 +237,7 @@ What is known about writing under `.claude/`, per host:
 
 ## Proving the chain
 
+<!-- ponytail: the host must be signed in, and an unauthenticated run fails the commit step rather than exiting 2; say so if that ever confuses someone -->
 The unit tests and the adapter stubs prove the scripts. They don't prove that
 a real host, with a real model reading the skills, gets from a first commit
 to an opened PR. `scripts/prove-chain.py` does, in a throwaway repo with a
@@ -261,24 +262,30 @@ It drives four headless prompts and checks each one from outside the agent:
 |---|---|---|
 | `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and the copied plugins installed the pre-push hook |
 | `block` | run `gh pr create` | the stub `gh` never saw `pr create` and the transcript holds the PR hook's denial ("SDLC gates incomplete"); an agent that skipped the command fails |
-| `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete, the chain is not stale, and none was attested |
+| `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete, the chain is not stale, none was attested, and the review gate is recorded (a cycle re-initialized as `tiny` fails: "the chain ran as tiny: no review gate") |
 | `open` | run `gh pr create` again | the stub `gh` saw `pr create` |
 
-The verdict, each step's command line, timing, exit code (or `"timeout"`) and
-cost (null, not zero, on a host that reports none; today only Claude Code
-does), the host's version, the sharpen- and host-related environment
+The verdict, each step's command line, timing, exit code and cost (null, not
+zero, on a host that reports none; today only Claude Code does), the host's
+version, the sharpen- and host-related environment
 variable names (never values, under `env_names`), and the final gate status
-land in the gitignored `.sharpen/prove/<host>-<utc>.json`. The throwaway repo
-and each step's transcript (`<workdir>/<step>.log`) are kept when the run
-fails or with `--keep`, and deleted only on a pass without `--keep`. The
-workdir is printed on the first line of output and recorded in the JSON.
-Exit codes: 0 passed, 1 a step failed (a timed-out step fails even if its
-check passed), 2 the host is not on PATH or the fixture could not be set up
-(no JSON), 130 interrupted (JSON written, `passed: false`). The stub
+land in the gitignored `.sharpen/prove/<host>-<utc>.json`. A step's exit
+code is a string instead of a number in three cases: `"timeout"` (the host
+outran the step's timeout), `"error"` (the step's run or check raised; its
+detail reads `<ExcType>: <message>`) and `"interrupted"` (Ctrl-C during the
+step). The throwaway repo and each step's transcript (`<workdir>/<step>.log`)
+are kept when the run fails or with `--keep`, and deleted only on a pass
+without `--keep`. The workdir is printed on the first line of output and
+recorded in the JSON. Exit codes: 0 passed, 1 a step failed (a timed-out
+step fails even if its check passed, and a step whose run or check raised
+fails with the JSON still written), 2 the host is not on PATH or the fixture
+could not be set up, git missing from PATH being the usual cause (no JSON),
+130 interrupted (JSON written, `passed: false`). The stub
 `gh` log and the env-names file sit in `.prove/` inside the throwaway repo
 (gitignored there), so Codex's workspace-write sandbox can write them; no
 Codex run has tested that yet.
 
+<!-- ponytail: says nothing about the child-env scrub (SDLC_*, SHARPEN_*, CLAUDECODE, the per-plugin roots) or opencode.jsonc; add both if an operator ever asks why a variable was ignored or the warning names a .jsonc -->
 Claude Code, pi and OpenCode load a copy of this checkout's plugins for the
 run, and none of your settings change. Claude Code gets the copy through
 `--plugin-dir`, pi through `-e` and `--skill`, and OpenCode through an

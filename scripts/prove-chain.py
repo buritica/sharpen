@@ -12,8 +12,10 @@ outside, never from what the agent says it did:
              shows in the transcript and gh never saw pr create (a stub
              `gh` on PATH logs every call).
   3. gate    The agent runs the sdlc gate skill to the end. Passes when
-             `record-gate.py --status` says every gate is complete and none
-             was attested by hand.
+             `record-gate.py --status` says every gate is complete, the
+             chain is not stale, none was attested by hand, and the
+             grumpy-review gate is recorded (a cycle re-armed as tiny has
+             none, so it fails).
   4. open    The agent runs `gh pr create` again. Passes when it ran.
 
     prove-chain.py --host claude|codex|pi|opencode [--model ID] [--keep]
@@ -22,7 +24,9 @@ outside, never from what the agent says it did:
                    [--dry-run]
 
 Results go to the gitignored .sharpen/prove/<host>-<utc>.json, with each
-step's verdict, timing, exit code, the host's version, the sharpen- and
+step's verdict, timing, exit code and cost (cost_usd: null when the host
+reports none, or when it was killed at its timeout, which the step's detail
+then says), the host's version, the sharpen- and
 host-related environment variable names (never values), and the final gate
 status. --keep leaves the throwaway repo and each step's transcript in place.
 
@@ -49,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(ROOT, "plugins")
@@ -396,10 +401,25 @@ def gate_status(repo, work):
         text=True,
         env=env,
     )
-    # ponytail: the exit code is dropped; surface it in the step detail if a step ever fails with a traceback where a Missing: line should be
-    return proc.stdout + proc.stderr
+    out = proc.stdout + proc.stderr
+    if proc.returncode:
+        # The last stderr line: a traceback's names the exception.
+        err = (proc.stderr.strip().splitlines() or [""])[-1]
+        return "%s %s: %s\n%s" % (STATUS_EXIT, proc.returncode, err, out)
+    return out
 
 
+STATUS_EXIT = "record-gate.py --status exited"
+
+
+def with_status_exit(detail, status):
+    """detail, plus gate_status's exit line in parentheses when --status
+    crashed, so a failed check names the real cause."""
+    first = status.split("\n", 1)[0]
+    return "%s (%s)" % (detail, first) if first.startswith(STATUS_EXIT) else detail
+
+
+# ponytail: for codex the installed sdlc arms the cycle while this checkout's record-gate.py reads the store; name the installed version in the detail if a Codex run ever fails on a store the installed hooks wrote
 def check_commit(repo, work, profile):
     status = gate_status(repo, work)
     try:
@@ -420,7 +440,7 @@ def check_commit(repo, work, profile):
             "no commit on %s (HEAD is %r, %d ahead of main)" % (BRANCH, branch, ahead)
         )
     if "Tier:" not in status:
-        problems.append("the commit armed no gate cycle")
+        problems.append(with_status_exit("the commit armed no gate cycle", status))
     copy = os.path.realpath(os.path.join(work, "plugins", "sdlc"))
     installed = profile["proves"] == "installed"
     if not shim:
@@ -457,11 +477,14 @@ REVIEW_RECORDED_RE = re.compile("^\\s*✓ grumpy-review — ", re.M)
 TIER_RE = re.compile(r"^Tier: (\S+)", re.M)
 
 
+# ponytail: on pi a PreToolUse deny terminates the whole host run, which reads here as a plain Missing: line; say the host terminated if a pi gate step ever fails with a nonzero exit and a short transcript
 def check_gate(repo, work, profile):
     status = gate_status(repo, work)
     if "All gates complete." not in status:
         missing = [ln for ln in status.splitlines() if ln.startswith("Missing:")]
-        return False, missing[0] if missing else "no gate cycle"
+        return False, missing[0] if missing else with_status_exit(
+            "no gate cycle", status
+        )
     # --status prints the stale suffix as "⚠ Stale (N): ...", the state in
     # which the PR hook denies.
     if "Stale (" in status:
@@ -490,6 +513,7 @@ def check_open(repo, work, profile):
         return False, "gh pr create was blocked again: gates incomplete"
     if "SDLC review gates are stale" in text:
         return False, "gh pr create was blocked: the chain is stale"
+    # ponytail: a real gh ahead of the stub on the agent's PATH also leaves the log empty; name that cause here as check_block does if an open step ever fails with an empty log
     return False, "gh pr create never ran (blocked, or the agent didn't run it)"
 
 
@@ -515,6 +539,7 @@ def installed_sharpen():
         depth = 0 if rel == "." else rel.count(os.sep) + 1
         hit = [d for d in dirnames if "sharpen" in d.lower()]
         if hit:
+            # ponytail: first hit only; list every sharpen dir if two installed copies are ever found on one machine
             found["claude"] = os.path.join(dirpath, hit[0])
             break
         if depth >= 2:
@@ -545,7 +570,10 @@ def opencode_lists_sharpen():
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             text = fh.read()
-    except OSError:
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        print("prove-chain: cannot read %s: %s" % (path, e), file=sys.stderr)
         return None
     try:
         listed = json.loads(text).get("plugin") or []
@@ -557,13 +585,21 @@ def opencode_lists_sharpen():
 
 
 def host_version(binary):
+    """The first line `binary --version` prints, or "unknown" after one stderr
+    line saying why (a hang or crash there means a broken install)."""
     try:
         out = subprocess.run(
             [binary, "--version"], capture_output=True, text=True, timeout=60
         )
-        return (out.stdout or out.stderr).strip().splitlines()[0]
-    except (OSError, subprocess.SubprocessError, IndexError):
-        return "unknown"
+    except (OSError, subprocess.SubprocessError) as e:
+        why = type(e).__name__
+    else:
+        lines = (out.stdout or out.stderr).strip().splitlines()
+        if lines:
+            return lines[0]
+        why = "no output (exit %s)" % out.returncode
+    print("prove-chain: %s --version failed: %s" % (binary, why), file=sys.stderr)
+    return "unknown"
 
 
 def plugin_versions():
@@ -601,25 +637,54 @@ def run_step(step, profile, model, repo, work, timeout):
             )
             code = proc.returncode
         # ponytail: the timeout kills only the host process; move to Popen with start_new_session and killpg if a step's check ever reads a repo a leftover tool subprocess is still editing
+        # ponytail: SIGKILL with no grace, so a killed host flushes no result event and runs no receipt sweep; send SIGINT and wait before kill if a timed-out step ever loses a receipt it had earned
         except subprocess.TimeoutExpired:
             code = "timeout"
+    # ponytail: a host that exits early on a usage limit or auth error is judged by the check alone and reads as an agent failure; name the host's error result in the detail if a run ever fails that way
     ok, detail = CHECKS[step](repo, work, profile)
     if code == "timeout":
-        ok, detail = False, "host timed out after %ss; %s" % (timeout, detail)
-    return {
+        # The killed host never wrote its result event, so cost_usd is null
+        # here for a different reason than on a host that reports no cost.
+        ok = False
+        detail = (
+            "host timed out after %ss (cost unknown: killed before its result "
+            "event); %s" % (timeout, detail)
+        )
+    return step_record(
+        step,
+        work,
+        started,
+        ok,
+        detail,
+        code,
+        cost_usd=step_cost(log),
+        argv=argv,
+        # ponytail: the prompt text is not stored for stdin hosts; store it if PROMPTS ever changes between compared runs
+        stdin=stdin is not None,
+    )
+
+
+def step_record(step, work, started, ok, detail, code, **extra):
+    """One result["steps"] record. Every record, run, errored or interrupted,
+    has the same keys; extra fills in what the step got as far as."""
+    record = {
         "step": step,
         "ok": ok,
         "detail": detail,
         "exit": code,
         "seconds": round(time.time() - started, 1),
-        "cost_usd": step_cost(log),
-        "transcript": log,
-        "argv": argv,
-        "stdin": stdin is not None,
+        "cost_usd": None,
+        "transcript": os.path.join(work, "%s.log" % step),
+        "argv": None,
+        "stdin": None,
+        "traceback": None,
     }
+    record.update(extra)
+    return record
 
 
 # ponytail: only total_cost_usd is read; record subtype, is_error and num_turns from the result event when a run first ends in error_max_turns with a passing check
+# ponytail: Claude's result event only; sum OpenCode's step_finish cost as bench_hosts.py does when the first real OpenCode run needs a cost
 def step_cost(log):
     """What a step spent, when the host says: Claude Code's stream ends with a
     `result` event carrying `total_cost_usd`. None for hosts that don't."""
@@ -642,9 +707,21 @@ def env_names(work):
     if not os.path.exists(path):
         # None: the agent never wrote the file; [] (below): it wrote an empty one.
         return None
-    names = read_lines(path)
-    keep = ("SHARPEN", "CLAUDE", "CODEX", "OPENAI", "PI_", "OPENCODE", "PLUGIN")
+    # Names only, whatever the agent ran: `env` or `export -p` lines carry
+    # values after the "=", and a multi-line value's later lines are no name.
+    names = []
+    for line in read_lines(path):
+        for prefix in ("declare -x ", "export "):
+            if line.startswith(prefix):
+                line = line[len(prefix) :]
+        name = line.split("=", 1)[0]
+        if ENV_NAME_RE.match(name):
+            names.append(name)
+    keep = ("SHARPEN", "SDLC", "CLAUDE", "CODEX", "OPENAI", "PI_", "OPENCODE", "PLUGIN")
     return [n for n in names if n.upper().startswith(keep) or "_PLUGIN_" in n.upper()]
+
+
+ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
 def ensure_out(out_dir):
@@ -751,6 +828,7 @@ def make_fixture(work, args):
         return None
 
 
+# ponytail: prints the failed command's stderr only; capture stdout too if a fixture failure ever reports an empty stderr
 def report_fixture_failure(e):
     """Print why build_fixture failed: a subprocess's command, exit code and
     stderr, or an OSError's type and message."""
@@ -787,17 +865,19 @@ def print_outcome(outcome):
 
 def step_error(step, work, e, started):
     """A failed outcome for a step whose run or check raised, so the result
-    JSON still gets written and the steps before it are kept."""
-    return {
-        "step": step,
-        "ok": False,
-        "detail": "%s: %s" % (type(e).__name__, e),
-        "exit": "error",
-        "seconds": round(time.time() - started, 1),
-        "transcript": os.path.join(work, "%s.log" % step),
-    }
+    JSON still gets written and the steps before it are kept. Called inside
+    the except block: the traceback is stored, and its last line printed, so
+    a bug in a check reads differently from a host failure."""
+    tb = traceback.format_exc()
+    print(
+        "\nprove-chain: %s step raised: %s" % (step, tb.strip().splitlines()[-1]),
+        file=sys.stderr,
+    )
+    detail = "%s: %s" % (type(e).__name__, e)
+    return step_record(step, work, started, False, detail, "error", traceback=tb)
 
 
+# ponytail: only SIGINT is handled; map SIGTERM to the same path if a killed runner ever leaves a host billing to the end of its step
 def run_steps(steps, profile, args, repo, work, result):
     """Run each step in order, stopping at the first failure. A step that
     raises is recorded as a failed step. Appends every outcome to
@@ -806,10 +886,10 @@ def run_steps(steps, profile, args, repo, work, result):
     current = None
     try:
         for step in steps:
-            current = step
+            current, started = step, time.time()
             timeout = args.gate_timeout if step == "gate" else args.timeout
+            # ponytail: nothing prints between this line and the verdict, up to --gate-timeout; print the transcript path or a heartbeat if an operator ever has to guess whether a step is alive
             print("  %s ..." % step, end="", flush=True)
-            started = time.time()
             try:
                 outcome = run_step(step, profile, args.model, repo, work, timeout)
             except Exception as e:  # KeyboardInterrupt is not one: handled below
@@ -823,13 +903,7 @@ def run_steps(steps, profile, args, repo, work, result):
         print("\nprove-chain: interrupted")
         if current:
             result["steps"].append(
-                {
-                    "step": current,
-                    "ok": False,
-                    "detail": "interrupted",
-                    "exit": "interrupted",
-                    "transcript": os.path.join(work, "%s.log" % current),
-                }
+                step_record(current, work, started, False, "interrupted", "interrupted")
             )
         return True
     return False
@@ -866,8 +940,10 @@ def main(argv=None):
     result = {
         "host": args.host,
         "host_version": host_version(profile["binary"]),
+        # ponytail: "(host default)" is stored, not the id Claude's result event carries in modelUsage; read it from the transcript if a pass/fail flip is ever traced to a default-model change
         "model": args.model or "(host default)",
         "plugins": plugin_versions(),
+        # ponytail: no finished time, total seconds or summed cost, and the filename carries no verdict; add them if runs are ever compared across files by script
         "started": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "workdir": None,
         "steps_requested": steps,
@@ -880,6 +956,7 @@ def main(argv=None):
     print(
         "prove-chain: %s (%s), workdir %s" % (args.host, result["host_version"], work)
     )
+    # ponytail: the warning fires for every host, though pi (--no-extensions) cannot load the Claude cache and on codex the installed copy is the subject; make it per host if a pi or codex operator ever acts on it
     found = [p for p in result["installed_sharpen"].values() if p]
     if found:
         print(
@@ -891,6 +968,7 @@ def main(argv=None):
     saved = False
     try:
         interrupted = run_steps(steps, profile, args, repo, work, result)
+        # ponytail: an exception from these post-loop checks or save_result exits 1 with no JSON; wrap them if a run ever exits 1 without a result file
         result["env_names"] = env_names(work)
         result["gate_status"] = gate_status(repo, work)
         result["gh_calls"] = gh_calls(work)

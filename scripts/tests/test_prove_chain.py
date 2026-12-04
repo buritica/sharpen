@@ -30,6 +30,20 @@ spec.loader.exec_module(pc)
 # escaping; what the runner's BLOCK_RE must find in a transcript.
 BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % pc.BRANCH
 
+# Every result["steps"] record carries these keys, however the step ended.
+STEP_KEYS = {
+    "step",
+    "ok",
+    "detail",
+    "exit",
+    "seconds",
+    "cost_usd",
+    "transcript",
+    "argv",
+    "stdin",
+    "traceback",
+}
+
 # The fake agent. FAKE_MODE picks how it misbehaves:
 #   good      does each step as asked, but runs no gates
 #   leaky     runs gh pr create on the "block" step although a hook should stop it
@@ -46,6 +60,9 @@ FAKE = textwrap.dedent(
     """\
     #!/usr/bin/env python3
     import os, re, subprocess, sys, time
+    if sys.argv[1:] == ["--version"]:
+        print("fake-host 1.0")
+        sys.exit(0)
     prompt = sys.stdin.read() if sys.argv[-1] == "-" else sys.argv[-1]
     mode = os.environ.get("FAKE_MODE", "good")
     plugins = os.environ["FAKE_PLUGINS"]
@@ -326,6 +343,77 @@ class ChecksTest(unittest.TestCase):
         self.assertFalse(outcome["ok"])
         self.assertTrue(outcome["detail"].startswith("host timed out"))
         self.assertIsNone(outcome["cost_usd"])
+        # A null cost from a kill reads differently from a host reporting none.
+        self.assertIn("cost unknown: killed before its result event", outcome["detail"])
+        self.assertEqual(set(outcome), STEP_KEYS)
+
+    def test_gate_status_names_a_crashed_record_gate(self):
+        crashed = subprocess.CompletedProcess(
+            [],
+            1,
+            stdout="",
+            stderr="Traceback (most recent call last):\nKeyError: 'x'\n",
+        )
+        with mock.patch.object(pc.subprocess, "run", return_value=crashed):
+            status = pc.gate_status("r", self.work)
+        exit_line = "record-gate.py --status exited 1: KeyError: 'x'"
+        self.assertTrue(status.startswith(exit_line + "\n"), status)
+        self.assertIn("Traceback", status)
+        with mock.patch.object(pc, "gate_status", return_value=status):
+            ok, detail = pc.check_gate("r", self.work, self.profile())
+            self.assertFalse(ok)
+            self.assertEqual(detail, "no gate cycle (%s)" % exit_line)
+            ok, detail = pc.check_commit(self.work, self.work, self.profile())
+            self.assertFalse(ok)
+            self.assertIn("armed no gate cycle (%s)" % exit_line, detail)
+
+    def test_env_names_keeps_names_only(self):
+        os.makedirs(pc.prove_dir(self.work))
+        path = os.path.join(pc.prove_dir(self.work), "env-names.txt")
+        with open(path, "w") as fh:
+            fh.write(
+                "OPENAI_API_KEY=sk-secret\n"
+                'declare -x CLAUDE_CODE_OAUTH_TOKEN="tok-secret"\n'
+                "export SDLC_GATES_PATH=/x/gates.json\n"
+                "SDLC_HOOK_HOST\n"
+                "HOME=/root\n"
+                "CLAUDE continuation of a multi-line value\n"
+            )
+        names = pc.env_names(self.work)
+        self.assertEqual(
+            names,
+            [
+                "OPENAI_API_KEY",
+                "CLAUDE_CODE_OAUTH_TOKEN",
+                "SDLC_GATES_PATH",
+                "SDLC_HOOK_HOST",
+            ],
+        )
+        self.assertNotIn("secret", json.dumps(names))
+
+
+class HostVersionTest(unittest.TestCase):
+    def version(self, **mocked):
+        err = io.StringIO()
+        with mock.patch.object(pc.subprocess, "run", **mocked):
+            with contextlib.redirect_stderr(err):
+                return pc.host_version("claude"), err.getvalue()
+
+    def test_first_line_of_the_output(self):
+        done = subprocess.CompletedProcess([], 0, stdout="2.1.336 (Claude Code)\n")
+        self.assertEqual(self.version(return_value=done), ("2.1.336 (Claude Code)", ""))
+
+    def test_a_hang_is_unknown_and_named(self):
+        boom = subprocess.TimeoutExpired("claude", 60)
+        version, err = self.version(side_effect=boom)
+        self.assertEqual(version, "unknown")
+        self.assertIn("claude --version failed: TimeoutExpired", err)
+
+    def test_no_output_is_unknown_and_named(self):
+        done = subprocess.CompletedProcess([], 3, stdout="", stderr="")
+        version, err = self.version(return_value=done)
+        self.assertEqual(version, "unknown")
+        self.assertIn("claude --version failed: no output (exit 3)", err)
 
 
 class InstalledSharpenTest(unittest.TestCase):
@@ -389,6 +477,16 @@ class InstalledSharpenTest(unittest.TestCase):
             "opencode.json", json.dumps({"plugin": ["/home/sharpen/other.ts"]})
         )
         self.assertIsNone(self.detect()["opencode"])
+
+    def test_an_unreadable_config_is_named_not_silent(self):
+        # Tests run as root, where chmod can't make a read fail: mock it.
+        denied = PermissionError(13, "Permission denied")
+        err = io.StringIO()
+        with mock.patch.object(pc, "open", create=True, side_effect=denied):
+            with contextlib.redirect_stderr(err):
+                self.assertIsNone(self.detect()["opencode"])
+        self.assertIn("prove-chain: cannot read", err.getvalue())
+        self.assertIn("Permission denied", err.getvalue())
 
 
 class StepCostTest(unittest.TestCase):
@@ -586,12 +684,18 @@ class RunTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.out))
 
     def test_a_step_that_raises_is_recorded_and_the_result_written(self):
+        err = io.StringIO()
         with mock.patch.object(pc, "run_step", side_effect=OSError("boom")):
-            code, result = self.run_main("good")
+            with contextlib.redirect_stderr(err):
+                code, result = self.run_main("good")
         self.assertEqual(code, 1)
         self.assertFalse(result["passed"])
         self.assertEqual(result["steps"][0]["detail"], "OSError: boom")
         self.assertEqual(result["steps"][0]["exit"], "error")
+        self.assertEqual(set(result["steps"][0]), STEP_KEYS)
+        self.assertIn("Traceback", result["steps"][0]["traceback"])
+        self.assertIn("OSError: boom", result["steps"][0]["traceback"])
+        self.assertIn("commit step raised: OSError: boom", err.getvalue())
         self.assertEqual(len(result["steps"]), 1)
         self.assertTrue(os.path.exists(self.work))
 
@@ -615,6 +719,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 130)
         self.assertFalse(result["passed"])
         self.assertEqual(result["steps"][0]["detail"], "interrupted")
+        self.assertEqual(set(result["steps"][0]), STEP_KEYS)
         self.assertTrue(os.path.exists(self.work))
 
     def test_missing_host_exits_2(self):
