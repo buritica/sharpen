@@ -47,6 +47,32 @@ async function withoutPython(fn) {
   }
 }
 
+/** Run `fn` with a fake `python3` first on PATH that reads stdin, then runs `body` (shell). */
+async function withFakePython(body, fn) {
+  const dir = tmp("oc-fakepy-");
+  writeFileSync(join(dir, "python3"), `#!/bin/sh\ncat >/dev/null\n${body}\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${dir}:${path}`;
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+/** Run `fn` and return what it wrote through console.error. */
+async function stderrOf(fn) {
+  const lines = [];
+  const orig = console.error;
+  console.error = (...a) => lines.push(a.join(" "));
+  try {
+    await fn();
+  } finally {
+    console.error = orig;
+  }
+  return lines;
+}
+
 /** The gates recorded for `branch` in the test's store. */
 function gatesOf(branch) {
   if (!existsSync(gatesPath)) return {};
@@ -217,6 +243,35 @@ test("sdlc: a failed commit arms nothing, and says so", async () => {
   assert.ok(!store.includes("feature/failed"));
 });
 
+test("sdlc: auto-init output follows Claude Code's PostToolUse rules", async () => {
+  const h = await hooks("sdlc", makeRepo("feature/postuse"));
+  const run = async (body) => {
+    const out = { title: "", output: "done", metadata: { exit: 0 } };
+    await withFakePython(body, () =>
+      h["tool.execute.after"]({ ...call("bash"), args: { command: "git commit -m x" } }, out),
+    );
+    return out.output;
+  };
+  // Exit 0 stderr is debug-log only on Claude Code: dropped here.
+  assert.equal(await run("echo '[gate] auto-init: pre-push hook not installed' >&2; exit 0"), "done");
+  // Exit 2 stderr is shown to the model, and so is a stdout systemMessage.
+  assert.equal(await run("echo 'look at this' >&2; exit 2"), "done\n\n[sharpen] look at this");
+  assert.equal(await run(`echo '{"systemMessage": "for the user"}'; exit 0`), "done\n\n[sharpen] for the user");
+});
+
+test("sdlc: plugin init and session.idle log when their script can't run", async () => {
+  const repo = makeRepo("feature/quietfail");
+  const lines = await stderrOf(() =>
+    withFakePython("exit 1", async () => {
+      const h = await hooks("sdlc", repo);
+      await h.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+    }),
+  );
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^\[sharpen\] session-start\.py could not run \(.+\), so the capability manifest was not written\.$/);
+  assert.match(lines[1], /^\[sharpen\] sweep-skill-receipts\.py could not run \(.+\), so gates may not have been recorded from receipts \(check the gate status\)\.$/);
+});
+
 test("sdlc: non-commit bash output is left alone", async () => {
   const h = await hooks("sdlc", makeRepo("feature/g"));
   const out = { title: "", output: "x", metadata: { exit: 0 } };
@@ -251,7 +306,18 @@ test("sdlc: a gate script that can't run lets bash through, and says so", async 
     await h["tool.execute.before"](call("bash", "c9"), bashArgs("gh pr create --fill"));
     await h["tool.execute.after"]({ ...call("bash", "c9"), args: { command: "gh pr create --fill" } }, out);
   });
-  assert.match(out.output, /^ok\n\n\[sharpen\] enforce-sdlc-gates\.py could not run \(exit 1\), so this call was not checked/);
+  assert.match(out.output, /^ok\n\n\[sharpen\] enforce-sdlc-gates\.py could not run \(.+\), so this call was not checked\.$/);
+});
+
+test("sdlc: a record-gate call neither gate script could check says so twice", async () => {
+  const h = await hooks("sdlc", makeRepo("feature/nopy2"));
+  const command = `python3 ${RECORD} --record grumpy-review`;
+  const out = { title: "", output: "ok", metadata: { exit: 0 } };
+  await withoutPython(async () => {
+    await h["tool.execute.before"](call("bash", "c10"), bashArgs(command));
+  });
+  await h["tool.execute.after"]({ ...call("bash", "c10"), args: { command } }, out);
+  assert.match(out.output, /enforce-sdlc-gates\.py could not run .*\n\n\[sharpen\] block-direct-gate-record\.py could not run/s);
 });
 
 // --- guardrails --------------------------------------------------------------
@@ -273,7 +339,7 @@ test("guardrails: a guard that can't run lets the commit through, and says so", 
     await h["tool.execute.before"](call("bash", "c8"), bashArgs(command));
   });
   await h["tool.execute.after"]({ ...call("bash", "c8"), args: { command } }, out);
-  assert.match(out.output, /^ok\n\n\[sharpen\] the main-branch guard could not run \(exit 1: .*\), so this command was not checked\.$/s);
+  assert.match(out.output, /^ok\n\n\[sharpen\] _block-main-commits\.py could not run \(.+\), so this call was not checked\.$/);
 });
 
 test("guardrails: commit on a feature branch, or an unprotected repo, is allowed", async () => {

@@ -22,6 +22,11 @@
  * on Claude Code the braced inner name is filled in when the skill loads.
  * See docs/hosts.md.
  *
+ * Only exit 2 denies. A guard that can't give a verdict (no `python3`, a
+ * crash, a timeout) lets the command through, with a notice to the user and
+ * on the tool's result that it was not checked, the same on every host
+ * (docs/hosts.md, "When a hook can't run").
+ *
  * Node stdlib only.
  */
 
@@ -31,9 +36,11 @@ import type {
   ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_ROOT, runGuard } from "./lib/run-hook";
+import { PLUGIN_ROOT, denyReason, notChecked, runHook, withNotes } from "./lib/run-hook";
 
 process.env.GUARDRAILS_PLUGIN_ROOT = PLUGIN_ROOT;
+
+const GUARD = "_block-main-commits.py";
 
 async function guardConfirmation(
   reason: string,
@@ -54,16 +61,34 @@ async function guardConfirmation(
 }
 
 export default function (pi: ExtensionAPI) {
+  // Not-checked notices waiting for their call's tool_result, by toolCallId.
+  // ponytail: an entry leaks when a later extension blocks the call, so tool_result never fires; bound the map if one session's blocked calls reach the thousands
+  const unchecked = new Map<string, string>();
+
   pi.on("tool_call", async (event, ctx) => {
     if (!isToolCallEventType("bash", event)) return;
     // Cheap pre-filter before spawning python: only git commit/push can touch
     // a protected branch. Over-matching only costs a spawn; never skip a real one.
     const command = event.input.command;
     if (!/\bgit\b/.test(command) || !/(commit|push)\b/.test(command)) return;
-    const { exitCode, reason } = await runGuard(command, ctx.cwd);
-    if (exitCode !== 0) {
-      return guardConfirmation(reason, ctx);
+    const r = await runHook(
+      GUARD,
+      { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: ctx.cwd },
+      ctx.cwd,
+    );
+    if (r.denied) return guardConfirmation(denyReason(r), ctx);
+    if (r.failure) {
+      const note = notChecked(GUARD, r);
+      ctx.ui.notify(note, "warning");
+      unchecked.set(event.toolCallId, note);
     }
     return;
+  });
+
+  pi.on("tool_result", async (event) => {
+    const note = unchecked.get(event.toolCallId);
+    if (!note) return;
+    unchecked.delete(event.toolCallId);
+    return withNotes(event, [note]);
   });
 }

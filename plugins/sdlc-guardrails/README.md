@@ -63,6 +63,10 @@ its exit code back to a pi decision:
   (print/rpc/json) mode has no human to ask, so it **fails closed** and blocks.
 - `SDLC_ALLOW_MAIN=1` on the command itself still bypasses, exactly as in
   Claude.
+- a guard that can't run (no `python3`, a crash, past its `hooks.json`
+  timeout) lets the command through with a notice that it was not checked,
+  the same contract as every host
+  ([`docs/hosts.md`](../../docs/hosts.md#when-a-hook-cant-run)).
 
 Install as a pi package (`pi install git:...sharpen --dir plugins/sdlc-guardrails`,
 or via the top-level bundle). The extension exports `GUARDRAILS_PLUGIN_ROOT` into

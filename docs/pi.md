@@ -36,10 +36,10 @@ install. The bundle's version is sdlc's version, so it moves whenever sdlc does.
 | Claude hook | pi event | adapter action |
 |---|---|---|
 | `SessionStart` | `session_start` | run `session-start.py` (writes `capabilities.pi.json`; the extension exports `SHARPEN_HOST=pi`) |
-| `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` then `block-direct-gate-record.py`; block on non-zero exit |
-| `PreToolUse` MCP PR tools | `tool_call` (any tool named `*create_pull_request` / `*create_merge_request`; pi has no built-in MCP, so this sees an MCP tool only when an extension registers it as its own pi tool, e.g. pi-mcp-extension's `mcp_<server>_create_pull_request` in direct mode. An adapter that routes every call through one proxy tool is not seen; the git pre-push floor covers it) | run `enforce-sdlc-gates.py` with the real tool name and input; block on non-zero exit |
-| `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; surface its notice |
-| `PreToolUse` Bash (guardrails) | `tool_call` (bash) | run `hooks/_block-main-commits.py`; block on non-zero exit |
+| `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` then `block-direct-gate-record.py`; block on exit 2 |
+| `PreToolUse` MCP PR tools | `tool_call` (any tool named `*create_pull_request` / `*create_merge_request`; pi has no built-in MCP, so this sees an MCP tool only when an extension registers it as its own pi tool, e.g. pi-mcp-extension's `mcp_<server>_create_pull_request` in direct mode. An adapter that routes every call through one proxy tool is not seen; the git pre-push floor covers it) | run `enforce-sdlc-gates.py` with the real tool name and input; block on exit 2 |
+| `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; append its exit-2 stderr and any `systemMessage` to the tool result and `ctx.ui.notify` them; drop exit-0 stderr (Claude Code's debug log) |
+| `PreToolUse` Bash (guardrails) | `tool_call` (bash) | run `hooks/_block-main-commits.py`; block on exit 2 |
 | `PostToolUse` Skill | — | **no pi equivalent** (pi has no `Skill` tool); not needed, gates record from receipts |
 | `Stop` | `agent_end` | run `sweep-skill-receipts.py`: record every skill gate whose grumpy receipt is on disk; never blocks |
 
@@ -59,8 +59,24 @@ only a human can override. pi replicates this with `ctx.ui.confirm`:
 
 The deny contract is unchanged from Claude: exit code `2` = deny, reason on
 stderr, a `{"permissionDecision":"deny",...}` envelope on stdout. The adapter
-maps `exitCode !== 0` → block, and surfaces an allow-time
-`{"systemMessage":...}` caveat via `ctx.ui.notify`.
+maps exit 2 → block, and surfaces an allow-time `{"systemMessage":...}` caveat
+via `ctx.ui.notify` and on the tool result, since a headless session has no
+user to show it to.
+
+**A script that can't run doesn't block.** If `python3` is missing, or a
+script crashes or runs past its `hooks.json` timeout, the call goes ahead. The
+user gets a `ctx.ui.notify` warning that it was not checked, and the same
+notice, prefixed `[sharpen]`, is appended to the tool's result, where a
+headless session's model reads it. When the tool returned `structuredContent`
+(an MCP PR tool's URL and number), the patch carries it through, since pi
+drops it from a patch that replaces `content` without it. pi hands a
+programmatic caller (a code-mode script) `structuredContent` instead of the
+text when both are present, so such a caller never sees the `[sharpen]` note;
+only the model and the user do. `session_start` and
+`agent_end` have no tool result, so a script there that can't run gets the
+`ctx.ui.notify` warning only. This is the contract on every host; see
+[When a hook can't run](hosts.md#when-a-hook-cant-run), which also covers what
+failing open costs.
 
 **Headless deny is intentionally quiet.** In print/rpc/json mode a blocked
 tool call returns `{block:true, reason, terminate:true}` and the turn ends
@@ -115,6 +131,12 @@ Codex port was checked by hand: a real repo with an incomplete gate cycle, a
 `gh pr create` tool call (blocked headless; in the TUI the human can override
 or uphold), a hand-stamped skill gate (blocked), and a first commit (arms a
 cycle), plus the guardrails extension on protected and unprotected branches.
+It also pins the shared runner's contract: only exit 2 denies, while no
+`python3`, a missing script, a crash and a timeout each let the call through
+with a notice on the tool result (keeping its `structuredContent`), each
+script's timeout matches `hooks/hooks.json`, and auto-init's output follows
+Claude Code's PostToolUse rules (the cycle-armed notice reaches the tool
+result).
 Each extension loads against a stub pi API (`scripts/tests/pi/pi-stub.mjs`,
 the two runtime type guards the extensions call) and spawns the real python
 hooks, so a payload the scripts can't read fails as a wrong decision.

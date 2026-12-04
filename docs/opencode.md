@@ -76,7 +76,7 @@ Confirmed live on OpenCode 1.19.6 (see [What was verified](#what-was-verified)):
 | `SessionStart` | plugin init (once per project directory) | Runs `session-start.py`, which writes `.sharpen/data/capabilities.opencode.json` |
 | `PreToolUse` Bash | `tool.execute.before`, tool `bash` | Runs `enforce-sdlc-gates.py` and `block-direct-gate-record.py`, and throws on a deny |
 | `PreToolUse` MCP | `tool.execute.before`, tool `<server>_create_pull_request` or `_create_merge_request` | Runs `enforce-sdlc-gates.py`, and throws on a deny |
-| `PostToolUse` Bash | `tool.execute.after`, tool `bash` | Runs `auto-init-gate-cycle.py`, and appends its notice to the tool output |
+| `PostToolUse` Bash | `tool.execute.after`, tool `bash` | Runs `auto-init-gate-cycle.py`, and appends its exit-2 stderr and any `systemMessage` to the tool output; exit-0 stderr is dropped, as Claude Code keeps it in its debug log |
 | `Stop` | `event`, type `session.idle` | Runs `sweep-skill-receipts.py` |
 | `PostToolUse` Skill | none | Not needed: gates 2 to 6 record from grumpy receipts |
 
@@ -88,10 +88,15 @@ hooks can't ask for one, and a background agent like Inspect's has nobody to
 ask. A person who wants to skip the gate runs the command themselves.
 
 **A script that can't run doesn't block.** Only exit 2 is a denial, the same
-contract as on Claude Code. If `python3` is missing or a script crashes, the
-call goes ahead and its output gets a `[sharpen]` notice that it was not
-checked. The gate runs on every bash call, so treating a crash as a denial
-would stop the session's shell entirely.
+contract as on Claude Code. If `python3` is missing, or a script crashes or
+runs past its timeout (the one `hooks/hooks.json` gives it), the call goes
+ahead and its output gets a `[sharpen]` notice that it was not checked. The
+gate runs on every bash call, so treating a crash as a denial would stop the
+session's shell entirely. Plugin init and `session.idle` have no tool output,
+so when `session-start.py` or the receipt sweep can't run, the notice goes to
+stderr as a `[sharpen]` line. See
+[When a hook can't run](hosts.md#when-a-hook-cant-run), which also covers what
+failing open costs.
 
 **Notices go into the tool output.** Claude Code shows a hook's allow-time
 caveat or the "gate cycle armed" notice to the user. A headless OpenCode

@@ -56,6 +56,60 @@ that lacks grumpy still gets a `small-medium` cycle, and the arming message
 names the missing passes, so the choice to install grumpy or re-init as
 `tiny` stays with a person.
 
+## When a hook can't run
+
+Every host uses one contract for the hook scripts. Exit 2 is a denial, and
+nothing else is. Exit 0 allows. Anything else lets the call through with a
+notice that it was not checked: no `python3`, a script that crashes, or one
+that runs past its timeout. The PR gate runs on every shell call, so treating
+a broken hook as a denial would stop the session's shell entirely.
+
+That is a trade-off, not a free win. One bug that makes
+`enforce-sdlc-gates.py` throw on every call turns PR gating off on every host
+at once, and the not-checked notice is the only trace of it: a headless model
+can read past it and open the PR anyway. The git pre-push hook does not close
+that gap by default. It warns about a pushed branch with missing or stale
+gates, and refuses the push only with `git config sharpen.prePush block`, and
+a push is not a PR in any case. Where an ungated PR matters more than a stuck
+shell, set `sharpen.prePush block`.
+
+| Host | Deny | Can't run | Timeout | Where the notice goes |
+|---|---|---|---|---|
+| Claude Code | exit 2 | allowed (hook error) | `hooks/hooks.json` | the transcript |
+| Codex | exit 2 | unverified | `hooks/hooks.json` | unverified |
+| pi | exit 2 | allowed | `hooks/hooks.json`, read by the extension | `ctx.ui.notify`, and appended to the tool result |
+| OpenCode | exit 2 | allowed | `hooks/hooks.json`, read by the plugin | appended to the tool output |
+
+A hook with no tool call to report on (session start, and the end-of-turn
+receipt sweep) still says when it could not run: on pi through
+`ctx.ui.notify`, on OpenCode as a `[sharpen]` line on stderr, which OpenCode's
+log keeps.
+
+After a tool runs, pi and OpenCode show the auto-init hook's output the way
+Claude Code's PostToolUse does. Stderr from exit 2 is for the model, and a
+stdout `systemMessage` is for the user; both are appended to the tool's
+result, since a headless session has no user, and pi also shows them through
+`ctx.ui.notify`. Stderr from exit 0 is debug output that Claude Code keeps in
+its debug log, so the adapters drop it.
+
+pi and OpenCode run the scripts through one runner,
+`extensions/lib/run-hook.ts`, copied into sdlc and sdlc-guardrails. It reads
+each script's timeout from that plugin's `hooks/hooks.json`, so a hook gets the
+same time on every host. The script runs in its own process group, so when
+it runs over the runner kills the group, the `git` it started included, and
+lets go of the pipes: an orphaned child can neither keep writing to the repo
+nor hold a headless host (`pi -p`, an OpenCode sandbox) open after the call
+moved on. The verdict comes from the script's exit code, not from its pipes
+closing: a child it starts and leaves running can't turn an exit-2 deny into
+a timeout, and the runner stops reading output a moment after the exit. It
+also checks that the script and the working directory exist before starting
+`python3`, because `python3 missing.py` exits 2 and would read as a denial,
+and a missing directory fails the spawn with the same error as a missing
+`python3`. Claude Code runs the command
+in `hooks.json` directly, so there a missing script does block; an installed
+plugin ships its scripts, so that only happens to a broken install, and the
+error names the file.
+
 ## No agent at all
 
 With no coding agent, grumpy's `scripts/oneshot.py review` and `oneshot.py

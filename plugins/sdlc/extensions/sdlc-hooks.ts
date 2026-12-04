@@ -22,6 +22,13 @@
  *                        and the agent_end sweep records any receipt on HEAD
  *                        or an ancestor of it.
  *
+ * Only exit 2 denies. A script that can't give a verdict (no `python3`, a
+ * crash, a timeout) lets the call through with a notice that it was not
+ * checked, the same on every host; `runHook` owns that contract and the
+ * timeouts (docs/hosts.md, "When a hook can't run"). The notice goes to the
+ * user through `ctx.ui.notify` and to the model on the tool's result, since a
+ * headless session has no user to show it to.
+ *
  * The gate confirmation: when a PreToolUse hook denies, Claude shows an
  * interactive modal with the reason and lets a human confirm. pi replicates
  * this with `ctx.ui.confirm`. Only an interactive human in the TUI can
@@ -46,7 +53,7 @@ import type {
   ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { isBashToolResult, isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_ROOT, runHook } from "./lib/run-hook";
+import { PLUGIN_ROOT, notChecked, runHook, withNotes } from "./lib/run-hook";
 
 // Let SKILL.md `${SDLC_PLUGIN_ROOT:-...}/scripts/...` references run under
 // pi's bash tool (its spawned shells inherit process.env), and declare the host.
@@ -83,9 +90,16 @@ async function gateConfirmation(
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
 export default function (pi: ExtensionAPI) {
+  // Not-checked notices waiting for their call's tool_result, by toolCallId.
+  // ponytail: an entry leaks when a later extension blocks the call, so tool_result never fires; bound the map if one session's blocked calls reach the thousands
+  const held = new Map<string, string[]>();
+
   // SessionStart: write the capability manifest the gate store reads.
   pi.on("session_start", async (_event, ctx) => {
-    await runHook("session-start.py", {}, ctx.cwd);
+    const out = await runHook("session-start.py", {}, ctx.cwd);
+    if (out.failure) {
+      ctx.ui.notify(notChecked("session-start.py", out, "the capability manifest was not written"), "warning");
+    }
   });
 
   // PreToolUse: block every PR path (see pr_paths.py) until gates pass, and block direct
@@ -108,9 +122,11 @@ export default function (pi: ExtensionAPI) {
       cwd: ctx.cwd,
     };
 
+    const notes: string[] = [];
     // enforce-sdlc-gates.py: block an ungated PR on any path.
+    // ponytail: pi preflights parallel tool calls one at a time, so a hung gate script stalls a batch by its timeout per call; skip the rest of the batch after one timeout if a batch is ever seen waiting more than 30s
     const enforce = await runHook("enforce-sdlc-gates.py", payload, ctx.cwd);
-    if (enforce.exitCode !== 0) {
+    if (enforce.denied) {
       return gateConfirmation(
         enforce.stderr,
         "SDLC gate incomplete — block PR?",
@@ -118,12 +134,14 @@ export default function (pi: ExtensionAPI) {
         ctx,
       );
     }
+    // ponytail: the not-checked notice lives only in this session's notify and tool result; persist it under .sharpen/data if an ungated PR is ever traced to a gate that couldn't run
+    if (enforce.failure) notes.push(notChecked("enforce-sdlc-gates.py", enforce));
 
     // block-direct-gate-record.py: block manual stamping of skill-gated gates.
     // Mirror its own cheap pre-filter so we don't spawn python on every Bash call.
     if (bash && /record-gate|auto-record-skill-gate/.test(bash.input.command)) {
       const direct = await runHook("block-direct-gate-record.py", payload, ctx.cwd);
-      if (direct.exitCode !== 0) {
+      if (direct.denied) {
         return gateConfirmation(
           direct.stderr,
           "Direct gate recording blocked",
@@ -131,33 +149,50 @@ export default function (pi: ExtensionAPI) {
           ctx,
         );
       }
+      if (direct.failure) notes.push(notChecked("block-direct-gate-record.py", direct));
     }
 
-    if (enforce.systemMessage) ctx.ui.notify(enforce.systemMessage, "info");
+    for (const n of notes) ctx.ui.notify(n, "warning");
+    // Claude Code shows a systemMessage to the user; a headless session has
+    // none, so the model gets it on the result too.
+    if (enforce.systemMessage) {
+      ctx.ui.notify(enforce.systemMessage, "info");
+      notes.push(enforce.systemMessage);
+    }
+    if (notes.length) held.set(event.toolCallId, notes);
     return;
   });
 
   // Stop (Claude) -> agent_end (pi): record skill gates whose grumpy receipts
   // are already on disk, in case a pass's final `record-gate.py --verify` was
-  // skipped. Never blocks; a notice only when something recorded.
+  // skipped. Never blocks; a notice only when something recorded, or when the
+  // sweep could not run (then a gate that should have recorded may not have).
   pi.on("agent_end", async (_event, ctx) => {
     const out = await runHook(
       "sweep-skill-receipts.py",
       { hook_event_name: "Stop", host: "pi", cwd: ctx.cwd },
       ctx.cwd,
     );
+    if (out.failure) {
+      ctx.ui.notify(notChecked("sweep-skill-receipts.py", out, "gates may not have been recorded from receipts (check the gate status)"), "warning");
+    }
     if (out.systemMessage) ctx.ui.notify(out.systemMessage, "info");
   });
 
   // PostToolUse Bash: auto-init a gate cycle on the first commit to a branch.
+  // Also hands the model the not-checked notices tool_call held for this call.
   pi.on("tool_result", async (event, ctx) => {
-    if (!isBashToolResult(event)) return;
+    const notes = held.get(event.toolCallId) ?? [];
+    held.delete(event.toolCallId);
+    const done = () => (notes.length ? withNotes(event, notes) : undefined);
+    if (!isBashToolResult(event)) return done();
     const command = event.input.command as string;
     // Conservative pre-filter: never skip a real commit. `git -C <wt> commit`,
     // `git commit`, aliases (`ci`), all match; over-matching only costs a
     // wasted python spawn on a near-commit, under-matching would ship an
     // ungated branch.
-    if (!/\bgit\b/.test(command) || !/commit|\bci\b/.test(command)) return;
+    if (!/\bgit\b/.test(command) || !/commit|\bci\b/.test(command)) return done();
+    // ponytail: runHook ignores ctx.signal, so Esc during a slow auto-init waits out its hooks.json timeout; pass the signal through if Esc is ever reported not cancelling a commit's result
     const out = await runHook(
       "auto-init-gate-cycle.py",
       {
@@ -169,6 +204,23 @@ export default function (pi: ExtensionAPI) {
       },
       ctx.cwd,
     );
-    if (out.stderr.trim()) ctx.ui.notify(out.stderr.trim(), "warning");
+    // As Claude Code's PostToolUse: exit 2's stderr is for the model (here also
+    // the user), exit 0's stderr is debug-log only and dropped, and a stdout
+    // systemMessage is for the user (here also the model, for headless runs).
+    const surfaced = out.failure
+      ? notChecked("auto-init-gate-cycle.py", out, "a gate cycle may not have been armed (check the gate status)")
+      : out.denied
+        ? out.stderr.trim()
+        : "";
+    const shown: [string, "warning" | "info"][] = [
+      [surfaced, "warning"],
+      [out.systemMessage ?? "", "info"],
+    ];
+    for (const [msg, level] of shown) {
+      if (!msg) continue;
+      ctx.ui.notify(msg, level);
+      notes.push(msg);
+    }
+    return done();
   });
 }
