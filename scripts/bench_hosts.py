@@ -356,7 +356,7 @@ _CLAUDE_TOKEN_KEYS = (
 # none is a broken measurement, not a host that can't say.
 USAGE_HOSTS = {"claude", "oneshot", "opencode"}
 # Claude Code's per-subagent aliases: a model the analysis role can be pinned to.
-CLAUDE_ALIASES = ("haiku", "sonnet", "opus")
+CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
 
 
 def _count(v):

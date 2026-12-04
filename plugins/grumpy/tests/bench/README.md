@@ -183,12 +183,11 @@ OpenAI; it is planted toy code, but say so if that matters where you run it.
 
 ## Cost
 
-<!-- ponytail: no cost figures for `single` yet; add them when a bench run records --mode single on the replays -->
-Nine cases: five for review, two for imagine, and two real-size replays that run both.
+Eleven cases: five for review, two for imagine, and four real-size replays that run both.
 `run --pass all` with the default three repeats is 33 headless sessions per host, model
 and mode, so a two-model, two-mode eval is 132. The replays are where the money goes: on
-Claude Code a toy case costs about $0.15 per run, a replay $0.30 to $0.50 inline and $1.30
-to $5.30 fanned out (single runs, 2026-11-23). `--cases` and `--repeat 1` give a
+Claude Code a toy case costs about $0.15 per run, a review of a replay $0.50 to $1.40
+single and $1.40 to $4.80 fanned out (2026-12-04). `--cases` and `--repeat 1` give a
 quick check. On `oneshot` a run is API calls rather than a session: eight per review run
 (seven aspects and an aggregation) and six per imagine run (five simulations and an
 aggregation), each carrying the diff and the changed files, so `--pass all` with three
@@ -208,7 +207,7 @@ Before you run it:
 - **On Claude Code, `--model` is the model review's passes run on, in every mode.**
   Inline, the session runs the passes itself, so they run on `--model`. Fanned out,
   review dispatches them on `models.yaml`'s `analysis` role, so when `--model` is a
-  Claude Code alias (`haiku`, `sonnet`, `opus`) the bench pins `analysis` to it too, and
+  Claude Code alias (`haiku`, `sonnet`, `opus`, `fable`) the bench pins `analysis` to it too, and
   `@sonnet/fanout` means sonnet passes. With a full model id nothing is pinned and
   fanned-out passes follow `models.yaml`. `--analysis` overrides the pin for every run
   (to compare a session model against a fixed pass model, say). Each run records the
@@ -230,8 +229,10 @@ Before you run it:
 | `imagine-first-deploy` | imagine | A NOT NULL column with no default, no down migration, code that breaks if it deploys before the migration, a crash on a missing account. |
 | `replay-declared-commands` | both | A real sharpen layer (PR 57's first commit, a 16 KB diff): the gate starts running the commands AGENTS.md declares. Planted: the six issues that layer's own review and imagine found and its next two commits fixed (gate.md's root and monorepo handling, silent fallbacks in the parser, a sibling import). |
 | `replay-oneshot-imagine` | both | A real sharpen layer (PR 71 as its review saw it, a 120 KB diff): the no-agent path runs imagine. Planted: the ten issues its review and imagine found and its next two commits fixed. |
+| `replay-install-opencode` | both | A real sharpen layer (PR 78's first commit, an 18 KB diff): `install-opencode.py` writes plugin paths into `opencode.json`. Planted: the nine issues its simplify, review and imagine found and its next three commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, escaped non-ASCII, a traceback and a leftover temp file on a failed write, unused parameters, a setup user mismatch in the docs). |
+| `replay-fix-stage` | both | A real sharpen layer (PR 73's first commit, an 18 KB diff): `/grumpy:fix` picks its own receipt stage. sdlc's `gate_store.py` rides along unchanged, because the stage has to agree with its `determine_gate`. Planted: the three issues its review and imagine found and its next two commits fixed. |
 
-Both replays' acceptable lists hold real issues later runs found that the layer didn't
+The replays' acceptable lists hold real issues later runs found that the layer didn't
 fix. The replays are scored against the union of what review and imagine found, so a pass's
 recall there is lower than on a toy case by design: compare runs against each other, not
 against 100%. They carry only the files the layer changed (and, for the first, the module

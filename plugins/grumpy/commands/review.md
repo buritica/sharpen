@@ -155,11 +155,10 @@ roughly 1,500 diff lines) runs **single**: every aspect in one agent, one
 after another. A larger diff runs **fanout**: one agent per aspect. `--single`
 or `--fanout` overrides the rule. Most of a pass's cost is the agent reading
 the repository around the diff, not the diff itself; one agent reads it once, fanout
-once per aspect. Versus one session doing every aspect (CHANGELOG 2.20.0), fanout
-cost 3-4x, found 15-25 points more planted issues on real-size replays, and raised
-blocking noise from ~1 to 5-11 per run. Single, measured on the same replays
-(2026-11-24), cost $0.45-1.46 per run against fanout's $2.30-4.81, with about a third of
-the noise and 15-27 points less recall. Say which mode ran, and why, in the report's `_Model:_` line.
+once per aspect. With the "how to look" list in the template below (CHANGELOG 2.22.0,
+four real-size replays, 2026-12-04), single found 64% of planted issues at $0.81 a run
+with 3.8 false blockers; fanout found 68% at $1.96 with 6.8. Say which mode ran, and
+why, in the report's `_Model:_` line.
 
 **If your harness supports spawning independent subagents** (a task/agent
 dispatch primitive that runs separately from this conversation):
@@ -228,6 +227,28 @@ Review these changes focusing on [ASPECT] (base: [DIFF_BASE]):
 
 Do not run git commands to re-fetch the diff — use what is provided above.
 
+How to look (the diff alone hides most of what breaks):
+
+- Read every changed file in full, not just its hunks, and search the
+  repository for what depends on the changed code: callers of a changed
+  function, readers of a changed file, flag, exit code, environment variable
+  or output format, and the docs that describe it. A change is wrong when it
+  disagrees with anything that consumes it, even outside the diff.
+- For each changed function, script step or documented claim, walk these
+  questions and keep every answer that names a concrete failure:
+  - Inputs: empty, missing, malformed, the wrong type or shape, duplicated,
+    differently cased or encoded, larger than expected.
+  - Environment: run from another directory or by another user, a missing
+    or older tool or sibling component, another platform or host.
+  - State: a file that is a link, read-only, partly written, left over from
+    an earlier run or a failed one, or written by two runs at once.
+  - Failure paths: what happens on each error, what the user sees, whether
+    the exit code and message match the rest of the tool, what is lost or
+    swallowed.
+  - Claims: does every comment, docstring, help text and doc line still say
+    what the code now does?
+  - Leftovers: parameters, branches, imports or exports nothing uses.
+
 You are reporting to another agent, not a human — skip prose, headers, and
 persona voice in your findings. Return ONE line per finding, nothing else,
 in this exact pipe-delimited format:
@@ -253,7 +274,9 @@ Example:
 CRIT|client.ts:142|swallows the network error, retry never fires|fact|errors
 NOTE|client.ts:88|this abstraction feels wrong for a single call site|judgment|simplify
 
-Prefer ~15 high-confidence lines over 50 speculative ones. If an area is
+Prefer ~15 high-confidence lines over 50 speculative ones. One line per distinct problem: when one spot has two
+things wrong (two failure modes, or a bug and a missing test), write two
+lines. If an area is
 healthy, do not emit a line for it — silence means "nothing found," you do
 not need a line saying so (a single-mode `DONE|<ASPECT>` line is the one
 exception). Do not invent problems. No other output — no
@@ -269,7 +292,7 @@ Serious finding must be fixed, since fix treats an untagged Serious bullet as
 
 ## Audit discipline
 
-Each agent returns raw pipe-delimited lines, not prose — the persona voice and human-facing formatting happen exactly once, when you render the Step 4 report from these lines. A line's free-text field can itself legitimately contain a `|` (a shell pipe, a regex `a|b`), so parse outside-in — SEVERITY and file:line as the first two fields from the left, FACT and ASPECT as the last two from the right, everything remaining in the middle is the text — rather than a flat split that would shift fields on an embedded pipe. If an agent's entire response doesn't look like pipe lines at all (e.g. it ignored the format and returned prose/markdown despite instructions), treat the whole response as errored rather than trying to salvage individual lines from it, and note in the report that agent's section needed manual review — don't silently drop it. Under single, salvage nothing from such a response either: an aspect without its `DONE|<ASPECT>` line (prose, a cut-off response, a skipped aspect) was not reviewed, whatever lines it left, and reruns per Step 3. An aspect still unreviewed after that makes this a partial review: name the unreviewed aspects in the `_Model:_` line and the verdict, and write no receipt. `DONE|` lines are not findings. When aggregating: assign the correct severity tier (🚨/⚠️/🤔) from each line's SEVERITY field, dedup overlapping findings from different agents (same file:line, or line numbers within a few lines of each other pointing at the same construct, + similar description — when in doubt, prefer merging over duplicating), and drop any individual line missing a `file:line` or that still doesn't resolve to all 5 fields after outside-in parsing. When two agents disagree on SEVERITY/FACT/ASPECT for what you judge to be the same finding, keep the higher severity and list both ASPECT tags. Signal over volume — a healthy area gets one sentence, or none.
+Each agent returns raw pipe-delimited lines, not prose — the persona voice and human-facing formatting happen exactly once, when you render the Step 4 report from these lines. A line's free-text field can itself legitimately contain a `|` (a shell pipe, a regex `a|b`), so parse outside-in — SEVERITY and file:line as the first two fields from the left, FACT and ASPECT as the last two from the right, everything remaining in the middle is the text — rather than a flat split that would shift fields on an embedded pipe. If an agent's entire response doesn't look like pipe lines at all (e.g. it ignored the format and returned prose/markdown despite instructions), treat the whole response as errored rather than trying to salvage individual lines from it, and note in the report that agent's section needed manual review — don't silently drop it. Under single, salvage nothing from such a response either: an aspect without its `DONE|<ASPECT>` line (prose, a cut-off response, a skipped aspect) was not reviewed, whatever lines it left, and reruns per Step 3. An aspect still unreviewed after that makes this a partial review: name the unreviewed aspects in the `_Model:_` line and the verdict, and write no receipt. `DONE|` lines are not findings. When aggregating: assign the correct severity tier (🚨/⚠️/🤔) from each line's SEVERITY field, dedup overlapping findings from different agents (same file:line, or line numbers within a few lines of each other pointing at the same construct, + the same problem — two different failure modes at one spot stay two findings), and drop any individual line missing a `file:line` or that still doesn't resolve to all 5 fields after outside-in parsing. When two agents disagree on SEVERITY/FACT/ASPECT for what you judge to be the same finding, keep the higher severity and list both ASPECT tags. Signal over volume — a healthy area gets one sentence, or none.
 
 ## Step 4: Aggregate and Deliver the Verdict
 

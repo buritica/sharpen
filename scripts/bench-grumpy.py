@@ -12,7 +12,7 @@ runs in CI, and results land in the gitignored .sharpen/bench/.
                         [--mode auto|inline|single|fanout[,...]]
                         [--provider openai|compatible]
                         [--cases a,b] [--repeat N] [--invoke native|inline]
-                        [--analysis haiku|sonnet|opus]
+                        [--analysis haiku|sonnet|opus|fable]
                         [--cmd TEMPLATE] [--timeout S] [--out DIR] [--keep]
     bench-grumpy.py score REPORT --case NAME
     bench-grumpy.py rescore RESULTS.json
@@ -1249,7 +1249,7 @@ def main(argv=None):
     p.add_argument("--repeat", type=int, default=3, help="runs per case (default 3)")
     p.add_argument(
         "--analysis",
-        choices=["haiku", "sonnet", "opus"],
+        choices=["haiku", "sonnet", "opus", "fable"],
         default=None,
         help="pin models.yaml's analysis role (review's subagent passes, single or fanout, on Claude Code; not oneshot); default: --model when it is a Claude Code alias",
     )

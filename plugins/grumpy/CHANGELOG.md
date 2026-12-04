@@ -3,6 +3,34 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.22.0 — review looks past the diff
+
+Every review agent's prompt (single, fanout, inline alike) gains a "how to look" list:
+read each changed file in full and search for what consumes the changed code, then walk
+inputs, environment, state, failure paths, claims and leftovers for each change. It also
+asks for one line per distinct problem, and aggregation no longer merges two different
+failure modes found at one spot. The ~15-line cap stays: dropping it raised noise and
+didn't raise recall.
+
+Measured on four real-size replays (28 planted issues; two of the replays are new in this
+release), Claude Code 2.1.336, Sonnet session, Opus review agent, 2026-12-04:
+
+| Review | Runs | Recall | False blockers per run | Cost per run |
+| --- | --- | --- | --- | --- |
+| single, 2.21.0 prompt | 20 | 52% | 2.2 | $0.66 |
+| single, this prompt | 20 | 64% | 3.8 | $0.81 |
+| fanout, 2.21.0 prompt | 12 | 68% | 6.8 | $1.96 |
+| single, Fable 5.2 agent | 12 | 56% | 2.8 | $1.03 |
+| three agents (correctness, tests, prose) | 10 | 55% | 5.4 | $1.24 |
+| single, this prompt without the cap | 22 | 59% | 5.0 | $0.86 |
+
+Single stays the default for diffs up to 60,000 characters and `analysis` stays Opus.
+Single with this prompt comes within about 4 points of fanout's recall, at 40% of the
+cost and about half the false blockers. Scores move 10 to 30 points between repeats of
+one case, so read the gaps under 5 points as ties. "False blockers" counts findings
+outside a case's key; several were real issues the key doesn't list. Two of the fanout
+runs went inline despite `--fanout`, and are counted under fanout. Nothing to do on upgrade.
+
 ## 2.21.0 — OpenCode support
 
 grumpy ships an OpenCode plugin, `opencode/grumpy.ts`, for OpenCode and Ramp's Inspect.

@@ -50,6 +50,8 @@ roles:
     codex: gpt-6.2-astra
     openai: gpt-6.2-astra
   analysis:     # review's finding passes, audit's dimension reviews, the top rung of fix's ladder
+                # fable (Fable 5.2) measured for review on 2026-12-04: about +4 points of recall over opus
+                # at 1.6x the cost, inside run-to-run noise, so opus stays (CHANGELOG 2.22.0)
     claude: claude-opus-5-5
     native: opus
     codex: gpt-6.2-astra
