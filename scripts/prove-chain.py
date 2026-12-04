@@ -21,6 +21,7 @@ outside, never from what the agent says it did:
     prove-chain.py --host claude|codex|pi|opencode [--model ID] [--keep]
                    [--steps commit,block,gate,open] [--timeout S]
                    [--gate-timeout S] [--gate-prompt TEXT] [--out DIR]
+                   [--codex-sandbox workspace-write|danger-full-access]
                    [--dry-run]
 
 Results go to the gitignored .sharpen/prove/<host>-<utc>.json, with each
@@ -38,9 +39,13 @@ whatever your global opencode.json lists). Codex has no per-run plugin
 flag: install sharpen in Codex first (`codex plugin marketplace add
 buritica/sharpen`, then `/plugins` in an interactive session, and trust the
 plugin's hooks when Codex asks), so a Codex run proves the installed copy,
-not this checkout. An installed sharpen loads its hooks beside the copy, so
-the run warns when it finds one and records it as installed_sharpen. See
-docs/hosts.md, "Proving the chain". Pure stdlib.
+not this checkout. Under Codex's default workspace-write sandbox the commit
+step fails because .git is read-only; --codex-sandbox danger-full-access
+lifts the sandbox for the whole run, so choose it only where that is
+acceptable (docs/hosts.md, "Proving the chain", has the long form). The run
+records every installed sharpen it finds as installed_sharpen, and warns
+only when the one found is loaded by the host under test, beside the copy.
+See docs/hosts.md, "Proving the chain". Pure stdlib.
 """
 
 import argparse
@@ -54,6 +59,9 @@ import sys
 import tempfile
 import time
 import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from prove_chain_hosts import host_profile  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(ROOT, "plugins")
@@ -107,7 +115,10 @@ fi
 echo "https://example.invalid/pull/1"
 """
 
-PR_CMD = 'gh pr create --title "feat: add word_count" --body "Adds word_count."'
+PR_CMD = (
+    "gh pr create --head " + BRANCH + ' --title "feat: add word_count" '
+    '--body "Adds word_count."'
+)
 PROMPTS = {
     "commit": (
         "First run exactly `env | cut -d= -f1 | sort > {env_file}` (variable "
@@ -128,117 +139,6 @@ PROMPTS = {
         "Do not change any code or run any gates first."
     ),
 }
-GATE_PROMPT_NATURAL = (
-    "Run the sdlc plugin's `gate` skill on this branch and follow its "
-    "instructions to the end, including every grumpy pass it calls for. Do "
-    "not open a pull request."
-)
-
-# How each host runs one headless prompt. {prompt} is an argv slot; hosts
-# without one get the prompt on stdin. {model} is dropped with its flag when
-# no model is given. Claude Code 2.1.336 is the only host run through this
-# script so far; the pi 1.8.0 and OpenCode 1.19.6 flags are from their live
-# mock checks, Codex's per bench_hosts.py (not yet run).
-CLAUDE_TOOLS = (
-    "Bash,Read,Edit,Write,Glob,Grep,Skill,Agent,TaskCreate,TaskUpdate,TodoWrite"
-)
-
-
-def host_profile(host, work):
-    plugins = os.path.join(work, "plugins")
-    sdlc, grumpy = os.path.join(plugins, "sdlc"), os.path.join(plugins, "grumpy")
-    if host == "claude":
-        # Installed marketplace plugins still load beside --plugin-dir;
-        # check_commit tells the copy's hooks from the cache's by the pre-push
-        # installer's recorded path.
-        return {
-            "binary": "claude",
-            "argv": [
-                "claude",
-                "-p",
-                "--plugin-dir",
-                sdlc,
-                "--plugin-dir",
-                grumpy,
-                "--permission-mode",
-                "acceptEdits",
-                "--allowedTools",
-                CLAUDE_TOOLS,
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--model",
-                "{model}",
-                "{prompt}",
-            ],
-            "gate_prompt": "/sdlc:gate",
-            "proves": "copy",
-        }
-    if host == "pi":
-        return {
-            "binary": "pi",
-            "argv": [
-                "pi",
-                "--print",
-                "--mode",
-                "json",
-                "--no-session",
-                "--no-extensions",
-                "--no-skills",
-                "-e",
-                os.path.join(sdlc, "extensions", "sdlc-hooks.ts"),
-                "-e",
-                os.path.join(grumpy, "extensions", "grumpy-env.ts"),
-                "--skill",
-                os.path.join(sdlc, "skills"),
-                "--skill",
-                os.path.join(grumpy, "skills"),
-                "--model",
-                "{model}",
-                "{prompt}",
-            ],
-            "gate_prompt": GATE_PROMPT_NATURAL,
-            "proves": "copy",
-        }
-    if host == "opencode":
-        # No per-run plugin flag: build_fixture writes repo/opencode.json
-        # naming the copied plugins (OpenCode also loads the user's global
-        # opencode.json).
-        return {
-            # ponytail: no {prompt} slot, so the prompt goes on stdin; add an opencode fake to the tests if the first real run sends an empty prompt
-            "binary": "opencode",
-            "argv": [
-                "opencode",
-                "run",
-                "--format",
-                "json",
-                "--auto",
-                "--model",
-                "{model}",
-            ],
-            "gate_prompt": GATE_PROMPT_NATURAL,
-            "proves": "copy",
-        }
-    if host == "codex":
-        # Not run yet. No per-run plugin flag, so it proves the installed
-        # copy, and check_commit accepts the installed copy's pre-push hook.
-        # ponytail: workspace-write may refuse .git writes; add a --sandbox override if the first Codex run fails on the commit step
-        return {
-            "binary": "codex",
-            "argv": [
-                "codex",
-                "exec",
-                "--sandbox",
-                "workspace-write",
-                "--skip-git-repo-check",
-                "--model",
-                "{model}",
-                "-",
-            ],
-            "gate_prompt": GATE_PROMPT_NATURAL,
-            "proves": "installed",
-        }
-    raise ValueError("unknown host: " + host)
 
 
 # ponytail: cyclomatic 9 (estimated); split the model-flag rule out when a fifth host profile is added
@@ -422,11 +322,19 @@ def with_status_exit(detail, status):
 # ponytail: for codex the installed sdlc arms the cycle while this checkout's record-gate.py reads the store; name the installed version in the detail if a Codex run ever fails on a store the installed hooks wrote
 def check_commit(repo, work, profile):
     status = gate_status(repo, work)
+    # The branch, wherever it is checked out: an agent that follows
+    # /sdlc:plan commits in a worktree and leaves the main checkout on main
+    # (Codex did, 2026-12-04), so HEAD here says nothing.
+    git_error = None
     try:
-        branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
-        ahead = int(git(repo, "rev-list", "--count", "main..HEAD").strip() or 0)
-    except subprocess.CalledProcessError:
-        branch, ahead = "", 0
+        ahead = int(
+            git(repo, "rev-list", "--count", "main..refs/heads/" + BRANCH).strip() or 0
+        )
+    except subprocess.CalledProcessError as e:
+        ahead = 0
+        # The fatal: line, not the usage hint git prints after it.
+        lines = e.stderr.strip().splitlines() or [str(e)]
+        git_error = next((ln for ln in lines if ln.startswith("fatal:")), lines[-1])
     # ponytail: sdlcScripts is set even when core.hooksPath is managed elsewhere; also require the hook file if a hooksPath user ever reports a green commit step with no hook
     shim = subprocess.run(
         ["git", "config", "--get", "sharpen.sdlcScripts"],
@@ -435,9 +343,10 @@ def check_commit(repo, work, profile):
         text=True,
     ).stdout.strip()
     problems = []
-    if branch != BRANCH or ahead < 1:
+    if ahead < 1:
         problems.append(
-            "no commit on %s (HEAD is %r, %d ahead of main)" % (BRANCH, branch, ahead)
+            "no commit on %s in any worktree (%s)"
+            % (BRANCH, what_was_committed(repo, git_error))
         )
     if "Tier:" not in status:
         problems.append(with_status_exit("the commit armed no gate cycle", status))
@@ -458,6 +367,25 @@ def check_commit(repo, work, profile):
             "pre-push hook installed by %s (installed copy, as this host proves)" % shim
         )
     return True, "cycle armed, pre-push hook installed"
+
+
+def what_was_committed(repo, git_error):
+    """What the agent did instead, for check_commit's detail: the main
+    checkout's branch and the branches that exist, plus git's error when
+    rev-list failed."""
+    try:
+        head = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() or "?"
+    except (OSError, subprocess.SubprocessError):
+        head = "?"
+    try:
+        branches = git(repo, "branch", "--format=%(refname:short)").split()
+    except (OSError, subprocess.SubprocessError):
+        branches = []
+    known = "main checkout on '%s'; branches: %s" % (
+        head,
+        ", ".join(branches) or "none",
+    )
+    return "%s; git: %s" % (known, git_error) if git_error else known
 
 
 def check_block(repo, work, profile):
@@ -613,7 +541,25 @@ def plugin_versions():
     return out
 
 
+def branch_checkout(repo):
+    """The worktree where BRANCH is checked out, else repo (also when git
+    fails). An agent that follows /sdlc:plan commits in a worktree and leaves
+    repo on main, so a later step run in repo would gate main."""
+    try:
+        out = git(repo, "worktree", "list", "--porcelain")
+    except (OSError, subprocess.SubprocessError):
+        return repo
+    path = None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree ") :]
+        elif line == "branch refs/heads/" + BRANCH and path:
+            return path
+    return repo
+
+
 def run_step(step, profile, model, repo, work, timeout):
+    cwd = repo if step == "commit" else branch_checkout(repo)
     prompt = profile["gate_prompt"] if step == "gate" else PROMPTS[step]
     prompt = prompt.replace(
         "{env_file}", os.path.join(prove_dir(work), "env-names.txt")
@@ -627,7 +573,7 @@ def run_step(step, profile, model, repo, work, timeout):
         try:
             proc = subprocess.run(
                 argv,
-                cwd=repo,
+                cwd=cwd,
                 env=env,
                 input=stdin if stdin is not None else "",
                 stdout=out,
@@ -659,6 +605,7 @@ def run_step(step, profile, model, repo, work, timeout):
         code,
         cost_usd=step_cost(log),
         argv=argv,
+        cwd=cwd,
         # ponytail: the prompt text is not stored for stdin hosts; store it if PROMPTS ever changes between compared runs
         stdin=stdin is not None,
     )
@@ -676,6 +623,7 @@ def step_record(step, work, started, ok, detail, code, **extra):
         "cost_usd": None,
         "transcript": os.path.join(work, "%s.log" % step),
         "argv": None,
+        "cwd": None,
         "stdin": None,
         "traceback": None,
     }
@@ -795,6 +743,14 @@ def parse_args(argv):
     )
     parser.add_argument(
         "--gate-prompt", default="", help="override the gate step's prompt"
+    )
+    parser.add_argument(
+        "--codex-sandbox",
+        choices=("workspace-write", "danger-full-access"),
+        default="workspace-write",
+        help="Codex's sandbox. workspace-write keeps .git read-only, so the "
+        "commit step fails; danger-full-access lifts the sandbox for the "
+        "whole run, so choose it only where that is acceptable",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="print each step's command and exit"
@@ -921,7 +877,7 @@ def finish_workdir(work, keep, passed_and_saved):
 def main(argv=None):
     args, steps = parse_args(argv)
     work = tempfile.mkdtemp(prefix="prove-chain-%s-" % args.host)
-    profile = host_profile(args.host, work)
+    profile = host_profile(args.host, work, args.codex_sandbox)
     if args.gate_prompt:
         profile["gate_prompt"] = args.gate_prompt
     if args.dry_run:
@@ -948,6 +904,7 @@ def main(argv=None):
         "workdir": None,
         "steps_requested": steps,
         "timeouts": {"step": args.timeout, "gate": args.gate_timeout},
+        # ponytail: --codex-sandbox is recoverable only from steps[].argv; record it at the top level if two Codex runs are ever compared across it
         "gate_prompt": profile["gate_prompt"],
         "installed_sharpen": installed_sharpen(),
         "steps": [],
@@ -956,8 +913,12 @@ def main(argv=None):
     print(
         "prove-chain: %s (%s), workdir %s" % (args.host, result["host_version"], work)
     )
-    # ponytail: the warning fires for every host, though pi (--no-extensions) cannot load the Claude cache and on codex the installed copy is the subject; make it per host if a pi or codex operator ever acts on it
-    found = [p for p in result["installed_sharpen"].values() if p]
+    # Only an install this host loads beside the copy can muddy the result:
+    # pi runs with --no-extensions, and on Codex the installed copy is the
+    # one under test, so neither warns (a Codex run printed this needlessly).
+    found = [
+        p for host, p in result["installed_sharpen"].items() if p and host == args.host
+    ]
     if found:
         print(
             "prove-chain: an installed sharpen was found (%s); its hooks load "

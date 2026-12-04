@@ -215,7 +215,8 @@ The tests and the adapter stubs prove the scripts, not that a real host with a r
 gets through the chain. `python3 scripts/prove-chain.py --host claude|codex|pi|opencode`
 does that in a throwaway repo, checking each step from outside the agent, and writes its
 verdict to the gitignored `.sharpen/prove/`. It spends real model time, so it is manual, not
-CI. Run it for a host after changing that host's adapter, the hooks, or `gate.md`, and see
+CI. Run it for a host after changing that host's adapter, its profile in
+`scripts/prove_chain_hosts.py`, the hooks, or `gate.md`, and see
 `docs/hosts.md`, "Proving the chain", for what has been proven on which host. On Codex
 it proves the sharpen installed in Codex, not this checkout, so install the branch's copy
 there first (steps in that section), or a branch change passes against the old install.
@@ -249,7 +250,7 @@ fails a push), and `.claude/settings.json`, which runs `scripts/pre-merge-check.
 `gh pr create` / `gh pr merge` under Claude Code.
 
 <!-- sdlc:begin -->
-<!-- rendered by sdlc 4.32.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
+<!-- rendered by sdlc 4.33.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
 ## SDLC
 
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.
