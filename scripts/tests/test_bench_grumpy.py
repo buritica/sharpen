@@ -1946,6 +1946,11 @@ class UsageTest(unittest.TestCase):
         self.assertTrue(shutil.which(bench.cmd_binary("{python} x.py")))
         self.assertEqual(bench.cmd_binary("claude -p {prompt}"), "claude")
 
+    def test_a_cmd_binary_resolves_the_grumpy_placeholder(self):
+        binary = bench.cmd_binary("{grumpy}/scripts/wrapper.sh {pass}")
+        self.assertNotIn("{grumpy}", binary)
+        self.assertEqual(binary, os.path.join(bench.GRUMPY, "scripts", "wrapper.sh"))
+
     def test_a_cmd_without_model_refuses_a_model_list(self):
         args = argparse.Namespace(model="a,b", mode=None, cmd="claude -p {prompt}")
         with self.assertRaises(ValueError):

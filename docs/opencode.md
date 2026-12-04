@@ -35,7 +35,7 @@ gets sharpen. Other targets and options:
 |---|---|
 | `--project DIR` | Write `DIR/opencode.json` instead, to commit with the repo |
 | `--config PATH` | Write any other file |
-| `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard. A later run keeps it while the file lists it; `--uninstall` takes it out |
+| `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard. A later run keeps it while the file lists it. To drop only the guard, run `--uninstall`, then install again without `--guardrails` |
 | `--uninstall` | Take every sharpen entry out |
 | `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1 |
 
@@ -57,8 +57,8 @@ entry, and it skips a path it can't load without an error. The installer keeps
 every other key and plugin entry in the file. It replaces entries that point
 at another sharpen checkout, so running it again after moving the clone
 leaves one set. It never rewrites a file that isn't plain JSON, such as an
-`opencode.jsonc` with comments: it exits 2 and prints the lines to add by
-hand.
+`opencode.jsonc` with comments: it exits 2 and says what to do by hand for
+the mode it ran in (add, look for, or remove entries).
 
 Nothing needs to be copied into the repo. The plugins add their own skill
 directories to OpenCode's `skills.paths`, and register the commands, when

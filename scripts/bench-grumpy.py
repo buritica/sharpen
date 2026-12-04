@@ -814,10 +814,14 @@ def _passes(arg):
 
 
 def cmd_binary(cmd):
-    """The program a --cmd template runs. Its first token may be the {python}
-    placeholder the help advertises: look up what it will run, not the
-    placeholder."""
-    return shlex.split(cmd)[0].replace("{python}", sys.executable)
+    """The program a --cmd template runs. Its first token may start with the
+    {python} or {grumpy} placeholder the help advertises: resolve them as
+    build_command does and look up what it will run, not the placeholder."""
+    return (
+        shlex.split(cmd)[0]
+        .replace("{grumpy}", GRUMPY)
+        .replace("{python}", sys.executable)
+    )
 
 
 def _selected_cases(arg):
