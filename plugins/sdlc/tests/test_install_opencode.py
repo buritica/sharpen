@@ -116,10 +116,29 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertEqual(self.run_cli("--config", path, "--uninstall").returncode, 0)
         self.assertEqual(self.read(path), {})
 
+    def test_check_wants_this_checkouts_guardrails_over_an_old_ones(self):
+        path = os.path.join(self.dir, "opencode.json")
+        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
+        self.write(path, {"plugin": [SDLC, GRUMPY, old]})
+        r = self.run_cli("--config", path, "--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not listed: " + GUARD, r.stdout)
+
+    def test_a_jsonc_refusal_keeps_guardrails_from_any_checkout(self):
+        path = os.path.join(self.dir, "opencode.jsonc")
+        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
+        self.write(path, {"plugin": [old]})
+        for args in ((), ("--check",)):
+            r = self.run_cli("--config", path, *args)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("JSONC", r.stderr)
+            self.assertIn(json.dumps(GUARD), r.stderr)
+
     def test_a_refusal_says_what_to_do_in_each_mode(self):
         path = os.path.join(self.dir, "opencode.json")
         self.write(path, '{\n  // a comment\n  "plugin": []\n}\n')
         install = self.run_cli("--config", path)
+        self.assertEqual(install.returncode, 2)
         self.assertIn("Add these", install.stderr)
         uninstall = self.run_cli("--config", path, "--uninstall")
         self.assertEqual(uninstall.returncode, 2)

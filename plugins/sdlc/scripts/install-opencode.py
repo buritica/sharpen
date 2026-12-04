@@ -22,7 +22,8 @@ Options:
                       checkout's plugins and they exist, else 1
 
 Exit 2 means the file can't be read as plain JSON or can't be written; the
-script then prints the entries to add, remove or look for by hand (by mode).
+script then prints what to do by hand: the entries to add (install) or look
+for (`--check`), or the pattern of entries to remove (`--uninstall`).
 
 Entries from another sharpen checkout are replaced, so running it again after
 moving the clone leaves one set, and sdlc-guardrails stays when the file
@@ -206,7 +207,8 @@ def main(argv=None):
     config, problem = read_config(path)
     if problem or path.endswith(".jsonc"):
         why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
-        return refuse(why, plugin_paths(args.guardrails), mode)
+        guard = args.guardrails or (config is not None and lists_guardrails(config))
+        return refuse(why, plugin_paths(guard), mode)
     paths = plugin_paths(args.guardrails or lists_guardrails(config))
 
     if args.check:
