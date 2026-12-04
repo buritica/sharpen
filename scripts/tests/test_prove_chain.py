@@ -165,11 +165,15 @@ class HookDeniedTest(unittest.TestCase):
 
 
 class CodexSandboxTest(unittest.TestCase):
-    def test_codex_runs_outside_workspace_write(self):
-        # workspace-write leaves .git read-only on Codex 0.166.0, so the
-        # agent can't commit and the run fails at its first step.
-        argv = pc.host_profile("codex", "/w")["argv"]
-        self.assertEqual(argv[argv.index("--sandbox") + 1], "danger-full-access")
+    def sandbox(self, *args):
+        argv = pc.host_profile("codex", "/w", *args)["argv"]
+        return argv[argv.index("--sandbox") + 1]
+
+    def test_codex_keeps_its_sandbox_unless_the_operator_lifts_it(self):
+        # workspace-write leaves .git read-only, so a run in it fails at
+        # `commit`; lifting the sandbox is the operator's flag, not a default.
+        self.assertEqual(self.sandbox(), "workspace-write")
+        self.assertEqual(self.sandbox("danger-full-access"), "danger-full-access")
 
 
 class OpenedPrTest(unittest.TestCase):

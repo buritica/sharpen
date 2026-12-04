@@ -257,7 +257,7 @@ Other flags: `--steps` (a prefix of `commit,block,gate,open`, such as `commit`
 or `commit,block`; anything else is a usage error, because each run builds a
 fresh fixture, so a failed `gate` step costs a full re-run), `--timeout`
 (seconds per step, default 900), `--gate-timeout` (seconds for the `gate`
-step, default 5400), `--gate-prompt` (replace the
+step, default 5400), `--codex-sandbox` (`workspace-write`, the default, or `danger-full-access`; see below), `--gate-prompt` (replace the
 `gate` step's prompt) and `--out` (results directory, default `.sharpen/prove`).
 
 It drives four headless prompts and checks each one from outside the agent:
@@ -312,10 +312,17 @@ step accepts the installed pre-push hook.
 Each step runs a headless agent with its tools pre-approved: Claude Code with
 `--permission-mode acceptEdits` and an `--allowedTools` list that includes
 `Bash`, pi with `--print`, OpenCode with `run --auto`, and Codex with
-`exec --sandbox danger-full-access`. Codex's `workspace-write` sandbox leaves
-`.git` read-only (seen on Codex 0.166.0), so the agent could not fetch, branch
-or commit there. On every host the agent's shell is not confined to the
-throwaway repo, so run it on a machine where that is acceptable.
+`exec --sandbox workspace-write`. Outside Codex's sandbox, the agent's shell
+is not confined to the throwaway repo, so run it on a machine where that is
+acceptable.
+
+Codex's `workspace-write` sandbox leaves `.git` read-only (Codex 0.166.0 and
+0.174.0), so a Codex run stops at `commit`: the agent can't fetch, branch or
+commit, and a headless `exec` has nobody to approve the escalation it asks
+for. `--codex-sandbox danger-full-access` lifts the sandbox for the whole
+run. That is a choice for the person running it, so the script never makes
+it by default; one machine's own permission check refused to start such a
+run unattended.
 
 What has been proven, per host:
 
@@ -341,8 +348,10 @@ Known from the first live run (Codex 0.166.0, 2026-12-04): under `codex exec
 --sandbox workspace-write`, `.git` is read-only, so `git fetch` failed on
 `.git/FETCH_HEAD` and the agent could not branch or commit. `/sdlc:plan` stops
 when its fetch fails, so a headless Codex session in that sandbox can't start
-the chain at all. Run Codex with `danger-full-access`, or interactively with
-approvals so it can ask before writing `.git`. After Codex updates a plugin,
+the chain at all. Run Codex interactively with approvals, so it can ask
+before writing `.git`, or with `danger-full-access` where that is acceptable.
+Codex's beta permission profiles may allow `.git` writes inside the
+workspace alone; that is untested. After Codex updates a plugin,
 its hooks show "Failed" until they are trusted again in `/plugins`.
 
 1. **Plugin root in skill text.** Run `/sdlc:gate --status`, or any skill step

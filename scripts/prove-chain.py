@@ -144,7 +144,7 @@ CLAUDE_TOOLS = (
 )
 
 
-def host_profile(host, work):
+def host_profile(host, work, codex_sandbox="workspace-write"):
     plugins = os.path.join(work, "plugins")
     sdlc, grumpy = os.path.join(plugins, "sdlc"), os.path.join(plugins, "grumpy")
     if host == "claude":
@@ -221,17 +221,18 @@ def host_profile(host, work):
         }
     if host == "codex":
         # No per-run plugin flag, so it proves the installed copy, and
-        # check_commit accepts the installed copy's pre-push hook. Not
-        # workspace-write: on Codex 0.166.0 that sandbox leaves .git
-        # read-only, so the agent can't fetch, branch or commit (first run,
-        # 2026-12-04). The repo is a throwaway, as on every other host.
+        # check_commit accepts the installed copy's pre-push hook. Under
+        # workspace-write, Codex 0.166 and 0.174 leave .git read-only, so the
+        # agent can't fetch, branch or commit and the run stops at `commit`
+        # (2026-12-04). Lifting the sandbox is the operator's choice, made
+        # with --codex-sandbox danger-full-access, never this script's.
         return {
             "binary": "codex",
             "argv": [
                 "codex",
                 "exec",
                 "--sandbox",
-                "danger-full-access",
+                codex_sandbox,
                 "--skip-git-repo-check",
                 "--model",
                 "{model}",
@@ -799,6 +800,14 @@ def parse_args(argv):
         "--gate-prompt", default="", help="override the gate step's prompt"
     )
     parser.add_argument(
+        "--codex-sandbox",
+        choices=("workspace-write", "danger-full-access"),
+        default="workspace-write",
+        help="Codex's sandbox. workspace-write keeps .git read-only, so the "
+        "commit step fails; danger-full-access lifts the sandbox for the "
+        "whole run, so choose it only where that is acceptable",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true", help="print each step's command and exit"
     )
     args = parser.parse_args(argv)
@@ -923,7 +932,7 @@ def finish_workdir(work, keep, passed_and_saved):
 def main(argv=None):
     args, steps = parse_args(argv)
     work = tempfile.mkdtemp(prefix="prove-chain-%s-" % args.host)
-    profile = host_profile(args.host, work)
+    profile = host_profile(args.host, work, args.codex_sandbox)
     if args.gate_prompt:
         profile["gate_prompt"] = args.gate_prompt
     if args.dry_run:
