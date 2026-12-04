@@ -448,6 +448,32 @@ def ensure_out(out_dir):
             fh.write("*\n")
 
 
+def print_dry_run(steps, profile, model):
+    for step in steps:
+        prompt = profile["gate_prompt"] if step == "gate" else PROMPTS[step]
+        cmd, stdin = build_argv(profile["argv"], model, prompt)
+        if stdin is None:
+            shown, where = cmd[:-1], "<prompt as last argument>"
+        else:
+            shown, where = cmd, "<prompt on stdin>"
+        print("%-6s %s  %s" % (step, " ".join(shown), where))
+
+
+def save_result(result, out_dir, keep):
+    """Write the result JSON under out_dir and return its path. Without --keep
+    the transcripts are gone with the workdir, so their paths are dropped."""
+    ensure_out(out_dir)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    path = os.path.join(out_dir, "%s-%s.json" % (result["host"], stamp))
+    if not keep:
+        for s in result["steps"]:
+            s["transcript"] = None
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh, indent=2)
+        fh.write("\n")
+    return path
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -480,19 +506,7 @@ def main(argv=None):
     if args.gate_prompt:
         profile["gate_prompt"] = args.gate_prompt
     if args.dry_run:
-        for step in steps:
-            prompt = profile["gate_prompt"] if step == "gate" else PROMPTS[step]
-            cmd, stdin = build_argv(profile["argv"], args.model, prompt)
-            print(
-                "%-6s %s%s"
-                % (
-                    step,
-                    " ".join(cmd[:-1] if stdin is None else cmd),
-                    "  <prompt as last argument>"
-                    if stdin is None
-                    else "  <prompt on stdin>",
-                )
-            )
+        print_dry_run(steps, profile, args.model)
         shutil.rmtree(work)
         return 0
     if not shutil.which(profile["binary"]):
@@ -535,15 +549,7 @@ def main(argv=None):
         s["ok"] for s in result["steps"]
     )
 
-    ensure_out(args.out)
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    path = os.path.join(args.out, "%s-%s.json" % (args.host, stamp))
-    if not args.keep:
-        for s in result["steps"]:
-            s["transcript"] = None
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(result, fh, indent=2)
-        fh.write("\n")
+    path = save_result(result, args.out, args.keep)
     if not args.keep:
         shutil.rmtree(work, ignore_errors=True)
     print(
