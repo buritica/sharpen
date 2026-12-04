@@ -253,7 +253,8 @@ When the review gates go stale, try a carry before a reset:
 ```bash
 python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/record-gate.py" --carry --branch "$BRANCH"
 # a comment, docstring or wording fix that touches code or agent-executed files,
-# or a restack whose conflict resolution only kept both sides:
+# or a restack whose conflict resolution only kept both sides or that carries a
+# small edit of its own:
 python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/record-gate.py" --carry --branch "$BRANCH" --reason "<what changed and why it needs no review>"
 ```
 
@@ -281,8 +282,9 @@ they were earned on, and tests, lint and typecheck are cleared so they run
 again on the new HEAD. Mention a manual carry and its reason in the PR body. A
 rebase plus an edit is a restack whose own lines changed, so it carries only as
 `manual`: the edit counts toward the 30 lines and needs `--reason`. The tooling
-refuses a missing reason, a new file, a binary or the cap, not a code edit: it
-can't tell one from a wording fix, so if the edit is code, reset instead.
+refuses a missing reason, a new file, a binary, the cap or a patch it can't
+parse, not a code edit: it can't tell one from a wording fix, so if the edit
+is code, reset instead.
 
 `format` covers trailing spaces and tabs and blank lines only: a CR (LF to
 CRLF), indentation, a mode change or whitespace inside a line is not format.

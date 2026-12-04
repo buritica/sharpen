@@ -18,7 +18,9 @@ Bugs the review benchmark found, none of which asks anything of a repo:
   stale guard path; run the installer once to replace it.
 - On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
   `--check` says what to look for, instead of both telling you to add entries, and a
-  guard the file names is in the list even when the file can't be parsed.
+  guard the file names is in the list even when the file can't be parsed. A
+  commented-out guard in a `.jsonc` doesn't count as named, and when the file can't be
+  read at all the guard is listed with a note that whether the file names it is unknown.
 - `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
   the edit counting toward the 30 lines, as `record-gate.py` already treats it, and the
   text says what the tooling checks (the reason, the cap, new and binary files) and what

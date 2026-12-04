@@ -127,6 +127,39 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("not listed: " + GUARD, r.stdout)
 
+    def test_an_explicit_guardrails_flag_is_not_reported_as_kept(self):
+        path = os.path.join(self.dir, "opencode.json")
+        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
+        self.write(path, {"plugin": [old]})
+        r = self.run_cli("--config", path, "--guardrails")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("wrote sdlc, grumpy, sdlc-guardrails to", r.stdout)
+        self.assertNotIn("kept", r.stdout)
+
+    def test_a_commented_out_guard_is_not_a_listed_one(self):
+        path = os.path.join(self.dir, "opencode.jsonc")
+        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
+        # Two commented-out entries, and a `//` and the guard's directory
+        # inside a string that is not a plugin entry: none of them lists it.
+        self.write(
+            path,
+            "{\n"
+            f"  // {json.dumps(old)},\n"
+            f"  /* {json.dumps(old)} */\n"
+            '  "plugin": [],\n'
+            '  "note": "https://example.com/plugins/sdlc-guardrails/opencode/"\n'
+            "}\n",
+        )
+        self.assertFalse(inst.names_guardrails(path))
+        r = self.run_cli("--config", path)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn(json.dumps(GUARD), r.stderr)
+        # The same entry as a real string, with options, counts.
+        self.write(
+            path, f'{{\n  // a comment\n  "plugin": [[{json.dumps(old)}, {{}}]]\n}}\n'
+        )
+        self.assertTrue(inst.names_guardrails(path))
+
     def test_a_jsonc_refusal_keeps_guardrails_from_any_checkout(self):
         path = os.path.join(self.dir, "opencode.jsonc")
         old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
@@ -235,12 +268,18 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertIsNone(config)
         self.assertIn("can't read", problem)
 
-    def test_an_unreadable_config_names_no_guardrails(self):
+    def test_an_unreadable_config_leaves_guardrails_unknown_and_listed(self):
         path = os.path.join(self.dir, "opencode.json")
         self.write(path, '{"plugin": ["/x/plugins/sdlc-guardrails/opencode/g.ts"]}')
         self.assertTrue(inst.names_guardrails(path))
         with mock.patch("builtins.open", side_effect=PermissionError("denied")):
-            self.assertFalse(inst.names_guardrails(path))
+            self.assertIsNone(inst.names_guardrails(path))
+            with mock.patch.object(sys, "stderr", new=io.StringIO()) as err:
+                code = inst.main(["--config", path])
+        self.assertEqual(code, 2)
+        self.assertIn("can't read", err.getvalue())
+        self.assertIn("sdlc-guardrails is unknown", err.getvalue())
+        self.assertIn(json.dumps(GUARD), err.getvalue())
 
     def test_an_unwritable_target_exits_2_and_leaves_no_temp_file(self):
         path = os.path.join(self.dir, "opencode.json")

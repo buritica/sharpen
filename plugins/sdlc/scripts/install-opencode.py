@@ -16,7 +16,8 @@ Targets (pick one; `--global` is the default):
 
 Options:
     --guardrails      also add sdlc-guardrails (the opt-in main-branch guard);
-                      a later run keeps it while the file lists it
+                      a later run keeps it while the file lists it, and only
+                      `--uninstall`, then a fresh install, drops it
     --uninstall       remove every sharpen entry instead
     --check           change nothing; exit 0 when the file lists this
                       checkout's plugins and they exist, else 1
@@ -53,6 +54,8 @@ GUARDRAILS = (("sdlc-guardrails", "guardrails.ts"),)
 SHARPEN_ENTRY = re.compile(
     r"/plugins/(?:sdlc|grumpy|sdlc-guardrails)/opencode/[\w-]+\.ts$"
 )
+# The sdlc-guardrails plugin file, from this checkout or another one.
+GUARD_ENTRY = re.compile(r"/plugins/sdlc-guardrails/opencode/[\w-]+\.ts$")
 
 
 def plugin_paths(guardrails=False):
@@ -92,26 +95,46 @@ def is_sharpen(entry):
     return bool(path) and bool(SHARPEN_ENTRY.search(path.replace("\\", "/")))
 
 
+def is_guard(entry):
+    """Whether a `plugin` entry is sdlc-guardrails, from any checkout."""
+    path = _entry_path(entry)
+    return bool(path) and bool(GUARD_ENTRY.search(path.replace("\\", "/")))
+
+
 def lists_guardrails(config):
     """Whether `config` already lists sdlc-guardrails, from any checkout."""
     plugins = config.get("plugin")
-    return isinstance(plugins, list) and any(
-        is_sharpen(e)
-        and "/plugins/sdlc-guardrails/" in _entry_path(e).replace("\\", "/")
-        for e in plugins
-    )
+    return isinstance(plugins, list) and any(is_guard(e) for e in plugins)
+
+
+# A JSON string, or a `//` or `/* */` comment, matched together: a `//`
+# inside a string is then not a comment, and a commented-out entry is not a
+# string.
+_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
 
 
 def names_guardrails(path):
     """Whether the file at `path` names an sdlc-guardrails entry, read as
     text: for a file that isn't plain JSON (a JSONC with comments, say),
-    where lists_guardrails has no config to look in."""
+    where lists_guardrails has no config to look in. Only a string that
+    is_guard accepts counts, as in lists_guardrails, so a commented-out
+    guard doesn't. None when the file can't be read, so whether it names
+    the guard is unknown."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
     except OSError:
-        return False
-    return "/plugins/sdlc-guardrails/opencode/" in text.replace("\\", "/")
+        return None
+    for m in _STRING_OR_COMMENT.finditer(text):
+        if not m.group().startswith('"'):
+            continue
+        try:
+            entry = json.loads(m.group())
+        except ValueError:
+            continue
+        if is_guard(entry):
+            return True
+    return False
 
 
 def merged(config, paths):
@@ -217,13 +240,20 @@ def main(argv=None):
     path = target_path(args)
     mode = "uninstall" if args.uninstall else "check" if args.check else "install"
     config, problem = read_config(path)
+    # True or False, or None when the file can't be read to tell.
+    guard = args.guardrails or (
+        lists_guardrails(config) if config is not None else names_guardrails(path)
+    )
     if problem or path.endswith(".jsonc"):
         why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
-        guard = args.guardrails or (
-            lists_guardrails(config) if config is not None else names_guardrails(path)
-        )
+        if guard is None:
+            # Listing a guard the file may not name beats dropping one it does.
+            guard = True
+            if mode != "uninstall":
+                why += (
+                    "; whether it lists sdlc-guardrails is unknown, so it is included"
+                )
         return refuse(why, plugin_paths(guard), mode)
-    guard = args.guardrails or lists_guardrails(config)
     paths = plugin_paths(guard)
 
     if args.check:
