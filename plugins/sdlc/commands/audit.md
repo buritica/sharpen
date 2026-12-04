@@ -92,7 +92,8 @@ and any `.githooks/*` / `pre-commit` if present.
 
 ## 3. Evaluate against patterns
 
-For each check below, determine PASS / WARN / FAIL and collect a one-line reason.
+For each check below, determine its severity (PASS / WARN / FAIL, or SKIP, N/A or
+INFO where the check names one) and collect a one-line reason.
 
 ### Pattern 1 — PR validation workflow (`ci.yml` or equivalent)
 
@@ -214,7 +215,7 @@ anything beyond the deploy platform's own credential.
 - SKIP: repo has no secrets to manage (no external API keys/tokens referenced
   anywhere in the codebase or CI)
 
-### Pattern 8 — Deploy (skip entirely if the repo ships nothing)
+### Pattern 8 — Deploy (N/A if the repo ships nothing)
 
 Only audit this when a deploy workflow exists or the repo clearly has a runtime —
 use the runtime evidence gathered in step 2.
@@ -226,7 +227,8 @@ use the runtime evidence gathered in step 2.
 - **FAIL: runtime evidence but no deploy workflow at all.** This is the most
   severe P8 state, not an N/A: a service shipping to production with no smoke
   check, no rollback, and no serialization is exactly the drift this pattern
-  exists to surface. Name the evidence that says the repo ships.
+  exists to surface. Name the evidence that says the repo ships, and report
+  P8-A to P8-E as N/A ("no deploy workflow to grade"): the one FAIL is P8's.
 
 **P8-A: Rollback is guarded on the deploy step** — the rollback step's condition
 must be `failure() && <deploy-step>.outcome == 'success'`.
@@ -317,7 +319,7 @@ is the count, to which you add a short clause naming the most serious gap:
 
 ## 5. Explain each FAIL and WARN
 
-For every non-PASS finding, add a short paragraph (2–4 sentences):
+For every FAIL and WARN finding, add a short paragraph (2–4 sentences):
 1. The risk/consequence.
 2. The correct pattern (cite `spec.md`).
 
@@ -331,7 +333,7 @@ If any FAILs/WARNs are present, end with:
 > It reads existing workflows, presents diffs before overwriting, applies every
 > pattern from `spec.md`, and sets the `ci-pass` required check.
 
-If everything is PASS:
+If there are no FAILs or WARNs:
 
 > No drift detected. The pipeline matches the spec and `ci-pass` is the required
 > enforcement point.

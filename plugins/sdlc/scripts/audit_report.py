@@ -85,7 +85,7 @@ def validate(data):
         if not isinstance(f, dict):
             raise ValueError(f"findings[{i}] must be an object")
         check = f.get("check")
-        if check not in CHECKS:
+        if not isinstance(check, str) or check not in CHECKS:
             raise ValueError(f"findings[{i}].check: unknown check {check!r}")
         if check in seen:
             raise ValueError(f"findings[{i}].check: {check} reported twice")
