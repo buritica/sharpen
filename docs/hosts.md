@@ -286,8 +286,7 @@ fails with the JSON still written), 2 the host is not on PATH or the fixture
 could not be set up, git missing from PATH being the usual cause (no JSON),
 130 interrupted (JSON written, `passed: false`). The stub
 `gh` log and the env-names file sit in `.prove/` inside the throwaway repo
-(gitignored there), so Codex's workspace-write sandbox can write them; no
-Codex run has tested that yet.
+(gitignored there).
 
 <!-- ponytail: says nothing about the child-env scrub (SDLC_*, SHARPEN_*, CLAUDECODE, the per-plugin roots) or opencode.jsonc; add both if an operator ever asks why a variable was ignored or the warning names a .jsonc -->
 Claude Code, pi and OpenCode load a copy of this checkout's plugins for the
@@ -313,9 +312,10 @@ step accepts the installed pre-push hook.
 Each step runs a headless agent with its tools pre-approved: Claude Code with
 `--permission-mode acceptEdits` and an `--allowedTools` list that includes
 `Bash`, pi with `--print`, OpenCode with `run --auto`, and Codex with
-`exec --sandbox workspace-write`. Outside Codex's sandbox, the agent's shell
-is not confined to the throwaway repo, so run it on a machine where that is
-acceptable.
+`exec --sandbox danger-full-access`. Codex's `workspace-write` sandbox leaves
+`.git` read-only (seen on Codex 0.166.0), so the agent could not fetch, branch
+or commit there. On every host the agent's shell is not confined to the
+throwaway repo, so run it on a machine where that is acceptable.
 
 What has been proven, per host:
 
@@ -336,6 +336,14 @@ Six Codex behaviours are marked unverified until someone runs them in a
 throwaway repo, with sharpen installed in Codex.
 `scripts/prove-chain.py --host codex` exercises the gate chain behind check
 1, and the `env_names` key of its result answers check 3.
+
+Known from the first live run (Codex 0.166.0, 2026-12-04): under `codex exec
+--sandbox workspace-write`, `.git` is read-only, so `git fetch` failed on
+`.git/FETCH_HEAD` and the agent could not branch or commit. `/sdlc:plan` stops
+when its fetch fails, so a headless Codex session in that sandbox can't start
+the chain at all. Run Codex with `danger-full-access`, or interactively with
+approvals so it can ask before writing `.git`. After Codex updates a plugin,
+its hooks show "Failed" until they are trusted again in `/plugins`.
 
 1. **Plugin root in skill text.** Run `/sdlc:gate --status`, or any skill step
    that shells out to `"${CLAUDE_PLUGIN_ROOT}/scripts/record-gate.py" --status`.

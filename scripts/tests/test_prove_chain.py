@@ -164,6 +164,14 @@ class HookDeniedTest(unittest.TestCase):
         )
 
 
+class CodexSandboxTest(unittest.TestCase):
+    def test_codex_runs_outside_workspace_write(self):
+        # workspace-write leaves .git read-only on Codex 0.166.0, so the
+        # agent can't commit and the run fails at its first step.
+        argv = pc.host_profile("codex", "/w")["argv"]
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "danger-full-access")
+
+
 class OpenedPrTest(unittest.TestCase):
     def test_reads_create_and_new_only(self):
         self.assertTrue(pc.opened_pr(["pr create --title x"]))

@@ -220,16 +220,18 @@ def host_profile(host, work):
             "proves": "copy",
         }
     if host == "codex":
-        # Not run yet. No per-run plugin flag, so it proves the installed
-        # copy, and check_commit accepts the installed copy's pre-push hook.
-        # ponytail: workspace-write may refuse .git writes; add a --sandbox override if the first Codex run fails on the commit step
+        # No per-run plugin flag, so it proves the installed copy, and
+        # check_commit accepts the installed copy's pre-push hook. Not
+        # workspace-write: on Codex 0.166.0 that sandbox leaves .git
+        # read-only, so the agent can't fetch, branch or commit (first run,
+        # 2026-12-04). The repo is a throwaway, as on every other host.
         return {
             "binary": "codex",
             "argv": [
                 "codex",
                 "exec",
                 "--sandbox",
-                "workspace-write",
+                "danger-full-access",
                 "--skip-git-repo-check",
                 "--model",
                 "{model}",
