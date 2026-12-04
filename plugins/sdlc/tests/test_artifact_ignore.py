@@ -258,8 +258,9 @@ class CommandProseTest(RepoTest):
                 m = IGNORE_LINE.match(nxt)
                 self.assertIsNotNone(m, f"{where}: no ignore line after mkdir")
                 self.assertEqual(m.group(1), folder, f"{where}: wrong folder")
-        # 12 grumpy + 1 sdlc today; a refactor that drops them all must fail.
-        self.assertGreaterEqual(seen, 10)
+        # 7 today (grumpy dropped six commands in 2.23.0); a refactor that
+        # drops them all must fail.
+        self.assertGreaterEqual(seen, 6)
 
     def _distinct_ignore_lines(self):
         lines = set()
