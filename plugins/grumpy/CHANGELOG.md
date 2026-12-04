@@ -15,12 +15,19 @@ single baseline exits non-zero on this release. It flags, per case, any rise in 
 blockers and a cost rise over 50%, and both happen here (false blockers 0.9 to 1.2 on the
 climbing cases and 0.7 to 2.5 on the held-out ones; held-out cost $0.50 to $0.82). Both
 are the agent doing the work the session skipped, accepted on purpose; they are not a
-regression to chase.
+regression to chase. They are not free downstream either: each false blocker reaches
+`/grumpy:fix` as a finding to fix or decline, so expect one or two more per review to
+argue down. For a green `compare`, use a 2.24.0 results file as the new baseline, or pass
+`--noise-rise` and `--cost-rise` once with thresholds that admit this release's rise.
 
 Measured on seven real-size replays (five `--cases climb` and two `--cases holdout`, keys
-hand-checked; three of the replays and the split were added by PR 102, so a checkout
-without it has four), Claude Code 2.1.336, Sonnet session, Opus review agent, single mode,
-three runs a case, 2026-12-04 ("before" is the 2.22.0 prompt, which 2.23.0 left unchanged
+hand-checked; the three extra replays and the `climb`/`holdout` groups were added by PR 102,
+so a checkout without it has four replays, `replay-declared-commands`, `replay-fix-stage`,
+`replay-install-opencode` and `replay-oneshot-imagine`, and `--cases climb` exits with
+`unknown case(s)` there), Claude Code 2.1.336, Sonnet session, Opus review agent, single
+mode pinned with the bench's `--mode single` hint (the unpinned `auto` path a plain
+`/grumpy:review` takes was not measured; the "before" rows still ran 7 of 20 in session
+under the hint), three runs a case, 2026-12-04 ("before" is the 2.22.0 prompt, which 2.23.0 left unchanged
 but for a comment; its climb row has 14 runs because one case got two). False blockers are
 far below 2.22.0's 3.8 for the same prompt because the keys were hand-checked since: most
 findings that counted as false blockers were real issues or fixture artifacts, and the keys
