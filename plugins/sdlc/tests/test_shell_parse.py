@@ -17,6 +17,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "scripts")
@@ -472,6 +473,71 @@ class EnterToolWorkdirTest(unittest.TestCase):
             payload = {"tool_input": {"cwd": value}}
             self.assertIsNone(sp.enter_tool_workdir(payload), value)
         self.assertEqual(os.getcwd(), self.cwd)
+
+    def test_a_percent_encoded_uri_is_decoded(self):
+        sub = os.path.join(self.d, "sp ace")
+        os.mkdir(sub)
+        payload = {"tool_input": {"cwd": "file://" + quote(sub)}}
+        self.assertEqual(sp.enter_tool_workdir(payload), sub)
+        self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(sub))
+
+    def test_a_relative_workdir_resolves_under_a_file_uri_cwd(self):
+        # Codex's execution event carries the session cwd as a file:// URI;
+        # a relative workdir must resolve under the path it names, not under
+        # the literal "file:///..." string, which names nothing.
+        sub = os.path.join(self.d, "wt")
+        os.mkdir(sub)
+        payload = {"tool_input": {"workdir": "wt"}, "cwd": "file://" + self.d}
+        self.assertEqual(sp.enter_tool_workdir(payload), sub)
+        self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(sub))
+
+    def test_a_uri_naming_another_host_changes_nothing(self):
+        # urlparse("file://host/x").path is "/x": entering it would judge a
+        # local directory that happens to share a name with one elsewhere.
+        problems = []
+        payload = {"tool_input": {"cwd": "file://elsewhere" + self.d}}
+        self.assertIsNone(sp.enter_tool_workdir(payload, problems))
+        self.assertEqual(os.getcwd(), self.cwd)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("elsewhere", problems[0])
+        payload = {"tool_input": {"cwd": "file://localhost" + self.d}}
+        self.assertEqual(sp.enter_tool_workdir(payload, []), self.d)
+
+    def test_a_named_directory_that_was_not_entered_is_reported(self):
+        # The fallback is a directory the command did not run in; the hooks
+        # put this line in their notice so the fallback is never silent.
+        gone = os.path.join(self.d, "gone")
+        for tool_input in (
+            {"workdir": gone},
+            {"cwd": "file://" + gone},
+            {"workdir": "file://%zz"},
+            {"workdir": ["not", "a", "path"]},
+        ):
+            problems = []
+            payload = {"tool_input": tool_input, "cwd": self.d}
+            self.assertIsNone(sp.enter_tool_workdir(payload, problems), tool_input)
+            self.assertEqual(len(problems), 1, tool_input)
+            self.assertIn("could not be entered", problems[0])
+            if "gone" in str(tool_input):
+                self.assertIn(gone, problems[0])
+        self.assertEqual(os.getcwd(), self.cwd)
+
+    def test_nothing_is_reported_when_no_directory_was_named_or_it_was_entered(self):
+        problems = []
+        self.assertIsNone(
+            sp.enter_tool_workdir({"tool_input": {"command": "ls"}}, problems)
+        )
+        self.assertIsNone(
+            sp.enter_tool_workdir({"tool_input": {"workdir": ""}}, problems)
+        )
+        self.assertEqual(
+            sp.enter_tool_workdir({"tool_input": {"workdir": self.d}}, problems), self.d
+        )
+        self.assertEqual(problems, [])
+        # Not a list: nothing to append to, and still no raise.
+        self.assertIsNone(
+            sp.enter_tool_workdir({"tool_input": {"workdir": "/nope/x"}}, None)
+        )
 
 
 class PreFilterTest(unittest.TestCase):

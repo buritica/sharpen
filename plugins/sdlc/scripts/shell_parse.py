@@ -37,10 +37,11 @@ Public API:
     flag_value(argv, *flags) -> str | None
         First value of `--flag value` / `--flag=value` in an argv list.
 
-    enter_tool_workdir(payload) -> str | None
+    enter_tool_workdir(payload, problems=None) -> str | None
         chdir into the directory a host ran the shell tool in, when the host
         passes it beside the command (Codex's `workdir`), so every "this
-        process's cwd" fallback means the directory the command ran in.
+        process's cwd" fallback means the directory the command ran in. A
+        named directory it could not enter is reported into `problems`.
 
 ## Scope: this is a lexer, not a security boundary
 
@@ -566,7 +567,45 @@ def flag_value(argv, *flags):
     return None
 
 
-def enter_tool_workdir(payload):
+def _from_file_uri(value):
+    """The local path a `file://` URI names, or None when it names none: a
+    URI urlparse rejects ("file://[x/y"), one whose host is not this machine
+    (urlparse would hand back the local path of a directory on another
+    host), or one with an empty path."""
+    try:
+        parts = urlparse(value)
+    except ValueError:
+        return None
+    if parts.netloc not in ("", "localhost"):
+        return None
+    return unquote(parts.path) or None
+
+
+def _tool_workdir(named, base):
+    """The existing directory `named` resolves to, entered, or None. A
+    relative value resolves against `base`, the session's cwd, which may be a
+    `file://` URI too."""
+    if not isinstance(named, str):
+        return None
+    workdir = _from_file_uri(named) if named.startswith("file://") else named
+    if not workdir:
+        return None
+    if not os.path.isabs(workdir):
+        if isinstance(base, str) and base.startswith("file://"):
+            base = _from_file_uri(base)
+        if isinstance(base, str) and base:
+            workdir = os.path.join(base, workdir)
+    workdir = _existing_dir(workdir)
+    if not workdir:
+        return None
+    try:
+        os.chdir(workdir)
+    except OSError:
+        return None
+    return workdir
+
+
+def enter_tool_workdir(payload, problems=None):
     """chdir into the shell tool's own working directory, when the host
     passes one beside the command, and return it; None when it doesn't.
 
@@ -580,7 +619,15 @@ def enter_tool_workdir(payload):
     existing directory changes nothing: the honest fallback, as in
     resolve_workdir. Never raises: the three hooks call it outside their
     fail-open guards, and a malformed value is a value that names no
-    directory, not a traceback."""
+    directory, not a traceback.
+
+    Not silent either. When the host named a directory and it was not
+    entered (vanished, unreadable, a URI naming another host), the fallback
+    is a different directory from the one the command ran in, and a hook
+    judging it quietly is the bug this function exists to fix. So when
+    `problems` is a list, one line saying which value could not be entered
+    is appended to it, for the hook to put in its notice or verdict (the
+    way enforce already does for a `cd` it cannot resolve)."""
     if not isinstance(payload, dict):
         return None
     tool_input = payload.get("tool_input")
@@ -591,23 +638,11 @@ def enter_tool_workdir(payload):
     # carries the same directory as `cwd`, as a file:// URI. Which of the two
     # its hook payload carries is unconfirmed, so read either.
     # ponytail: a `workdir` naming a vanished directory is not retried as `cwd`; try both if a recorded Codex payload (scripts/tests/fixtures/hook-payloads/recorded/) ever carries both keys
-    workdir = tool_input.get("workdir") or tool_input.get("cwd")
-    if not isinstance(workdir, str) or not workdir:
+    named = tool_input.get("workdir") or tool_input.get("cwd")
+    if not named:
         return None
-    if workdir.startswith("file://"):
-        try:
-            workdir = unquote(urlparse(workdir).path)
-        except ValueError:
-            # "file://[x/y": urlparse rejects it, so it names no directory.
-            return None
-    base = payload.get("cwd")
-    if not os.path.isabs(workdir) and isinstance(base, str) and base:
-        workdir = os.path.join(base, workdir)
-    workdir = _existing_dir(workdir)
-    if not workdir:
-        return None
-    try:
-        os.chdir(workdir)
-    except OSError:
-        return None
-    return workdir
+    entered = _tool_workdir(named, payload.get("cwd"))
+    if entered is None and isinstance(problems, list):
+        shown = named if isinstance(named, str) else repr(named)
+        problems.append("the tool's directory %r could not be entered" % shown[:200])
+    return entered

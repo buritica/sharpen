@@ -94,6 +94,7 @@ def check_direct_record(tool, tool_input):
     if not recorded and not drives_auto_record:
         return True, None
 
+    # ponytail: imported after enter_tool_workdir's chdir and resolved through the absolute sys.path[0]; import it before the chdir if a host ever spawns this script by a relative path
     import gate_store as gs  # deferred: see the note at the imports
 
     if drives_auto_record:

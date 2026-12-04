@@ -1328,10 +1328,38 @@ class ToolWorkdirTest(unittest.TestCase):
         run_hook(AUTO_INIT, self.commit_payload(), self.repo, self.gp)
         self.assertFalse(self.armed())
 
-    def test_a_missing_workdir_changes_nothing(self):
-        payload = self.commit_payload(workdir=os.path.join(self.wt, "gone"))
-        run_hook(AUTO_INIT, payload, self.repo, self.gp)
+    def test_a_missing_workdir_arms_nothing_and_says_so(self):
+        # The commit ran somewhere this process cannot enter, so its own cwd
+        # (the main checkout, on main) is not where the commit landed. Judging
+        # it would exit 0 with no output: the pre-4.33 Codex miss, silent.
+        gone = os.path.join(self.wt, "gone")
+        r = run_hook(AUTO_INIT, self.commit_payload(workdir=gone), self.repo, self.gp)
         self.assertFalse(self.armed())
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+        err = r.stderr.decode()
+        self.assertIn("could not be entered", err)
+        self.assertIn(gone, err)
+        self.assertIn("no gate cycle was stamped", err)
+
+    def test_enforce_notes_a_workdir_it_could_not_enter(self):
+        # Allowed (the main checkout has no cycle), but the caveat travels
+        # with the verdict, as it does for a `cd` the command text names and
+        # the hook cannot resolve.
+        gone = os.path.join(self.wt, "gone")
+        payload = {
+            "tool_name": "Bash",
+            "tool_input": {
+                "command": "gh pr create --title t --body b",
+                "workdir": gone,
+            },
+            "cwd": self.repo,
+        }
+        r = run_hook(ENFORCE, payload, self.repo, self.gp)
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        out = json.loads(r.stdout.decode())
+        self.assertIn("could not be entered", out["systemMessage"])
+        self.assertIn(gone, out["systemMessage"])
+        self.assertIn(self.repo, out["systemMessage"])
 
     def test_enforce_judges_the_worktree_named_by_workdir(self):
         run_cli(["--init", "small-medium"], self.wt, self.gp)
