@@ -113,6 +113,14 @@ def ungated(what, fix="Run `/sdlc:gate --init <tier>` to gate it anyway."):
     )
 
 
+def _cwd_name():
+    """This process's cwd for a notice, or a placeholder when it is gone."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return "an unknown directory"
+
+
 def is_commit_ish(command):
     """Cheap "could this have been a commit?" test, for error paths only.
 
@@ -384,6 +392,8 @@ def main():
         return 0
     if data_in.get("tool_name") != "Bash":
         return 0
+    workdir_problems = []
+    sp.enter_tool_workdir(data_in, workdir_problems)
     # A tool call that errored may not have committed anything, so don't stamp
     # a cycle on its say-so. But don't go silent either: `git commit && git
     # push` reports ONE error status for two commands, so the commit may well
@@ -432,13 +442,19 @@ def main():
         )
     if not commit:
         return 0
+    if workdir_problems and not workdir:
+        # The host named the directory the commit ran in and this process
+        # could not enter it, so its own cwd is some other directory: judging
+        # that would arm the wrong branch, or on main nothing at all, with no
+        # output. The pre-4.33 Codex worktree miss, silent. Say so instead.
+        return ungated(workdir_problems[0])
 
     branch = gs.detect_branch(cwd=workdir)
     if not branch:
         # Always say this, not just when a workdir was parsed. The case with no
         # detectable workdir at all is the common one — staying quiet exactly
         # where we know least is backwards.
-        where = repr(workdir) if workdir else "this process's cwd"
+        where = repr(workdir) if workdir else f"this process's cwd ({_cwd_name()})"
         return ungated(f"no branch could be detected in {where}")
     if branch in ("HEAD", "main", "master"):
         # `HEAD` is detached, and unlike the cases above that is not a lost

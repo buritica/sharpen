@@ -244,7 +244,8 @@ What is known about writing under `.claude/`, per host:
 <!-- ponytail: the host must be signed in, and an unauthenticated run fails the commit step rather than exiting 2; say so if that ever confuses someone -->
 The unit tests and the adapter stubs prove the scripts. They don't prove that
 a real host, with a real model reading the skills, gets from a first commit
-to an opened PR. `scripts/prove-chain.py` does, in a throwaway repo with a
+to an opened PR. `scripts/prove-chain.py` does (each host's command line and
+gate prompt live in `scripts/prove_chain_hosts.py`), in a throwaway repo with a
 bare `origin` and a stub `gh` on PATH:
 
 ```sh
@@ -257,7 +258,7 @@ Other flags: `--steps` (a prefix of `commit,block,gate,open`, such as `commit`
 or `commit,block`; anything else is a usage error, because each run builds a
 fresh fixture, so a failed `gate` step costs a full re-run), `--timeout`
 (seconds per step, default 900), `--gate-timeout` (seconds for the `gate`
-step, default 5400), `--gate-prompt` (replace the
+step, default 5400), `--codex-sandbox` (`workspace-write`, the default, or `danger-full-access`; see below), `--gate-prompt` (replace the
 `gate` step's prompt) and `--out` (results directory, default `.sharpen/prove`).
 
 It drives four headless prompts and checks each one from outside the agent:
@@ -286,8 +287,7 @@ fails with the JSON still written), 2 the host is not on PATH or the fixture
 could not be set up, git missing from PATH being the usual cause (no JSON),
 130 interrupted (JSON written, `passed: false`). The stub
 `gh` log and the env-names file sit in `.prove/` inside the throwaway repo
-(gitignored there), so Codex's workspace-write sandbox can write them; no
-Codex run has tested that yet.
+(gitignored there).
 
 <!-- ponytail: says nothing about the child-env scrub (SDLC_*, SHARPEN_*, CLAUDECODE, the per-plugin roots) or opencode.jsonc; add both if an operator ever asks why a variable was ignored or the warning names a .jsonc -->
 Claude Code, pi and OpenCode load a copy of this checkout's plugins for the
@@ -301,8 +301,10 @@ so an installed pi copy stays out). Hooks can then fire from two versions, so
 the `commit` step passes only when the pre-push hook's recorded installer
 path (`git config sharpen.sdlcScripts`) is under the copied plugins, not the
 installed cache, and says so when an installed hook won. The result's
-`installed_sharpen` lists any installed copy found, and the run prints a
-warning, since that copy's hooks may be the ones that denied or recorded.
+`installed_sharpen` lists any installed copy found, and the run warns when
+the host under test loads it (Claude Code's cache on Claude Code, a global
+`opencode.json` on OpenCode), since that copy's hooks may be the ones that
+denied or recorded.
 Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust
@@ -317,18 +319,27 @@ Each step runs a headless agent with its tools pre-approved: Claude Code with
 is not confined to the throwaway repo, so run it on a machine where that is
 acceptable.
 
+Codex's `workspace-write` sandbox leaves `.git` read-only (Codex 0.166.0 and
+0.174.0), so a Codex run stops at `commit`: the agent can't fetch, branch or
+commit, and a headless `exec` has nobody to approve the escalation it asks
+for. `--codex-sandbox danger-full-access` lifts the sandbox for the whole
+run. That is a choice for the person running it, so the script never makes
+it by default; one machine's own permission check refused to start such a
+run unattended.
+
 What has been proven, per host:
 
+<!-- ponytail: the Codex row says its Stop hook ran while the matrix above still marks it unverified; reconcile them once a Codex Stop sweep is seen recording a gate -->
 | Host | Version | Model | Result |
 |---|---|---|---|
 | Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
-| pi | 1.8.0 | scripted mock | Plumbing only: hooks load, PR blocked, hand stamp blocked, `agent_end` records a receipt ([details](pi.md#checked-live-on-pi-180)) |
+| pi | 1.5.0 | local `severo/deepseek-v4-flash` | Passed all four steps on 2026-12-04 with main 40a2c44's plugins: every gate from its own evidence, none attested, about 12 minutes, no cost reported (local model). Earlier, 1.8.0 was checked with a scripted mock ([details](pi.md#checked-live-on-pi-180)) |
 | OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
-| Codex | not run | | |
+| Codex | 0.174.0 | its default | Stopped at `commit` twice: under `workspace-write`, `.git` is read-only. Hooks ran (SessionStart, PreToolUse, PostToolUse, Stop) once re-trusted after a plugin update. With `--codex-sandbox danger-full-access` the agent committed in a `/sdlc:plan` worktree but no cycle was armed: Codex passes the shell's directory as `workdir`, and the hooks judged their own. sdlc 4.33.0 reads that directory from the hook payload (`tool_input.workdir` or `cwd`, per Codex's docs; no recorded payload yet); a re-run on 4.33.0 is what confirms it |
 
 A host's row moves to proven only from a `prove-chain.py` run on that host;
 the scripted-mock rows stay as plumbing checks until then. Hosts with a real
-model still to run are pi, OpenCode and Codex.
+model still to run are OpenCode and Codex.
 
 ## Verifying Codex
 
@@ -336,6 +347,16 @@ Six Codex behaviours are marked unverified until someone runs them in a
 throwaway repo, with sharpen installed in Codex.
 `scripts/prove-chain.py --host codex` exercises the gate chain behind check
 1, and the `env_names` key of its result answers check 3.
+
+Known from the first live run (Codex 0.166.0, 2026-12-04): under `codex exec
+--sandbox workspace-write`, `.git` is read-only, so `git fetch` failed on
+`.git/FETCH_HEAD` and the agent could not branch or commit. `/sdlc:plan` stops
+when its fetch fails, so a headless Codex session in that sandbox can't start
+the chain at all. Run Codex interactively with approvals, so it can ask
+before writing `.git`, or with `danger-full-access` where that is acceptable.
+Codex's beta permission profiles may allow `.git` writes inside the
+workspace alone; that is untested. After Codex updates a plugin,
+its hooks show "Failed" until they are trusted again in `/plugins`.
 
 1. **Plugin root in skill text.** Run `/sdlc:gate --status`, or any skill step
    that shells out to `"${CLAUDE_PLUGIN_ROOT}/scripts/record-gate.py" --status`.

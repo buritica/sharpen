@@ -42,6 +42,7 @@ import gate_receipts as rc
 import gate_store as gs
 import hook_out as ho
 import pr_paths as pp
+import shell_parse as sp
 
 
 def is_crew_actor():
@@ -99,7 +100,8 @@ def _check_one(pr):
         notes.append(
             "The command changes directory, but the target could not be "
             "resolved — gates were checked against this process's cwd "
-            "instead, so this verdict may be about a different repo."
+            f"({_cwd_name()}) instead, so this verdict may be about a "
+            "different repo."
         )
     path = gs.default_store_path(cwd=workdir)
     branch = pr.head or gs.detect_branch(cwd=workdir)
@@ -230,17 +232,40 @@ def fail_open(message):
     return 0
 
 
+def _cwd_name():
+    """This process's cwd for a notice, or a placeholder when it is gone."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return "an unknown directory"
+
+
 def main():
     try:
         data = json.load(sys.stdin)
     except Exception:
         return fail_open("could not parse hook stdin — not enforcing this call.")
+    # ponytail: runs before the tool-name check, so an MCP PR tool whose input carries cwd/workdir would move this process too; gate it behind the shell tools if one ever does
+    workdir_problems = []
+    sp.enter_tool_workdir(data, workdir_problems)
     try:
         allowed, error, state, notes = check_gates(
             data.get("tool_name"), data.get("tool_input", {})
         )
     except Exception as e:
         return fail_open(f"unexpected error, NOT enforcing this call: {e}")
+    # A directory the host named but this process could not enter: the
+    # verdict above is about this process's cwd, not where the command runs,
+    # and that caveat travels with the verdict as the unresolved-`cd` one does.
+    notes = [
+        *notes,
+        *(
+            f"{p} — gates were checked against this process's cwd "
+            f"({_cwd_name()}) instead, so this verdict may be about a different "
+            "repo."
+            for p in workdir_problems
+        ),
+    ]
     if not allowed:
         reason = "\n\n".join([error, *notes])
         # Deny twice over, on purpose. Exit 2 is what blocks and what puts the

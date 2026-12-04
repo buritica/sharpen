@@ -31,6 +31,7 @@ that mapping end to end.
 
 ## Adding a recorded payload
 
+<!-- ponytail: the scenarios below carry no tool_input.workdir; add a "commit in a /sdlc:plan worktree with workdir set" capture when the next Codex payloads are recorded, since that is what settles shell_parse.py's workdir-vs-cwd question -->
 1. Capture the hook's stdin in a live session (for example, a hook command
    that runs `tee /tmp/payload.json | python3 <the real hook>`), doing one of
    the transcribed scenarios: `gh pr create`, a hand-stamped skill gate, or a

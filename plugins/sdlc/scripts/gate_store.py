@@ -317,6 +317,7 @@ def state_file_path(filename, env_var, cwd=None):
 
 
 def default_store_path(cwd=None):
+    # ponytail: a relative SDLC_GATES_PATH resolves against the hook's cwd, which enter_tool_workdir now moves per call; resolve it against the session cwd if an operator ever reports two stores from one relative value
     env = os.environ.get("SDLC_GATES_PATH")
     if env:
         return env
