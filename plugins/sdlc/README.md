@@ -1,6 +1,6 @@
 # sdlc
 
-The full single-repo software lifecycle: new → spec → plan → build → **gate** →
+The full single-repo software lifecycle: init → plan → build → **gate** →
 ship → **CI** → **deploy**. The TDD workflow, the local quality gate chain, and
 the pipeline scaffolding/audit for the repo's own CI.
 
@@ -47,12 +47,10 @@ claude /plugin install sdlc-guardrails@sharpen
 
 | Command | Purpose |
 |---------|---------|
-| `/sdlc:new` | Bootstrap a brand-new repo: stack detection, README, `.gitignore`, `.env.op`, then delegate CI to `init` |
-| `/sdlc:spec` | Write a spec (problem, goals, BDD scenarios, metrics) before implementing |
-| `/sdlc:plan` | Classify scope, identify files, propose approach, open worktree |
+| `/sdlc:plan` | Open a worktree, write a spec first when product decisions are open (problem, goals, BDD scenarios, metrics, open questions), then classify scope, identify files, propose an approach |
 | `/sdlc:gate` | Run the full gate chain (test → review → lint → typecheck) |
 | `/sdlc:ship` | Push, open PR, optionally merge |
-| `/sdlc:init` | Scaffold the CI pipeline + `ci-pass` required check + changed-files hooks + a reversible deploy workflow |
+| `/sdlc:init` | Scaffold the CI pipeline + `ci-pass` required check + changed-files hooks + a reversible deploy workflow; on an empty repo, first the README, `.gitignore` and `.env.op` |
 | `/sdlc:audit` | Read-only drift report: pipeline + enforcement posture vs the spec (`--json` for tools) |
 | `/sdlc:secrets` | Wire 1Password secrets: one vault and one read-only service account per tier |
 | `/sdlc:test-gaps` | Changed source files with no covering test |

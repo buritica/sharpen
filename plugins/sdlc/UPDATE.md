@@ -1,26 +1,44 @@
-# sdlc UPDATE — v4.30.0
+# sdlc UPDATE — v4.31.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.30.0 — `/sdlc:audit --json`, and release tags
+## New in 4.31.0 — `/sdlc:spec` folds into `/sdlc:plan`, `/sdlc:new` into `/sdlc:init`
 
-- **`/sdlc:audit --json`** prints the audit as one JSON document (schema version, repo,
-  counts per severity, and every check with its id, pattern and finding) and nothing else,
-  so a tool can audit many repos without parsing a table. Without the flag the table is
-  unchanged, but it is now rendered from the same JSON by `scripts/audit_report.py`, which
-  refuses an unknown check id or severity. Pattern 8's "is there a deploy at all" check is
-  now named `P8`. Nothing to do.
-- **Releases are tagged.** Each plugin version gets a `<plugin>-v<version>` tag (such as
-  `sdlc-v4.30.0`) at the commit that bumped the version, so an install can pin a release
-  instead of a commit. A tag is only created by a run after CI passed on main at or after
-  that commit; the tagged commit itself may not have passed CI. Nothing to do.
+Two commands are folded into the command they always handed off to: `/sdlc:spec` into
+the `/sdlc:plan` that followed it, `/sdlc:new` into the `/sdlc:init` it called. 23
+commands become 21 (sdlc 11 to 9).
+
+- **`/sdlc:plan` writes the spec.** When the task has open product decisions (what to
+  build, for whom, what "done" looks like), its new Step 2 writes the same spec `/sdlc:spec`
+  did (problem, goals, non-goals, success metrics, BDD scenarios, open questions,
+  references) to the same `.sharpen/sdlc/<branch>/spec.md`, and stops until the open
+  questions are answered. A bug fix or an internal change skips it. `--spec` forces the
+  step and `--no-spec` skips it. A spec an earlier `/sdlc:spec` wrote is picked up, but
+  it has no `Answer:` lines, so plan asks whether its questions are settled before
+  planning (and stops on an unattended run).
+- **`/sdlc:init` bootstraps an empty repo.** When it has no manifest and no source file anywhere, its
+  new step 2b takes the stack from `--stack` (or asks), then writes `README.md`, `.gitignore` and a
+  1Password `.env.op` template, each only if missing, and carries on with the pipeline as
+  for any repo. `--deploy` matters most there: it is the only evidence of a runtime that
+  an empty repo has. A repo that already has a manifest gets none of these files, where
+  `/sdlc:new` wrote them on any repo: add a README yourself, and `/sdlc:secrets` writes
+  `.env.op`.
+<!-- ponytail: a consumer AGENTS.md keeps naming /sdlc:spec until init step 10 re-runs and nothing flags it; add an agents_md.py --check nudge if an issue or session log shows an agent invoking /sdlc:spec on sdlc 4.31 or later -->
+- **What to change.** Run `/sdlc:plan` where you ran `/sdlc:spec`, and `/sdlc:init` where
+  you ran `/sdlc:new` (`--stack` and `--deploy` carry over, but `--stack` now applies only to an empty
+  repo: where manifests exist, init uses the detected stack and says it ignored the
+  flag, where `/sdlc:new --stack` overrode detection). Re-run `/sdlc:init` step 10
+  to refresh the AGENTS.md managed block, whose Lifecycle section no longer names
+  `/sdlc:spec`. On Codex, Gemini, Cursor and Copilot, the `spec` and `new` skills are gone
+  from `plugins/sdlc/skills/`; if you copied them (`npx skills add`, say), delete the
+  copies.
 
 ## Coming from 4.13 or earlier
 
-Seventeen releases (4.14 to 4.30) ship together. In upgrade order, what each one asks of an existing repo
+Eighteen releases (4.14 to 4.31) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -52,9 +70,10 @@ Seventeen releases (4.14 to 4.30) ship together. In upgrade order, what each one
 - **4.27 — a hook that can't run never blocks**. Nothing to do.
 - **4.28 — `/sdlc:secrets` leads with its rules**. Nothing to do (a scaffolded prod script: see its CHANGELOG entry).
 - **4.29 — profiles and review-report attachment are removed**. Drop `--profile`, `--capabilities-file` and `--attach-review` from any script; no-agent adapter users need the AGENTS.md managed block or `x-host-command-map`.
-- **4.30 — `/sdlc:audit --json` and release tags** (above). Nothing to do.
+- **4.30 — `/sdlc:audit --json` and release tags**. Nothing to do.
+- **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`** (above). Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.30 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.31 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

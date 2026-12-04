@@ -25,10 +25,11 @@ every PR. Concurrency cancels superseded PR runs but gives runs on `main` a grou
 a quick second merge can't cancel the first one's result. `/sdlc:audit` will report both as
 deviations from `spec.md`; they are deliberate, not regressions.
 
-`/sdlc:new` is for consumer repos, not this one; this repo is already scaffolded. The
-managed **SDLC** block at the bottom of this file is `/sdlc:init` step 10's output — when
-the toolchain changes, re-run `python3 plugins/sdlc/scripts/agents_md.py --root .` with the
-new commands rather than editing inside the markers.
+`/sdlc:init`'s empty-repo step is for new consumer repos, not this one; this repo is
+already scaffolded. The managed **SDLC** block at the bottom of this file is
+`/sdlc:init` step 10's output — when the toolchain changes, re-run
+`python3 plugins/sdlc/scripts/agents_md.py --root .` with the new commands rather than
+editing inside the markers.
 
 Review runs through `grumpy`, not by hand: `/grumpy:review` and `/grumpy:imagine` are gates
 3 and 5, and `/grumpy:fix` is how their findings get resolved. Reviewing your own diff in
@@ -220,14 +221,13 @@ fails a push), and `.claude/settings.json`, which runs `scripts/pre-merge-check.
 `gh pr create` / `gh pr merge` under Claude Code.
 
 <!-- sdlc:begin -->
-<!-- rendered by sdlc 4.24.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
+<!-- rendered by sdlc 4.31.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
 ## SDLC
 
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.
 
 ### Lifecycle
-- `/sdlc:plan` before any code. It opens a worktree off `origin/main` — never work on `main` — on a `<prefix>/short-name` branch (`feature/`, `fix/`, `chore/`, `docs/`) and writes `.sharpen/sdlc/<branch>/plan.md`.
-- `/sdlc:spec` only when there are open product decisions. Skip for a bug fix.
+- `/sdlc:plan` before any code. It opens a worktree off `origin/main` — never work on `main` — on a `<prefix>/short-name` branch (`feature/`, `fix/`, `chore/`, `docs/`) and writes `.sharpen/sdlc/<branch>/plan.md`. When product decisions are open it writes `spec.md` there first and stops for answers; a bug fix skips the spec.
 - `/sdlc:gate` before every PR. Gates run in order; fix failures before advancing; a code change after the chain completes resets it.
 - `/sdlc:ship` pushes, opens the PR, and squash-merges once CI is green.
 

@@ -30,7 +30,7 @@ That's the real text a `PreToolUse` hook writes — pure Python, no LLM call, so
 
 ## How it works
 
-1. `/sdlc:plan` opens a worktree off `origin/main`, classifies the change's size, and writes a plan.
+1. `/sdlc:plan` opens a worktree off `origin/main`, classifies the change's size, and writes a plan (when product decisions are open it writes a spec first and pauses for answers).
 2. `/sdlc:gate` runs the chain for that size — a docs-only tweak passes on 3 near-vacuous checks, a real change runs all 8:
    `test → simplify → review → fix → imagine → fix → lint → typecheck`.
 3. A non-critical finding can be deferred instead of fixed — a `ponytail:` marker at the site, visible in the PR, never silent, never for anything critical.
@@ -42,7 +42,7 @@ Every step is a real command you can run by hand and inspect. None of it is a bl
 
 | Plugin | What it does |
 |---|---|
-| [sdlc](plugins/sdlc/) | `new → spec → plan → gate → ship → CI → deploy`. Scaffolds your CI and deploy pipelines by reading the repo. Makes `ci-pass` the one required check. |
+| [sdlc](plugins/sdlc/) | `init → plan → gate → ship → CI → deploy`. Scaffolds your CI and deploy pipelines by reading the repo. Makes `ci-pass` the one required check. |
 | [grumpy](plugins/grumpy/) | Review from a principal engineer who's been paged at 3am too many times. Fans out specialized reviewers, then fixes what they find. |
 | [sdlc-guardrails](plugins/sdlc-guardrails/) | Blocks direct commits to your default branch. Opt-in per repo. |
 
