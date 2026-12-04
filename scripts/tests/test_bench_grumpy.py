@@ -984,6 +984,22 @@ class FixtureTest(unittest.TestCase):
             "the holdout needs planted issues to measure recall on",
         )
 
+    def test_cases_listing_shows_the_split_per_case(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bench.cmd_cases(None)
+        lines = [ln for ln in buf.getvalue().splitlines() if ln.strip()]
+        cases = bench.list_cases()
+        self.assertEqual(len(lines), len(cases))
+        splits = []
+        for case, line in zip(cases, lines):
+            split = bench._split(bench.load_key(case))
+            splits.append(split)
+            self.assertIn(case, line)
+            self.assertIn(split, line)
+        self.assertIn("holdout", splits)
+        self.assertIn("climb", splits)
+
     def test_holdout_must_be_a_bool(self):
         key = {
             "planted": [],
@@ -994,6 +1010,21 @@ class FixtureTest(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             bench.validate_key(key)
+
+    def test_holdout_accepts_either_bool(self):
+        for value in (False, True):
+            key = {
+                "planted": [],
+                "acceptable": [],
+                "expect_absent": [],
+                "passes": ["review"],
+                "holdout": value,
+            }
+            bench.validate_key(key)
+
+    def test_split_name_mixed_with_a_case_name_is_rejected(self):
+        with self.assertRaises(SystemExit):
+            bench._selected_cases("climb,billing-planted")
 
     def test_build_repo_commits_the_change_on_a_branch(self):
         case = "billing-planted"

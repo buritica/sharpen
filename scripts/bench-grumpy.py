@@ -11,7 +11,7 @@ runs in CI, and results land in the gitignored .sharpen/bench/.
     bench-grumpy.py run --host claude [--model ID[,ID...]] [--pass review|imagine|all]
                         [--mode auto|inline|single|fanout[,...]]
                         [--provider openai|compatible]
-                        [--cases a,b] [--repeat N] [--invoke native|inline]
+                        [--cases a,b|climb|holdout] [--repeat N] [--invoke native|inline]
                         [--analysis haiku|sonnet|opus|fable]
                         [--cmd TEMPLATE] [--timeout S] [--out DIR] [--keep]
     bench-grumpy.py score REPORT --case NAME
@@ -825,6 +825,7 @@ def _selected_cases(arg):
     available = list_cases()
     if not arg:
         return available
+    # ponytail: a split name only as the whole --cases value ("climb,<case>" falls through to "unknown case"); accept the mix when a climb round needs one case added to a split
     if arg in ("climb", "holdout"):
         return [c for c in available if _split(load_key(c)) == arg]
     wanted = [c.strip() for c in arg.split(",") if c.strip()]
