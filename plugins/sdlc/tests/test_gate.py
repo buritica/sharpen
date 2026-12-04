@@ -398,6 +398,16 @@ class CliTest(unittest.TestCase):
         r = run_cli(["--init", "tiny"], fresh, gp)
         self.assertNotIn("reset", r.stderr.decode())
 
+    def test_removed_portable_flags_are_refused_by_name(self):
+        # sdlc 4.29 removed them; a script still passing one learns why
+        # instead of having the flag silently ignored.
+        for flag in ("--profile", "--capabilities-file", "--attach-review"):
+            with self.subTest(flag=flag):
+                r = run_cli(["--init", "tiny", flag, "x"], self.repo, self.gp)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(f"{flag} was removed in sdlc 4.29", r.stderr.decode())
+        self.assertFalse(os.path.exists(self.gp))
+
     def test_record_unknown_gate_exits_nonzero(self):
         run_cli(["--init", "tiny"], self.repo, self.gp)
         r = run_cli(["--record", "nope"], self.repo, self.gp)
@@ -1410,20 +1420,19 @@ class AutoInitTest(unittest.TestCase):
         self._commit()  # cycle exists: nothing armed, nothing installed
         self.assertFalse(os.path.exists(hook))
 
-    def test_git_commit_with_capability_manifest_stores_resolved_profile(self):
+    def test_capability_manifest_records_no_profile_on_the_cycle(self):
+        # Profiles were removed in sdlc 4.29: the manifest never changes what
+        # the cycle stores or which tier it arms.
         manifest = self._write_manifest(
             ["test", "lint", "typecheck", "review", "imagine", "fix"]
         )
         r = self._commit(extra_env={"SDLC_CAPABILITIES_PATH": manifest})
         self.assertEqual(r.returncode, 2, r.stderr.decode())
-        self.assertIn("portable profile adversarial", r.stderr.decode())
+        self.assertNotIn("profile", r.stderr.decode())
         cycle = read_json(self.gp)["feat/x"]
         self.assertEqual(cycle["tier"], "small-medium")
-        self.assertEqual(cycle["profile"], "adversarial")
-        self.assertEqual(
-            cycle["capabilities"],
-            ["fix", "imagine", "lint", "review", "test", "typecheck"],
-        )
+        self.assertNotIn("profile", cycle)
+        self.assertNotIn("capabilities", cycle)
 
     def test_capability_manifest_does_not_rewrite_existing_cycle(self):
         first = self._commit()

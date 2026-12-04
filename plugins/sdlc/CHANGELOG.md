@@ -5,6 +5,29 @@ only the latest version (`/sdlc:init` reads it as step 0); an entry moves here o
 release supersedes it. Nothing reads this file programmatically — it exists so past behavior
 changes stay discoverable without bloating either the README or `UPDATE.md`.
 
+## 4.28.0 — `/sdlc:secrets` states its rules and carries no one setup
+
+`/sdlc:secrets` stays opinionated (1Password, a vault and a read-only service account per
+tier) and now says so up front. It opens with the four rules it enforces: only `op://`
+references in the repo, the chat and logs; one read-only credential per tier; a token is
+stored the moment it prints; tokens expire.
+
+- **The 1Password account comes from whoever runs it.** `--account`, or the signed-in `op`
+  session (`op account list`); with several accounts it asks. The prod bootstrap template
+  has a fourth placeholder, `{{account}}` (or `BOOTSTRAP_OP_ACCOUNT` at run time), and refuses to run
+  until it is filled. It no longer assumes `my.1password.com`, which only fits an individual
+  or family account.
+- **The dev vault and token path are defaults.** `dev` and `~/.config/op/dev-token` are
+  stated as defaults; the template reads `DEV_TOKEN_PATH`.
+- **The dev service account is read-only by default.** Granting it `write_items` is now a
+  stated exception, not the default.
+- **Neutral examples**, and the "1Password Environments" wording is gone from the README,
+  `/sdlc:init`, `/sdlc:new` and the pipeline spec: the scoping unit has always been a vault.
+- **If you scaffolded `bootstrap-<repo>-prod-tier.sh` before,** nothing breaks: your copy
+  keeps its hardcoded account. To pick up the new guard, add
+  `ACCOUNT="${BOOTSTRAP_OP_ACCOUNT:-"<your sign-in address>"}"` and `ACCOUNT` to the placeholder loop,
+  or regenerate it with `--scaffold-prod`.
+
 ## 4.27.0 — a hook that can't run never blocks, on any host
 
 pi and OpenCode now follow Claude Code's contract for the hook scripts: only exit 2 is a

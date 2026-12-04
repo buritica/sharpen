@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stdlib tests for portable capability manifests and profile resolution."""
+"""Stdlib tests for portable capability manifests."""
 
 import os
 import sys
@@ -63,48 +63,6 @@ class ManifestValidationTest(unittest.TestCase):
             manifest(**{"x-host": {"review": "/review"}})
         )
         self.assertEqual(result["x-host"], {"review": "/review"})
-
-
-class ProfileResolutionTest(unittest.TestCase):
-    def test_baseline_review_adversarial_select_correctly(self):
-        cases = [
-            (["test", "lint", "typecheck"], "baseline"),
-            (["test", "lint", "typecheck", "review"], "review"),
-            (["test", "lint", "typecheck", "review", "imagine", "fix"], "adversarial"),
-        ]
-        for available, expected in cases:
-            with self.subTest(profile=expected):
-                result = capabilities.resolve_profile(available)
-                self.assertEqual(result["decision"], "selected")
-                self.assertEqual(result["resolved_profile"], expected)
-                self.assertEqual(result["missing"], [])
-
-    def test_no_complete_baseline_returns_unavailable(self):
-        result = capabilities.resolve_profile(["lint"])
-        self.assertEqual(result["decision"], "unavailable")
-        self.assertIsNone(result["resolved_profile"])
-        self.assertEqual(result["missing"], ["test", "typecheck"])
-
-    def test_explicit_unavailable_request_returns_missing_in_order(self):
-        result = capabilities.resolve_profile(["test", "fix"], "adversarial")
-        self.assertEqual(result["decision"], "unavailable")
-        self.assertIsNone(result["resolved_profile"])
-        self.assertEqual(result["missing"], ["lint", "typecheck", "review", "imagine"])
-
-    def test_explicit_satisfied_request_selects_exactly_that_profile(self):
-        result = capabilities.resolve_profile(
-            ["test", "lint", "typecheck", "review", "imagine", "fix"], "review"
-        )
-        self.assertEqual(result["decision"], "selected")
-        self.assertEqual(result["resolved_profile"], "review")
-        self.assertEqual(result["requested_profile"], "review")
-        self.assertEqual(result["missing"], [])
-
-    def test_unknown_requested_profile_is_unavailable_not_downgraded(self):
-        result = capabilities.resolve_profile(["test", "lint", "typecheck"], "bogus")
-        self.assertEqual(result["decision"], "unavailable")
-        self.assertIsNone(result["resolved_profile"])
-        self.assertIn('unknown profile "bogus"', result["reason"])
 
 
 if __name__ == "__main__":

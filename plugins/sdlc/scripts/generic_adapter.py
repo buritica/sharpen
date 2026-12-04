@@ -2,8 +2,10 @@
 """Generic portable-core adapter.
 
 Runs gate commands for any host that can execute shell commands and produce
-JSON. Reads a capability manifest, resolves the highest complete profile,
-executes the mapped commands and reports PASS/FAIL. It does not review: a
+JSON. Reads a capability manifest, runs the test, lint and typecheck commands
+the repo declares in its AGENTS.md managed block (the same ones `/sdlc:gate`
+runs, read through declared_commands.py) for each of those capabilities the
+manifest lists, and reports PASS/FAIL. It does not review: a
 gate summary is not a review, so `review` and `imagine` are left to grumpy (an
 agent host, or `run_with_oneshot` below, which openai_adapter.py and
 local_llm_adapter.py use). This is the reference non-Claude adapter: it exercises the portable
@@ -13,24 +15,33 @@ Pure stdlib. Exits 0 on success, 1 on gate failure, 2 on unrecoverable error.
 """
 
 import os
+import re
 import subprocess
 import sys
 import time
 
+import agents_md
 import capabilities
+import declared_commands
+import gate_store as gs
 
 # The grumpy passes the one-shot path runs, in gate order (gates 3 and 5).
 ONESHOT_PASSES = ("review", "imagine")
 
-# Default commands for capabilities that have no host-specific mapping. These
-# are the portable baseline: any POSIX environment with Python can run them.
-DEFAULT_COMMANDS = {
-    "test": "test ! -d tests || python3 -m unittest discover -s tests -p 'test_*.py'",
-    # `py_compile` requires explicit file names and `__file__` is not defined
-    # under `python -c`; compileall is a safe, useful portable syntax check.
-    "lint": "python3 -m compileall -q .",
-    "typecheck": "python3 -m compileall -q .",
-}
+# The capabilities this adapter runs a command for, in gate order (gates 1,
+# 7 and 8). Each command comes from the manifest's `x-host-command-map`, else
+# from AGENTS.md; there is no built-in default, because a guessed command
+# (sdlc 4.28 and earlier ran `compileall` as both lint and typecheck) passes a
+# gate the repo never defined.
+GATE_CAPABILITIES = ("test", "lint", "typecheck")
+
+# `web: npm test`: a single space-free token before the first colon names the
+# area, in a list of two or more (gate.md, "AGENTS.md wins").
+_AREA = re.compile(r"^([^\s:]+):\s*(.+)$")
+
+# What resolve_commands maps a capability to when AGENTS.md marks it "not
+# configured": skipped, the way /sdlc:gate skips it, never failed.
+NOT_CONFIGURED = "not configured in AGENTS.md"
 
 
 def _log(msg):
@@ -55,62 +66,115 @@ def _run(cmd, cwd=None):
         return 1, "", str(e)
 
 
-def _resolve_commands(manifest):
-    """Map capabilities to shell commands.
+def repo_root(cwd=None):
+    """The git toplevel of `cwd`, else `cwd` itself: AGENTS.md commands are
+    written relative to the repo root."""
+    return gs.git_root(cwd) or os.path.abspath(cwd or ".")
 
-    Host-specific overrides come from `x-host-command-map`; missing entries
-    fall back to DEFAULT_COMMANDS. A capability with neither is skipped.
-    """
-    host_map = manifest.get("x-host-command-map", {})
+
+def _split_areas(entries, root):
+    """[(command, cwd)] for one capability's declared entries, by gate.md's
+    rule: with two or more, an `area:` prefix is stripped and the command
+    runs from that directory when it exists, else from the root. One entry is
+    a plain command, colons and all."""
+    if len(entries) < 2:
+        return [(entries[0], root)]
+    runs = []
+    for entry in entries:
+        m = _AREA.match(entry)
+        if m:
+            area_dir = os.path.join(root, m.group(1))
+            runs.append((m.group(2), area_dir if os.path.isdir(area_dir) else root))
+        else:
+            runs.append((entry, root))
+    return runs
+
+
+def _read_declared(root, wanted, host_map):
+    """(declared_commands.read result, None), or (None, reason) when AGENTS.md
+    can't be read: broken markers, a decode error, an I/O error. Not read at
+    all when the host map covers every wanted capability, since then nothing
+    in it is used."""
+    if all(cap in host_map for cap in wanted):
+        return None, None
+    try:
+        return declared_commands.read(root), None
+    except (agents_md.WireError, OSError, UnicodeDecodeError) as e:
+        return None, str(e)
+
+
+def resolve_commands(manifest, root):
+    """{capability: [(command, cwd)] | str} for each gate capability the
+    manifest declares. A list is what to run; a string is why nothing runs.
+
+    `x-host-command-map` wins (one shell command, run from the root); then
+    the AGENTS.md managed block. A capability the block marks "not
+    configured" maps to a "not configured" string and is skipped, the way
+    `/sdlc:gate` treats it; one with no command anywhere, an unreadable
+    line, or an AGENTS.md that can't be read at all, maps to an error string
+    and fails."""
+    host_map = manifest.get("x-host-command-map") or {}
+    wanted = [c for c in GATE_CAPABILITIES if c in manifest["capabilities"]]
+    declared, read_error = _read_declared(root, wanted, host_map)
     commands = {}
-    for cap in manifest["capabilities"]:
+    for cap in wanted:
         if cap in host_map:
-            commands[cap] = host_map[cap]
-        elif cap in DEFAULT_COMMANDS:
-            commands[cap] = DEFAULT_COMMANDS[cap]
+            commands[cap] = [(host_map[cap], root)]
+        elif read_error:
+            commands[cap] = (
+                f"AGENTS.md can't be read ({read_error}), so `{cap}` has no command"
+            )
+        elif declared["commands"].get(cap):
+            commands[cap] = _split_areas(declared["commands"][cap], root)
+        elif cap in declared["unreadable"]:
+            commands[cap] = (
+                f"AGENTS.md's `{cap}` line can't be read; fix it with "
+                "/sdlc:init step 10"
+            )
+        elif declared["source"]:
+            commands[cap] = NOT_CONFIGURED
+        else:
+            commands[cap] = (
+                f"no command for `{cap}`: AGENTS.md has no managed SDLC block "
+                "(run /sdlc:init) and x-host-command-map maps none"
+            )
     return commands
 
 
-def run_gates(manifest, profile, cwd=None, skip_capabilities=()):
-    """Execute mapped commands for a resolved profile and return results.
+def _result(cap, command, exit_code, duration, stdout, stderr, skipped=None):
+    return {
+        "capability": cap,
+        "command": command,
+        "exit_code": exit_code,
+        "duration_s": round(duration, 2),
+        "stdout": stdout,
+        "stderr": stderr,
+        "skipped": skipped,
+    }
 
-    `skip_capabilities` is for an adapter that implements a profile capability
-    directly rather than through a shell command (for example, local review).
-    Returns dicts with capability, command, exit_code, duration_s, stdout, and
-    stderr. A gate fails if its command exits non-zero.
-    """
-    commands = _resolve_commands(manifest)
-    skipped = set(skip_capabilities)
+
+def run_gates(manifest, cwd=None):
+    """Run the declared test, lint and typecheck commands and return results.
+
+    Returns dicts with capability, command, exit_code, duration_s, stdout,
+    stderr and skipped (the reason, for a capability AGENTS.md marks "not
+    configured"). A gate fails if any of its commands exits non-zero, or if
+    the manifest declares it and nothing says what to run."""
+    root = repo_root(cwd)
     results = []
-    for cap in capabilities.PROFILE_REQUIREMENTS[profile]:
-        if cap in skipped:
+    for cap, runs in resolve_commands(manifest, root).items():
+        if runs == NOT_CONFIGURED:
+            results.append(_result(cap, None, 0, 0, "", "", skipped=runs))
             continue
-        cmd = commands.get(cap)
-        if cmd is None:
+        if isinstance(runs, str):
+            results.append(_result(cap, None, 1, 0, "", runs))
+            continue
+        for cmd, run_cwd in runs:
+            start = time.monotonic()
+            exit_code, stdout, stderr = _run(cmd, run_cwd)
             results.append(
-                {
-                    "capability": cap,
-                    "command": None,
-                    "exit_code": 1,
-                    "duration_s": 0,
-                    "stdout": "",
-                    "stderr": f"no command mapped for capability '{cap}'",
-                }
+                _result(cap, cmd, exit_code, time.monotonic() - start, stdout, stderr)
             )
-            continue
-        start = time.monotonic()
-        exit_code, stdout, stderr = _run(cmd, cwd)
-        duration = time.monotonic() - start
-        results.append(
-            {
-                "capability": cap,
-                "command": cmd,
-                "exit_code": exit_code,
-                "duration_s": round(duration, 2),
-                "stdout": stdout,
-                "stderr": stderr,
-            }
-        )
     return results
 
 
@@ -120,7 +184,11 @@ def summarize(results, name="generic-adapter", tail=20):
     (stderr, else stdout), indented, so the reason is on the screen and not
     only in the result dict. Returns the failures."""
     for r in results:
+        if r.get("skipped"):
+            _log(f"[{name}] SKIP {r['capability']} ({r['skipped']})")
+            continue
         status = "PASS" if r["exit_code"] == 0 else "FAIL"
+        # ponytail: per-area PASS lines name only the capability (a FAIL prints its command); name the area once a repo declares two or more areas for one gate
         _log(f"[{name}] {status} {r['capability']} ({r['duration_s']}s)")
         if r["exit_code"] != 0:
             output = (r["stderr"] or r["stdout"] or "").rstrip()
@@ -133,7 +201,7 @@ def summarize(results, name="generic-adapter", tail=20):
 
 
 def resolve_manifest(argv, name):
-    """(manifest, profile) or an exit code, shared by every adapter here."""
+    """The validated manifest, or an exit code, shared by every adapter here."""
     manifest_path = argv[0] if argv else os.environ.get("SHARPEN_CAPABILITIES")
     if not manifest_path:
         _log(f"usage: {name} <capabilities.json> [--grumpy <grumpy plugin root>]")
@@ -144,13 +212,7 @@ def resolve_manifest(argv, name):
     except ValueError as e:
         _log(f"[{name}] error: {e}")
         return 2
-    decision = capabilities.resolve_profile(manifest["capabilities"])
-    if decision["decision"] != "selected":
-        _log(f"[{name}] error: {decision['reason']}")
-        return 2
-    profile = decision["resolved_profile"]
-    _log(f"[{name}] resolved profile: {profile}")
-    return manifest, profile
+    return manifest
 
 
 def grumpy_oneshot(argv, env=None):
@@ -196,9 +258,9 @@ def declared_passes(manifest):
 
 def log_ignored_pass_commands(manifest, name, instead):
     """Say so when `x-host-command-map` maps a command for `review` or
-    `imagine`: run_gates skips those capabilities, so the mapped command no
-    longer runs (sdlc 4.22 needed one for `imagine` in an `adversarial`
-    manifest). `instead` finishes the sentence: what happens in its place."""
+    `imagine`: run_gates runs only test, lint and typecheck, so the mapped
+    command doesn't run. `instead` finishes the sentence: what happens in its
+    place."""
     host_map = manifest.get("x-host-command-map") or {}
     for cap in ONESHOT_PASSES:
         if cap in host_map:
@@ -295,10 +357,9 @@ def run_with_oneshot(argv, name, provider, legacy_env=None, env=None):
     except ValueError as e:
         _log(f"[{name}] error: {e}")
         return 2
-    resolved = resolve_manifest(argv, name)
-    if isinstance(resolved, int):
-        return resolved
-    manifest, profile = resolved
+    manifest = resolve_manifest(argv, name)
+    if isinstance(manifest, int):
+        return manifest
     passes = declared_passes(manifest)
     # Only a declared pass needs grumpy, and then it should fail here, before
     # the gate commands run, not after.
@@ -314,7 +375,7 @@ def run_with_oneshot(argv, name, provider, legacy_env=None, env=None):
         manifest, name, "this adapter runs grumpy's pass (oneshot.py) instead"
     )
     _map_legacy_env(env, legacy_env, name)
-    results = run_gates(manifest, profile, skip_capabilities=ONESHOT_PASSES)
+    results = run_gates(manifest)
     if summarize(results, name):
         _log(f"[{name}] gate command(s) failed; no grumpy pass run")
         return 1
@@ -334,20 +395,26 @@ def main(argv):
     reviewed and nothing is recorded: test, lint and typecheck gates record
     through `record-gate.py`, and review and imagine only through a grumpy
     pass (an agent host, or `openai_adapter.py` / `local_llm_adapter.py`)."""
-    resolved = resolve_manifest(argv, "generic-adapter")
-    if isinstance(resolved, int):
-        return resolved
-    manifest, profile = resolved
+    manifest = resolve_manifest(argv, "generic-adapter")
+    if isinstance(manifest, int):
+        return manifest
     log_ignored_pass_commands(
         manifest,
         "generic-adapter",
         "it isn't run here either; a grumpy pass runs review and imagine",
     )
-    failures = summarize(run_gates(manifest, profile, skip_capabilities=ONESHOT_PASSES))
+    results = run_gates(manifest)
+    failures = summarize(results)
     if failures:
         _log(f"[generic-adapter] {len(failures)} gate command(s) failed")
         return 1
-    _log("[generic-adapter] all gate commands passed")
+    if results:
+        _log("[generic-adapter] all gate commands passed")
+    else:
+        _log(
+            "[generic-adapter] the manifest lists no test, lint or typecheck: "
+            "no gate command ran"
+        )
     declared = declared_passes(manifest)
     if declared:
         _log(
