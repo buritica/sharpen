@@ -765,7 +765,9 @@ your shell has it set, otherwise the path after `:-` (Claude Code fills that
 one in when it loads this command); resolve it with
 `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"` before handing it to a
 file-reading tool. If it is still empty, find grumpy's plugin root yourself
-and read `skills/imagine/references/<file>` under it. If the file still can't
+and read `skills/imagine/references/<file>` under it, or, with no plugin root
+at all (this skill installed on its own), read `references/<file>` next to
+this SKILL.md. If the file still can't
 be read, never make up its contents from memory: say in the report which file
 you could not read.
 

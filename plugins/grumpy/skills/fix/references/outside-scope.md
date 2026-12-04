@@ -4,7 +4,9 @@ For `/grumpy:fix`, "This branch's files", when a 🚨 Critical finding, or a
 finding this diff caused, needs a fix in an existing file that is not in
 `$SCOPE`.
 
-The exception is a 🚨
+A finding whose fix would modify an existing file outside `$SCOPE`, for a
+problem this diff did not cause, is new capability, not fixed here. The
+exception is a 🚨
 Critical, and any finding this diff caused in a file it didn't touch (a
 caller left stale by a signature change, say): those are fixes, never new
 capability (Step 1a), so ask the person whether to fix it here or in the

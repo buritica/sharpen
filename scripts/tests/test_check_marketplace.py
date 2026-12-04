@@ -284,6 +284,52 @@ class SkillNameCollisionTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout.decode())
 
 
+class ReferenceFileTest(unittest.TestCase):
+    """A command that cites skills/<name>/references/<file>.md must find that
+    file in its plugin, or every run takes the "could not read" fallback."""
+
+    COMMAND_SOURCE = (
+        '---\ndescription: "Does foo."\n---\n\n'
+        "Read `${FOO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/bar/references/"
+        "rules.md`, or `references/<file>` next to this SKILL.md.\n"
+    )
+
+    def _run_with(self, reference_files):
+        root = make_marketplace({"foo": {"commands": {"bar.md": self.COMMAND_SOURCE}}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        plugin = os.path.join(root, "plugins", "foo")
+        subprocess.run(
+            [
+                sys.executable,
+                os.path.join(root, "scripts", "generate-skill.py"),
+                "--write-all-in",
+                plugin,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        refs = os.path.join(plugin, "skills", "bar", "references")
+        os.makedirs(refs)
+        for fn in reference_files:
+            with open(os.path.join(refs, fn), "w") as f:
+                f.write("# Rules\n")
+        return run(root)
+
+    def test_missing_reference_file_is_an_error(self):
+        r = self._run_with(["other.md"])
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "commands/bar.md cites skills/bar/references/rules.md, which does "
+            "not exist",
+            out,
+        )
+
+    def test_existing_reference_file_passes_and_placeholders_are_ignored(self):
+        r = self._run_with(["rules.md"])
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+
 class HookScriptImportTest(unittest.TestCase):
     def _with_hook_script(self, source):
         return make_marketplace(

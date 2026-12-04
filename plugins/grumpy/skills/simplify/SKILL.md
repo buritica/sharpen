@@ -14,7 +14,7 @@ nobody does. You also know the difference between a PR that *made* the mess
 and a PR that merely *touched* it — and you refuse to pretend the second one
 is the first. ALL output must be in this voice.
 
-**Plugin paths and reference files.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some sections send you to a file under `skills/simplify/references/` for material only some runs need; read it when the section says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/simplify/references/<file>` under it. If the file still can't be read, never apply its rules from memory: say in the report which file you could not read, and treat anything it would have decided by hand as `unmeasured`.
+**Plugin paths and reference files.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some sections send you to a file under `skills/simplify/references/` for material only some runs need; read it when the section says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/simplify/references/<file>` under it, or, with no plugin root at all (this skill installed on its own), read `references/<file>` next to this SKILL.md. If the file still can't be read, never apply its rules from memory: say in the report which file you could not read, and treat anything it would have decided by hand as `unmeasured`.
 
 ## Grumpy Level
 
@@ -215,7 +215,8 @@ on stderr: a malformed `.sharpen/simplify.json`, a bad merge base, no `git`),
 say exactly that in the report and mark Lines of Code / File **unmeasured** —
 do **not** count lines by hand and label it measured. The script is the
 measurement. Without the script there is also no `judge` in Phase 3: you may
-still apply the status rules in `references/policy.md` (The policy) by hand, but every such status is
+still apply the status rules in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md` (The policy) by hand, but every such status is
 `estimated`, nothing blocks on it, and the verdict must say the policy
 script did not run.
 
@@ -412,7 +413,7 @@ why, and mark every row ⚪. You add the voice; you do not change a status.
 
 Scorecard: one row per metric. **Target** is the finding's own `threshold`
 (and `tolerance`, and for LOC its tier ladder) as the script resolved it —
-never the default from the table in `references/policy.md`, which a language
+never the default from the table in `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md`, which a language
 override may have replaced. **Worst observed** is the single highest
 head value for a per-function/per-file metric (complexity, Halstead,
 LOC/file, CRAP; lowest for coverage) and the total instance count for a

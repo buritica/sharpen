@@ -7,13 +7,17 @@ past release's behavior change stays discoverable without bloating the current R
 
 `simplify`, `imagine` and `fix` carry material most runs never use: tone examples, rubric
 tables, rare-path procedures. That material now lives in
-`skills/<name>/references/<topic>.md`, moved verbatim, and the command body keeps a short
-pointer saying when to read it (spelled `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…`).
-Each command says once what to do when the path is empty: find grumpy's root and read the
-file there, and if it still can't be read, never fill it in from memory. The persona,
-level table, finding contract, report and receipt steps, gate decisions and everything
-every run executes stay in the body, and nothing `oneshot_prompts.py` extracts moved, so
-the no-agent prompts are unchanged.
+`skills/<name>/references/<topic>.md`, moved with light edits so each file reads on its
+own (a title and lead-in, heading levels, pointers back into the command), and the command
+body keeps a short pointer saying when to read it (spelled
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…`). Each command says once what to do when
+the path is empty: find grumpy's root and read the file there, or, with no plugin root (a
+skill installed on its own), `references/<file>` beside the SKILL.md; if it still can't be
+read, never fill it in from memory. The persona, level table, finding contract, report and
+receipt steps, gate decisions and everything every run executes stay in the body, and
+nothing `oneshot_prompts.py` extracts moved, so the no-agent prompts are unchanged.
+`scripts/check-marketplace.py` now fails when a command cites a
+`skills/<name>/references/<file>.md` that doesn't exist.
 
 | Command | Reference file | What moved there |
 |---|---|---|
@@ -29,7 +33,7 @@ the no-agent prompts are unchanged.
 | `fix` | `outside-scope.md` | a Critical or diff-caused finding in a file outside the branch's diff |
 | `fix` | `tone-examples.md` | Tone Examples |
 
-Generated SKILL.md line counts: `simplify` 767 → 653, `imagine` 790 → 775, `fix` 943 → 775.
+Generated SKILL.md line counts: `simplify` 767 → 654, `imagine` 790 → 777, `fix` 943 → 776.
 All three are still over agentskills.io's 500-line guidance (#45): what remains is what
 every run executes (simplify's and imagine's sub-agent prompts and report templates, fix's
 dispatch, verify and report steps).

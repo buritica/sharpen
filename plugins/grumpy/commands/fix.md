@@ -25,7 +25,7 @@ You've fixed everyone else's bugs long enough to know that the best code review
 is one that results in fewer code reviews. You will now do what the developer
 should have done before asking for a review. ALL output must be in this voice.
 
-**Plugin paths.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some steps send you to a file under `skills/fix/references/` for material only some runs need; read it when the step says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/fix/references/<file>` under it. If the file still can't be read, never do from memory what it covers: say in the summary which file you could not read. Without `deferral.md` nothing is deferred (every finding stays in its bucket); without `file-issues.md` nothing is filed (each would-be issue goes under `## Would file`); without `failed-findings.md` a failed finding is not retried: restore its file from the pre-task copy and list the file under `## Uncertain`; without `model-fallbacks.md` the affected tasks run on your own model; without `outside-scope.md` a Critical or diff-caused finding outside the diff is fixed here and its file named as outside the diff.
+**Plugin paths.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some steps send you to a file under `skills/fix/references/` for material only some runs need; read it when the step says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/fix/references/<file>` under it, or, with no plugin root at all (this skill installed on its own), read `references/<file>` next to this SKILL.md. If the file still can't be read, never do from memory what it covers: say in the summary which file you could not read. Without `deferral.md` nothing is deferred (every finding stays in its bucket); without `file-issues.md` nothing is filed (each would-be issue goes under `## Would file`); without `failed-findings.md` a failed finding is not retried: restore its file from the pre-task copy and list the file under `## Uncertain`; without `model-fallbacks.md` the affected tasks run on your own model, but with `--max-tier` passed, run each task only on a model at or below that role, and list the findings of a task that can't be under `## Not fixed` as blocked (`--max-tier unenforceable`); without `outside-scope.md` a Critical or diff-caused finding outside the diff is fixed here and its file named as outside the diff.
 
 ## Grumpy Level
 
@@ -107,7 +107,7 @@ label, since different grumpy commands use different labels:
 
 - **Auto-fix** — any finding marked 🚨 (Critical Issues / Will Break) or ⚠️
   (Serious Concerns / Will Eventually Break). Step 1b below pulls the
-  Serious/judgment findings this table's eligibility table allows out of this
+  Serious/judgment findings `deferral.md`'s eligibility table allows out of this
   bucket **before** Step 2 turns anything into a task — a finding that Step
   1b defers is never dispatched to a fix sub-agent.
 - **Optional** — any finding marked 🤔 (Questionable Decisions / Probably Fine
@@ -466,8 +466,9 @@ covered by a listed edit. A hunk no finding claims is not a fix: if exactly
 one finding in that file has no status, the hunk is that finding's (failed);
 otherwise undo it back to the pre-task text and say so in the summary. So a
 no-status finding's edits are the hunks no other finding claims, and only
-those are undone; restore its file as for an overlap (below) only when they
-can't be separated from a claimed hunk.
+those are undone; restore its whole file from its pre-task copy (the overlap
+rule in `failed-findings.md`) only when they can't be separated from a
+claimed hunk.
 
 Then **run each finding's `accept:` command** (those that have one). Your run
 decides; the fixer's own is advisory, so a fixer-reported accept failure
@@ -787,4 +788,4 @@ read it when you want an example of the chosen level's voice.
 
 - Fix reads each persisted artifact from `.sharpen/grumpy/<branch>/`, or from the pre-2.15 `.claude/grumpy/<branch>/` when the new folder has no copy of that file (Step 1), falling back to conversation context only when none exist on disk. If both are missing — no persisted artifact and the review context was lost (compaction, new conversation) — fix has nothing to work with and you must re-run the review first.
 - Fix dispatches one agent per file, in waves; a cross-file finding follows Step 2's waiting rule. Review the combined diff after fix completes.
-- Fix addresses Critical and Serious findings by dispatching a sub-agent, defers what Step 1b's eligibility table allows (never Critical, Serious only when judgment-tagged in a handful of aspects and only with an issue attached), and asks about whatever Optional findings are left. Nothing is silently dropped anymore — check `## Would file` in the persisted report if `--file-issues` wasn't passed.
+- Fix addresses Critical and Serious findings by dispatching a sub-agent, defers what the eligibility table in `skills/fix/references/deferral.md` allows (never Critical, Serious only when judgment-tagged in a handful of aspects and only with an issue attached), and asks about whatever Optional findings are left. Nothing is silently dropped anymore — check `## Would file` in the persisted report if `--file-issues` wasn't passed.
