@@ -258,7 +258,7 @@ class CommandProseTest(RepoTest):
                 m = IGNORE_LINE.match(nxt)
                 self.assertIsNotNone(m, f"{where}: no ignore line after mkdir")
                 self.assertEqual(m.group(1), folder, f"{where}: wrong folder")
-        # 12 grumpy + 2 sdlc today; a refactor that drops them all must fail.
+        # 12 grumpy + 1 sdlc today; a refactor that drops them all must fail.
         self.assertGreaterEqual(seen, 10)
 
     def _distinct_ignore_lines(self):
@@ -320,6 +320,13 @@ class WorktreeCommandsTest(unittest.TestCase):
         self.assertGreaterEqual(seen, 1)
 
 
+def _argument_hint(text):
+    """The frontmatter's `argument-hint:` line, which the generated SKILL.md
+    and host autocomplete read."""
+    m = re.search(r"^argument-hint:.*$", text, re.MULTILINE)
+    return m.group(0) if m else ""
+
+
 class FoldedCommandsTest(unittest.TestCase):
     """sdlc 4.31 folded /sdlc:spec into plan and /sdlc:new into init. Pin the
     steps that took their place, so deleting one fails here."""
@@ -335,11 +342,14 @@ class FoldedCommandsTest(unittest.TestCase):
         self.assertIn("## Step 2 — Spec", plan)
         self.assertIn("save the spec to `$ARTIFACT_DIR/spec.md`", plan)
         self.assertIn("`Answer:` line", plan)
+        self.assertIn("Stop here while open questions remain", plan)
+        self.assertIn("--spec | --no-spec", _argument_hint(plan))
         with open(INIT_MD) as f:
             init = f.read()
         self.assertIn("## 2b. Empty repo", init)
         self.assertIn("- `--stack <name>`", init)
         self.assertIn("git config core.hooksPath .githooks", init)
+        self.assertIn("--stack <name>", _argument_hint(init))
 
 
 class InitProbeTest(RepoTest):

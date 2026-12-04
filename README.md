@@ -30,7 +30,7 @@ That's the real text a `PreToolUse` hook writes — pure Python, no LLM call, so
 
 ## How it works
 
-1. `/sdlc:plan` opens a worktree off `origin/main`, classifies the change's size, and writes a plan.
+1. `/sdlc:plan` opens a worktree off `origin/main`, classifies the change's size, and writes a plan (when product decisions are open it writes a spec first and pauses for answers).
 2. `/sdlc:gate` runs the chain for that size — a docs-only tweak passes on 3 near-vacuous checks, a real change runs all 8:
    `test → simplify → review → fix → imagine → fix → lint → typecheck`.
 3. A non-critical finding can be deferred instead of fixed — a `ponytail:` marker at the site, visible in the PR, never silent, never for anything critical.

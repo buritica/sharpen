@@ -7,7 +7,8 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
 ## New in 4.31.0 — `/sdlc:spec` folds into `/sdlc:plan`, `/sdlc:new` into `/sdlc:init`
 
-Two commands only ever ran as a step of another one, so they are that step now. 23
+Two commands are folded into the command they always handed off to: `/sdlc:spec` into
+the `/sdlc:plan` that followed it, `/sdlc:new` into the `/sdlc:init` it called. 23
 commands become 21 (sdlc 11 to 9).
 
 - **`/sdlc:plan` writes the spec.** When the task has open product decisions (what to
@@ -15,9 +16,10 @@ commands become 21 (sdlc 11 to 9).
   did (problem, goals, non-goals, success metrics, BDD scenarios, open questions,
   references) to the same `.sharpen/sdlc/<branch>/spec.md`, and stops until the open
   questions are answered. A bug fix or an internal change skips it. `--spec` forces the
-  step and `--no-spec` skips it. A spec an earlier `/sdlc:spec` wrote is picked up as
-  before.
-- **`/sdlc:init` bootstraps an empty repo.** When no manifest exists anywhere in it, its
+  step and `--no-spec` skips it. A spec an earlier `/sdlc:spec` wrote is picked up, but
+  it has no `Answer:` lines, so plan asks whether its questions are settled before
+  planning (and stops on an unattended run).
+- **`/sdlc:init` bootstraps an empty repo.** When it has no manifest and no source file anywhere, its
   new step 2b takes the stack from `--stack` (or asks), then writes `README.md`, `.gitignore` and a
   1Password `.env.op` template, each only if missing, and carries on with the pipeline as
   for any repo. `--deploy` matters most there: it is the only evidence of a runtime that
@@ -25,7 +27,9 @@ commands become 21 (sdlc 11 to 9).
   `/sdlc:new` wrote them on any repo: add a README yourself, and `/sdlc:secrets` writes
   `.env.op`.
 - **What to change.** Run `/sdlc:plan` where you ran `/sdlc:spec`, and `/sdlc:init` where
-  you ran `/sdlc:new` (`--stack` and `--deploy` carry over). Re-run `/sdlc:init` step 10
+  you ran `/sdlc:new` (`--stack` and `--deploy` carry over, but `--stack` now applies only to an empty
+  repo: where manifests exist, init uses the detected stack and says it ignored the
+  flag, where `/sdlc:new --stack` overrode detection). Re-run `/sdlc:init` step 10
   to refresh the AGENTS.md managed block, whose Lifecycle section no longer names
   `/sdlc:spec`. On Codex, Gemini, Cursor and Copilot, the `spec` and `new` skills are gone
   from `plugins/sdlc/skills/`; if you copied them (`npx skills add`, say), delete the

@@ -72,7 +72,9 @@ opinionated auto-fix that fights an intentional style.
 **enforcement posture** — is `ci-pass` actually a required check, or has
 enforcement silently fallen back to git hooks? — plus the auto-fix footgun, gate
 linter stack coverage, and whether `sdlc-guardrails` is active. This is the tool
-that catches "CI isn't a required check" before it bites.
+that catches "CI isn't a required check" before it bites. `--json` prints the
+same findings as one JSON document (`scripts/audit_report.py` fixes its shape),
+for a tool that audits many repos.
 
 The `ci-pass` aggregator resolves the path-gated-required-check deadlock: marking
 individual path-gated jobs required hangs a docs-only PR forever (the skipped job

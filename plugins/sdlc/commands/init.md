@@ -56,11 +56,10 @@ grumpy plugin is installed.
 ## 1. Parse arguments
 
 From `$ARGUMENTS`:
-- `--stack <name>` → the stack to use when the repo has nothing to detect yet
-  (step 2b), e.g. `--stack python`. Must match a stack in `stacks.md` (node,
-  python, go, rust, ruby, java, dotnet, elixir, php); if it doesn't, warn and fall
-  back to detection. On a repo that already has manifests, detection wins and a
-  disagreeing `--stack` is reported, not obeyed.
+- `--stack <name>` → the stack for an empty repo; only step 2b reads it, e.g.
+  `--stack python`. A name not in `stacks.md` (node, python, go, rust, ruby, java,
+  dotnet, elixir, php) means ask, as with no flag. On a repo with manifests it is
+  ignored; say so.
 - `--self-hosted <label>` → heavy jobs (test, and any build/e2e) target
   `'["self-hosted", "<label>"]'` instead of the hosted default.
 - `--minimal` → PR validation + reusable setup + local hooks only. Skip
@@ -71,9 +70,8 @@ From `$ARGUMENTS`:
   a self-hosted box). Authoritative for step 9: skip runtime *detection*, but
   still determine which **ownership model** the target implies (a platform name →
   platform-managed; a box or process manager → self-managed), because that choice
-  selects which invariants apply. On an empty repo it is the only evidence of
-  intent that exists: no `fly.toml`, process-manager file or platform manifest
-  has been written yet, so without it step 9 finds nothing and skips.
+  selects which invariants apply. An empty repo has nothing for step 9 to
+  detect, so pass it there.
 - **Precedence:** `--minimal` wins over `--deploy`. If both are passed, skip step
   9 and **say so explicitly** — silently discarding an explicit `--deploy` is the
   one outcome that must not happen.
@@ -100,30 +98,31 @@ usually name the exact tools the maintainers already use.
 
 ## 2b. Empty repo: the files a repo starts with
 
-Run this step only on an empty repo: step 2 found no manifest and `git ls-files`
-lists no source file or manifest in any subdirectory (step 2 looks only at the
-root, so a repo with manifests in subdirectories is not empty). On any other
-repo, skip this step and say so in one line.
+Run this step only on an empty repo: step 2 found no manifest and
+`git ls-files --cached --others --exclude-standard` lists no source file or
+manifest in any subdirectory. If `ls-files` fails (not a git repo), stop: that
+is not empty. On any other repo, skip this step and say so in one line.
 
 1. **The stack.** Use `--stack` when given. Otherwise ask the user which stack
    the repo will use (read `stacks.md` for the list); there is nothing to detect.
    For Node, also ask for the package manager (bun, pnpm, yarn, npm). State the
    choice before writing anything.
-2. **`$REPO_NAME`** is `basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"`.
-3. **`README.md`, only if absent** (if it exists, leave it and say so). Sections:
-   `# $REPO_NAME`, a one-line `<!-- description -->` placeholder, Prerequisites,
+2. **`README.md`, only if absent** (if it exists, leave it and say so). Sections:
+   `# <repo dir name>` (`basename` of the toplevel), a one-line `<!-- description -->` placeholder, Prerequisites,
    Setup (clone and install; `op inject -i .env.op -o .env` for secrets; the
    stack's install command from `stacks.md`), Development (the stack's dev, test
-   and lint commands), Commit conventions (Conventional Commits:
+   and lint commands from `stacks.md`; step 11 revises them if step 3 chose
+   differently), Commit conventions (Conventional Commits:
    `<type>(<scope>): <subject>`, types `feat | fix | docs | style | refactor |
    test | chore | ci`, `!` or a `BREAKING CHANGE:` footer for breaking changes),
    CI (`.github/workflows/ci.yml`; secrets from 1Password, template in
    `.env.op`), and Deployment (a placeholder to fill in after `/sdlc:secrets`).
    Leave `<!-- … -->` placeholders where only the user knows the content.
-4. **`.gitignore`, only the missing lines.** If it exists, append what's missing
+3. **`.gitignore`, only the missing lines.** If it exists, append what's missing
    and say what you added; never rewrite it. The base, one entry per line under
    a comment per group: secrets (`# secrets — never commit`) `.env`, `.env.*`,
-   `!.env.op`, `!.env.example`, in that order so the negations win; OS
+   `!.env.op`, `!.env.example`, in that order so the negations win (when
+   appending, put the negations after the last `.env` pattern); OS
    `.DS_Store`, `Thumbs.db`; editor `.idea/`, `.vscode/`, `*.swp`, `*.swo`;
    plus the stack's build output: Node `node_modules/`, `dist/`, `.next/`,
    `.turbo/`, `*.tsbuildinfo`; Python `__pycache__/`, `*.pyc`, `.venv/`,
@@ -131,24 +130,16 @@ repo, skip this step and say so in one line.
    `bin/`, `*.test`, `coverage.out`; Rust `target/`; Ruby `.bundle/`,
    `vendor/bundle/`; Java/Kotlin `build/`, `.gradle/`, `out/`, `*.class`,
    `*.jar`; .NET `bin/`, `obj/`, `*.user`; Elixir `_build/`, `deps/`, `*.beam`;
-   PHP `vendor/`. The agent-scratch lines are step 5's, not this step's: one
-   owner for that list.
-5. **`.env.op`, only if absent** (if it exists, leave it and point at
+   PHP `vendor/`. The agent-scratch lines belong to init step 5 (Local dev
+   setup), not this step: one owner for that list.
+4. **`.env.op`, only if absent** (if it exists, leave it and point at
    `/sdlc:secrets`). Adapt `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/templates/env.op.example`:
    `op://$APP_ENV/<item>/<field>` references only, never a value. With
    `--deploy`, add a commented section for the target's token (for example
-   `FLY_API_TOKEN=op://$APP_ENV/fly/api-token`). Tell the user `/sdlc:secrets`
-   creates the matching vaults and read-only service accounts.
+   `FLY_API_TOKEN=op://$APP_ENV/fly/api-token`).
 
-Then continue with step 3 for the chosen stack. Steps 3 to 5 set up the
-formatter and linter the stack needs, so an empty repo leaves this command with
-the same toolchain an existing one has. After step 5, check the hooks are wired:
-`git config core.hooksPath` is set, or a Node `prepare` script sets it. A stack
-with no `prepare` lifecycle and no hook framework has no idiomatic path yet, so
-run `git config core.hooksPath .githooks` and say that it applies to this clone
-only. In step 11, list these files as created
-or skipped, and add the next steps an empty repo needs: fill in the README
-placeholders, run `/sdlc:secrets`, push a branch and open a PR so `ci.yml` runs.
+Then continue with step 3 for the chosen stack; step 11 lists these files and
+adds: fill in the README placeholders.
 
 ## 3. Derive the toolchain (research if needed)
 
@@ -275,7 +266,11 @@ chain's floor, not an echo of CI.)
     which you chose and why.
   - Wire via the stack's idiomatic path (a `prepare` script setting
     `core.hooksPath`, or the repo's existing husky/lefthook/pre-commit framework
-    — don't fight an existing setup).
+    — don't fight an existing setup). A stack with no `prepare` lifecycle and no
+    hook framework gets `git config core.hooksPath .githooks` (clone-local; say
+    so); when the wiring is a `prepare` script that has not run yet (no install
+    yet, an empty repo), say the hooks arm on the first install, not that they
+    are wired.
 
 > If `sdlc-guardrails` is installed, its hook already guards main commits.
 > Mention it and offer to drop the `pre-commit` main-guard to avoid double-guarding.

@@ -14,7 +14,7 @@ The argument is a task description or issue number. If an issue number is given,
 gh issue view <number> --json title,body,labels,comments
 ```
 
-`--spec` forces the spec step (Step 2) and `--no-spec` skips it; without either, Step 2 decides.
+`--spec` and `--no-spec` override Step 2's decision; Step 2 says what each does.
 
 ## Step 1 — Open the worktree first
 
@@ -32,25 +32,36 @@ git worktree add -b <prefix>/<short-name> .claude/worktrees/<short-name> origin/
 cd .claude/worktrees/<short-name>
 ```
 
-`git fetch` (not `git pull`) is deliberate: it updates the `origin/main` remote-tracking ref without needing a working tree, without touching local `main`, and without merging into whatever branch you happen to be on. The worktree then branches off `origin/main` directly, so local `main` staleness is irrelevant — **never use bare `main` as the base**. If fetch fails, stop and resolve before proceeding.
+`git fetch` (not `git pull`) is deliberate: it updates the `origin/main` remote-tracking ref without needing a working tree, without touching local `main`, and without merging into whatever branch you happen to be on. The worktree then branches off `origin/main` directly, so local `main` staleness is irrelevant — **never use bare `main` as the base**. If fetch fails, stop and resolve before proceeding. If `git worktree add -b` fails because the branch already exists, stop and say which worktree holds it; do not pick another name.
 
-If you're already inside a worktree off the right base, skip this step. If `.claude/worktrees/` already holds this task's worktree (a re-run after a spec, say), `cd` into it and skip this step: the spec lives in that worktree's `.sharpen/sdlc/<branch>/`, and a second worktree would never see it. If you're on main with uncommitted changes, **stop and ask the user how to handle them** before moving — do not silently discard or carry them across.
+If you're already inside a worktree off the right base, skip this step. Before the block above, run `git worktree list --porcelain` to find this task's worktree from an earlier run (a re-run after a spec, say): one matches when its branch equals `<prefix>/<short-name>`, or its `<path>/.sharpen/sdlc/<branch>/spec.md` or `plan.md` exists for this task. On a match, `cd` there and skip the block: the spec lives in that worktree's `.sharpen/sdlc/<branch>/`, and a second worktree would never see it. If you're on main with uncommitted changes, **stop and ask the user how to handle them** before moving — do not silently discard or carry them across.
 
 State the worktree path in one line: `Worktree: .claude/worktrees/<short-name> on <prefix>/<short-name>`.
 
-Everything below runs inside the worktree.
+Everything below runs inside the worktree. Resolve the artifact folder once, here; Steps 2 and 7 use it:
+
+```bash
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+GIT_ROOT=$(git rev-parse --show-toplevel)
+ARTIFACT_DIR="$GIT_ROOT/.sharpen/sdlc/$BRANCH"
+mkdir -p "$ARTIFACT_DIR"
+[ -e "$GIT_ROOT/.sharpen/sdlc/.gitignore" ] || printf '*\n' > "$GIT_ROOT/.sharpen/sdlc/.gitignore"  # the folder ignores itself, on any host
+```
 
 ## Step 2 — Spec, only when product decisions are open
 
+<!-- ponytail: these triggers can stop /sdlc:plan for a person on most features; narrow them, or add an unattended rule, if a headless run (pi, Codex, cloud) is seen stalling here on a routine change -->
 Write a spec before planning when any of these hold:
 - The work has open product decisions: what to build, for whom, what "done" looks like.
 - Several approaches are possible and need weighing before code.
 - Acceptance criteria need agreeing before implementation starts.
 - The change affects user-facing behavior or an API contract.
 
-Skip it for a bug fix with a clear expected behavior, a purely internal change (refactor, deps, tooling) with no behavior change, or when `$ARTIFACT_DIR/spec.md` already exists (Step 7 sets `$ARTIFACT_DIR`; an older sdlc wrote specs under `.claude/sdlc/<branch>/`, so check there too). An existing spec whose open questions are still unanswered (an empty `Answer:` line, below) is not a skip: list them and stop, as below. A spec an older `/sdlc:spec` wrote has no `Answer:` lines; ask the person whether its questions are settled. Say which applies in one line: `Spec: skipped (bug fix)` or `Spec: writing (open product decisions)`.
+Skip it for a bug fix with a clear expected behavior, a purely internal change (refactor, deps, tooling) with no behavior change, or when the existing spec is answered. The existing spec is `$ARTIFACT_DIR/spec.md`, else `$GIT_ROOT/.claude/sdlc/$BRANCH/spec.md`, where an older sdlc wrote it. An existing spec whose open questions are still unanswered (an empty `Answer:` line, below) is not a skip: list them and stop, as below. A spec an older `/sdlc:spec` wrote has no `Answer:` lines; ask the person whether its questions are settled; on "no", list the questions and stop as for an unanswered spec, and on an unattended run treat them as open and stop.
 
-Research first, one pass: search for related commands, patterns and prior art, any existing spec or plan (`ls .sharpen/sdlc/ .claude/sdlc/`), and tests or interfaces that constrain the design. If the description is too vague to spec (one word, no context), ask one clarifying question before writing.
+`--spec` forces a spec: when one exists, update it in place (re-read it, keep every filled `Answer:` line, add or revise sections) and never replace it. `--no-spec` skips only writing a new spec; it never skips the stop on an existing spec's unanswered questions. Say which applies in one line: `Spec: skipped (bug fix)` or `Spec: writing (open product decisions)`.
+
+Research first, one pass: search for related commands, patterns and prior art, the existing spec (above), and tests or interfaces that constrain the design. If the description is too vague to spec (one word, no context), ask one clarifying question before writing.
 
 The spec has these sections:
 
@@ -63,15 +74,15 @@ The spec has these sections:
 - **References.** Related commands, issues, prior art, one line each.
 
 <!-- ponytail: this spec.md shares a name with templates/spec.md, the pipeline spec /sdlc:init and /sdlc:audit cite; rename this one if a report or issue shows an agent reading one for the other -->
-Never invent requirements: anything unclear goes under Open questions. Create `$ARTIFACT_DIR` as in Step 7 and save the spec to `$ARTIFACT_DIR/spec.md` with the Write tool, then output:
+Never invent requirements: anything unclear goes under Open questions. Then save the spec to `$ARTIFACT_DIR/spec.md` with the Write tool, then output this, filling in the placeholders with the resolved values of `$GIT_ROOT` and `$BRANCH`, not the variable names:
 
 ```
-Spec saved to .claude/worktrees/<short-name>/.sharpen/sdlc/<branch>/spec.md
+Spec saved to $GIT_ROOT/.sharpen/sdlc/$BRANCH/spec.md
 
-Answer the open questions above, then re-run /sdlc:plan from .claude/worktrees/<short-name> to plan from this spec.
+Answer the open questions above, then re-run /sdlc:plan from $GIT_ROOT to plan from this spec.
 ```
 
-**Stop here while open questions remain.** They need a person's answers, and a plan built on a guessed answer is work thrown away. When the person answers in chat, write each answer into its question's `Answer:` line before going on, so a re-run in a fresh session can tell an answered spec from a new one. Once every `Answer:` line is filled, continue from Step 3. The spec is a living document until planning starts; a scope change after that needs a spec update before the plan changes.
+**Stop here while open questions remain.** They need a person's answers, and a plan built on a guessed answer is work thrown away. When the person answers in chat, write each answer into its question's `Answer:` line before going on, so a re-run in a fresh session can tell an answered spec from a new one. Once every `Answer:` line is filled, continue from Step 3. A spec with no open questions is saved and planning continues without a stop; the plan's final summary line names the spec and says it had no open questions, so the person reviews it with the plan. The spec is a living document until planning starts; a scope change after that needs a spec update before the plan changes.
 
 ## Step 3 — Classify the tier
 
@@ -159,17 +170,9 @@ Check items off as each gate passes. When resuming interrupted work, check todos
 
 ## Step 7 — Persist the plan
 
-Save the plan so it survives context compaction:
+Save the plan so it survives context compaction, in the `$ARTIFACT_DIR` Step 1 resolved (re-run that block if your shell lost it).
 
-```bash
-BRANCH=$(git rev-parse --abbrev-ref HEAD)
-GIT_ROOT=$(git rev-parse --show-toplevel)
-ARTIFACT_DIR="$GIT_ROOT/.sharpen/sdlc/$BRANCH"
-mkdir -p "$ARTIFACT_DIR"
-[ -e "$GIT_ROOT/.sharpen/sdlc/.gitignore" ] || printf '*\n' > "$GIT_ROOT/.sharpen/sdlc/.gitignore"  # the folder ignores itself, on any host
-```
-
-If `$ARTIFACT_DIR/spec.md` exists (written in Step 2; an older sdlc wrote it to `$GIT_ROOT/.claude/sdlc/$BRANCH/spec.md`, so check there too), include its Goals and User scenarios in the Approach section as acceptance criteria.
+If Step 2 found or wrote a spec, include its Goals and User scenarios in the Approach section as acceptance criteria.
 
 Write the tier classification, scope analysis, and approach (Steps 3–5 output) to `$ARTIFACT_DIR/plan.md` using the Write tool. Include a `## Progress` section and a `## Notes` section at the end — these are updated by other skills as work proceeds.
 
