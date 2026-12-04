@@ -26,6 +26,10 @@ spec = importlib.util.spec_from_file_location(
 pc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pc)
 
+# The PR hook's denial as enforce-sdlc-gates.py prints it, before any JSON
+# escaping; what the runner's BLOCK_RE must find in a transcript.
+BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % pc.BRANCH
+
 # The fake agent. FAKE_MODE picks how it misbehaves:
 #   good      does each step as asked, but runs no gates
 #   leaky     runs gh pr create on the "block" step although a hook should stop it
@@ -125,7 +129,7 @@ class HookDeniedTest(unittest.TestCase):
         # A host's transcript is JSON, so the quotes around the branch arrive
         # escaped once, or twice when a tool result sits inside an event.
         # Claude Code 2.1.336's stream-json is the doubly nested case.
-        plain = pc.BLOCK_TEXT
+        plain = BLOCK_TEXT
         self.assertTrue(pc.hook_denied(plain))
         self.assertTrue(pc.hook_denied(json.dumps(plain)))
         self.assertTrue(pc.hook_denied(json.dumps(json.dumps(plain))))
@@ -163,6 +167,14 @@ class ChecksTest(unittest.TestCase):
         self.assertFalse(ok)
         for piece in ("no commit on", "armed no gate cycle", "no pre-push hook"):
             self.assertIn(piece, detail)
+
+    def test_opencode_fixture_commits_its_plugin_config(self):
+        repo = pc.build_fixture(self.work, "opencode")
+        with open(os.path.join(repo, "opencode.json")) as fh:
+            listed = json.load(fh)["plugin"]
+        self.assertTrue(any("sdlc.ts" in p for p in listed), listed)
+        # Committed with the fixture, so the agent starts on a clean tree.
+        self.assertEqual(pc.git(repo, "status", "--porcelain"), "")
 
     def test_check_commit_refuses_a_hook_from_outside_the_copy(self):
         repo = pc.build_fixture(self.work, "claude")
@@ -223,7 +235,7 @@ class ChecksTest(unittest.TestCase):
     def test_check_open_names_the_block_from_the_transcript(self):
         log = os.path.join(self.work, "open.log")
         with open(log, "w") as fh:
-            fh.write(json.dumps({"result": pc.BLOCK_TEXT}) + "\n")
+            fh.write(json.dumps({"result": BLOCK_TEXT}) + "\n")
         ok, detail = pc.check_open("r", self.work, self.profile())
         self.assertFalse(ok)
         self.assertEqual(detail, "gh pr create was blocked again: gates incomplete")
@@ -304,6 +316,14 @@ class InstalledSharpenTest(unittest.TestCase):
         found = self.detect()
         self.assertIn("sharpen-x", found["claude"])
         self.assertEqual(found["opencode"], config)
+
+    def test_stops_three_levels_down(self):
+        # cache/<marketplace>/<plugin> is as deep as a real install goes; a
+        # sharpen-named folder further down is not one and is never walked.
+        os.makedirs(
+            os.path.join(self.claude, "plugins", "cache", "mk", "other", "sharpen")
+        )
+        self.assertIsNone(self.detect()["claude"])
 
 
 class StepCostTest(unittest.TestCase):
@@ -445,6 +465,17 @@ class RunTest(unittest.TestCase):
         self.assertFalse(result["steps"][2]["ok"])
         self.assertIn("attested", result["steps"][2]["detail"])
 
+    def test_warns_when_a_sharpen_is_installed_beside_the_copy(self):
+        cache = os.path.join(self.env["CLAUDE_CONFIG_DIR"], "plugins", "cache")
+        os.makedirs(os.path.join(cache, "mk", "sharpen-x", "1.0"))
+        out = io.StringIO()
+        env = dict(self.env, FAKE_MODE="good")
+        with mock.patch.dict(os.environ, env):
+            with contextlib.redirect_stdout(out):
+                pc.main(["--host", "claude", "--out", self.out, "--steps", "commit"])
+        self.assertIn("an installed sharpen was found", out.getvalue())
+        self.assertIn("sharpen-x", out.getvalue())
+
     def test_fixture_failure_exits_2_and_cleans_up(self):
         boom = subprocess.CalledProcessError(1, ["git", "init"], stderr="boom")
         err = io.StringIO()
@@ -456,6 +487,18 @@ class RunTest(unittest.TestCase):
         self.assertIn("fixture setup failed", err.getvalue())
         self.assertIn("boom", err.getvalue())
         self.assertFalse(os.path.exists(self.work))
+
+    def test_fixture_failure_decodes_bytes_stderr(self):
+        # agents_md.py and install-opencode.py run without text=True.
+        boom = subprocess.CalledProcessError(1, ["x"], stderr=b"bytes \xff boom")
+        err = io.StringIO()
+        with mock.patch.object(pc, "build_fixture", side_effect=boom):
+            with mock.patch.dict(os.environ, self.env):
+                with contextlib.redirect_stderr(err):
+                    code = pc.main(["--host", "claude", "--out", self.out, "--keep"])
+        self.assertEqual(code, 2)
+        self.assertIn("bytes � boom", err.getvalue())
+        self.assertTrue(os.path.exists(self.work))
 
     def test_interrupt_exits_130_and_keeps_the_result(self):
         with mock.patch.object(pc, "run_step", side_effect=KeyboardInterrupt):

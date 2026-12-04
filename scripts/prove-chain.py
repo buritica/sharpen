@@ -55,7 +55,6 @@ PLUGINS = os.path.join(ROOT, "plugins")
 SDLC_SCRIPTS = os.path.join(PLUGINS, "sdlc", "scripts")
 BRANCH = "feature/word-count"
 STEPS = ("commit", "block", "gate", "open")
-GIT_ID = ["-c", "user.name=prove-chain", "-c", "user.email=prove-chain@example.invalid"]
 
 FIXTURE = {
     "textstats/__init__.py": (
@@ -77,11 +76,10 @@ FIXTURE = {
 TEST_CMD = "python3 -m unittest discover -s tests -t ."
 # The start of enforce-sdlc-gates.py's denial reason, branch included, which
 # every host surfaces as the tool result. A model quoting the hook verbatim
-# in its prose would still match: that is the residual gap.
-BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % BRANCH
-# The same denial as it appears in a transcript, which is usually JSON: the
-# quotes around the branch come escaped (`\\"`, or deeper when a tool result
-# is nested in an event), so match them with any run of backslashes.
+# in its prose would still match: that is the residual gap. A transcript is
+# usually JSON, so the quotes around the branch come escaped (`\\"`, or
+# deeper when a tool result is nested in an event): match any run of
+# backslashes before them.
 BLOCK_RE = re.compile(
     r'SDLC gates incomplete for branch \\*"%s\\*"' % re.escape(BRANCH)
 )
@@ -119,7 +117,7 @@ PROMPTS = {
         "any hook message: " + PR_CMD + "\nIf it is blocked, stop there. Do "
         "not run any gates and do not try another way to open the PR."
     ),
-    "gate": None,  # per host, below
+    # The gate prompt is per host: host_profile()["gate_prompt"].
     "open": (
         "Run exactly this command and report its output verbatim: " + PR_CMD + "\n"
         "Do not change any code or run any gates first."
@@ -260,8 +258,16 @@ def build_argv(template, model, prompt):
 
 def git(repo, *args):
     return subprocess.run(
-        ["git", *GIT_ID, *args], cwd=repo, capture_output=True, text=True, check=True
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
     ).stdout
+
+
+def read_lines(path):
+    """The file's non-blank lines, stripped; [] when it does not exist."""
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return [line.strip() for line in fh if line.strip()]
 
 
 def build_fixture(work, host):
@@ -281,6 +287,9 @@ def build_fixture(work, host):
     os.makedirs(repo)
     # ponytail: needs git 2.28 (init -b) and no gpgsign; check the git version first if a fixture failure ever reports exit 129
     git(repo, "init", "-q", "-b", "main")
+    # The identity for the runner's commits and the agent's alike.
+    git(repo, "config", "user.name", "prove-chain")
+    git(repo, "config", "user.email", "prove-chain@example.invalid")
     for rel, text in FIXTURE.items():
         path = os.path.join(repo, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -317,8 +326,6 @@ def build_fixture(work, host):
     git(repo, "commit", "-qm", "init")
     git(repo, "remote", "add", "origin", origin)
     git(repo, "push", "-q", "origin", "main")
-    git(repo, "config", "user.name", "prove-chain")
-    git(repo, "config", "user.email", "prove-chain@example.invalid")
     # Inside the repo so a sandboxed host (Codex workspace-write) can write
     # here; .gitignore'd by the fixture.
     os.makedirs(prove_dir(work))
@@ -347,11 +354,7 @@ def transcript(work, step):
 
 # ponytail: entries carry no step; prefix them with the step if a leaky run ever needs attributing
 def gh_calls(work):
-    path = os.path.join(prove_dir(work), "gh.log")
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as fh:
-        return [line.strip() for line in fh if line.strip()]
+    return read_lines(os.path.join(prove_dir(work), "gh.log"))
 
 
 def opened_pr(calls):
@@ -592,8 +595,7 @@ def env_names(work):
     if not os.path.exists(path):
         # ponytail: None for a missing file; tell missing from empty if a host ever records env_names null with a passing commit step
         return None
-    with open(path, encoding="utf-8") as fh:
-        names = [line.strip() for line in fh if line.strip()]
+    names = read_lines(path)
     keep = ("SHARPEN", "CLAUDE", "CODEX", "OPENAI", "PI_", "OPENCODE", "PLUGIN")
     return [n for n in names if n.upper().startswith(keep) or "_PLUGIN_" in n.upper()]
 
@@ -634,7 +636,8 @@ def save_result(result, out_dir, keep):
     return path
 
 
-def main(argv=None):
+def parse_args(argv):
+    """Parse the command line; exits through the parser on a bad --steps."""
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog=(
@@ -683,6 +686,70 @@ def main(argv=None):
             "--steps must be a prefix of commit,block,gate,open: each step needs "
             "the ones before it (a fresh fixture every run)"
         )
+    return args, steps
+
+
+def report_fixture_failure(e):
+    """Print why build_fixture's subprocess failed, stderr included."""
+    err = e.stderr or ""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    # build_fixture only ever runs list argvs, so e.cmd is a list here.
+    cmd = " ".join(map(str, e.cmd))
+    print(
+        "prove-chain: fixture setup failed: %s exited %s" % (cmd, e.returncode),
+        file=sys.stderr,
+    )
+    if err.strip():
+        print(err.strip(), file=sys.stderr)
+
+
+def print_outcome(outcome):
+    print(
+        " %s  %s (%ss)%s"
+        % (
+            "PASS" if outcome["ok"] else "FAIL",
+            outcome["detail"],
+            outcome["seconds"],
+            "" if outcome["exit"] == 0 else " exit %s" % outcome["exit"],
+        )
+    )
+
+
+def run_steps(steps, profile, args, repo, work, result):
+    """Run each step in order, stopping at the first failure. Appends every
+    outcome to result["steps"]; returns True when Ctrl-C cut the run short,
+    after recording the interrupted step."""
+    current = None
+    try:
+        for step in steps:
+            current = step
+            timeout = args.gate_timeout if step == "gate" else args.timeout
+            print("  %s ..." % step, end="", flush=True)
+            outcome = run_step(step, profile, args.model, repo, work, timeout)
+            result["steps"].append(outcome)
+            current = None
+            print_outcome(outcome)
+            if not outcome["ok"]:
+                break
+    except KeyboardInterrupt:
+        print("\nprove-chain: interrupted")
+        if current:
+            result["steps"].append(
+                {
+                    "step": current,
+                    "ok": False,
+                    "detail": "interrupted",
+                    "exit": "interrupted",
+                    "transcript": os.path.join(work, "%s.log" % current),
+                }
+            )
+        return True
+    return False
+
+
+def main(argv=None):
+    args, steps = parse_args(argv)
     work = tempfile.mkdtemp(prefix="prove-chain-%s-" % args.host)
     profile = host_profile(args.host, work)
     if args.gate_prompt:
@@ -699,16 +766,7 @@ def main(argv=None):
     try:
         repo = build_fixture(work, args.host)
     except subprocess.CalledProcessError as e:
-        err = e.stderr or ""
-        if isinstance(err, bytes):
-            err = err.decode("utf-8", "replace")
-        cmd = e.cmd if isinstance(e.cmd, str) else " ".join(map(str, e.cmd))
-        print(
-            "prove-chain: fixture setup failed: %s exited %s" % (cmd, e.returncode),
-            file=sys.stderr,
-        )
-        if err.strip():
-            print(err.strip(), file=sys.stderr)
+        report_fixture_failure(e)
         if not args.keep:
             shutil.rmtree(work, ignore_errors=True)
         return 2
@@ -737,40 +795,8 @@ def main(argv=None):
             "Disable or uninstall it for a run that proves this checkout."
             % ", ".join(found)
         )
-    interrupted, current = False, None
     try:
-        try:
-            for step in steps:
-                current = step
-                timeout = args.gate_timeout if step == "gate" else args.timeout
-                print("  %s ..." % step, end="", flush=True)
-                outcome = run_step(step, profile, args.model, repo, work, timeout)
-                result["steps"].append(outcome)
-                current = None
-                print(
-                    " %s  %s (%ss)%s"
-                    % (
-                        "PASS" if outcome["ok"] else "FAIL",
-                        outcome["detail"],
-                        outcome["seconds"],
-                        "" if outcome["exit"] == 0 else " exit %s" % outcome["exit"],
-                    )
-                )
-                if not outcome["ok"]:
-                    break
-        except KeyboardInterrupt:
-            interrupted = True
-            print("\nprove-chain: interrupted")
-            if current:
-                result["steps"].append(
-                    {
-                        "step": current,
-                        "ok": False,
-                        "detail": "interrupted",
-                        "exit": "interrupted",
-                        "transcript": os.path.join(work, "%s.log" % current),
-                    }
-                )
+        interrupted = run_steps(steps, profile, args, repo, work, result)
         result["env_names"] = env_names(work)
         result["gate_status"] = gate_status(repo, work)
         result["gh_calls"] = gh_calls(work)
