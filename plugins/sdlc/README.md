@@ -224,8 +224,7 @@ The generated body still says `$ARGUMENTS`, since there is no cross-host
 argument convention.
 
 Command text describes capabilities, not one host's tools: "spawn a subagent
-if your harness supports it, otherwise do the work yourself". The one
-Claude-Code-only note left is in grumpy's `dispatch.md`; see
+if your harness supports it, otherwise do the work yourself"; see
 [`../grumpy/README.md`](../grumpy/README.md), "Portability beyond Claude Code".
 
 ## Finding grumpy from session-start

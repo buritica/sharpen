@@ -101,11 +101,10 @@ Automatically detect what to review. No questions—just figure it out:
      passing the error to agents.
 
 After determining the correct diff command, run it capped at 200000 characters
-(`| head -c 200000`, matching `/grumpy:dispatch`'s own cap) and capture the
+(`| head -c 200000`, the cap imagine uses too) and capture the
 output as `DIFF_CONTENT`. This diff gets inlined into the agent prompt (one
-copy per agent under fanout), uncapped it multiplies token cost by the copies
-on a large diff — the cap bounds that the same way dispatch already
-does for its own diff capture. Note `DIFF_CHARS`, the captured diff's size in
+copy per agent under fanout), so uncapped it multiplies token cost by the
+copies on a large diff. Note `DIFF_CHARS`, the captured diff's size in
 bytes (`printf '%s' "$DIFF_CONTENT" | wc -c`, so it measures the diff inlined,
 not a second run); Step 3 picks how to dispatch from it. Also capture the diff base as `DIFF_BASE`
 (e.g., 'origin/main' (the resolved $BASE — no '...HEAD' suffix, that's

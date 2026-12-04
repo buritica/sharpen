@@ -43,22 +43,22 @@ forcing a fix at review time. See "Deferring findings" below.
 
 | Command | Scope | Description |
 | --- | --- | --- |
-| `/grumpy:audit` | Whole project | Composes every grumpy review into one picture + a prioritized, honestly-sized improvement plan |
+| `/grumpy:survey` | Whole project | Runs grumpy's review dimensions over the codebase and turns them into one picture + a prioritized, honestly-sized improvement plan |
 | `/grumpy:simplify` | Current diff | Code-quality thresholds judged against the merge base — new and regressed violations are fixed, legacy debt is reported, not failed |
 | `/grumpy:review` | Current diff | Comprehensive code review across 7 aspects: one agent (the `analysis` role, Opus by default) for a diff up to 60,000 characters, one per aspect above that (`--single`/`--fanout` to choose) |
 | `/grumpy:imagine` | Current diff | Production imagination: UX, logs, metrics, concurrency, error paths, docs coverage |
-| `/grumpy:edge-cases` | Current diff | Code, product, and security blind spots |
-| `/grumpy:fix` | Conversation | Reads prior review (or audit plan) and dispatches tier-routed agents to fix findings |
-| `/grumpy:architecture` | Whole project | Structure, coupling, scalability, libraries, and conventions |
-| `/grumpy:security` | Whole project | Auth, data exposure, injection vectors, and dependency risks |
-| `/grumpy:cleanup` | Whole project | Dead code, tech debt, and cruft — pick what to remove |
-| `/grumpy:product` | Diff or whole project | Experience, outcomes, metrics, and delight |
+| `/grumpy:fix` | Conversation | Reads prior review (or survey plan) and dispatches tier-routed agents to fix findings |
 
-## Audit & thrifty execution
+## Survey & thrifty execution
 
-`/grumpy:audit` is the comprehensive pass: it runs the other reviews
-(`architecture`, `security`, `review`, `product`, `edge-cases`, `cleanup`),
-dedups and synthesizes them, and emits a milestone-ordered improvement plan.
+`/grumpy:survey` is the whole-project pass. It runs six dimensions: `review`
+(correctness, from review's aspect list) and five that live as prompt files in
+`dimensions/`: `architecture` (structure, coupling, scalability, libraries,
+conventions), `security` (auth, data exposure, injection, dependencies),
+`product` (experience, outcomes, metrics, delight), `edge-cases` (code,
+product and security edge cases) and `cleanup` (dead code, tech debt, cruft,
+consistency). `--dimensions security` runs one. It dedups and synthesizes them,
+and emits a milestone-ordered improvement plan.
 Each step is **honestly sized** — a step tagged small must carry a runnable
 `accept:` command, or it's promoted to large — and tagged with an `exec:` tier.
 
@@ -76,7 +76,7 @@ fixer reports it not fixed, or a read of the hunk of an `exec` or
 - One fixer per file, holding all of that file's findings, not one per finding; it runs
   on the highest role among them, so one Opus finding puts the whole file on Opus
 - To keep every review and imagine fix on Opus, pin `exec` to `opus` in
-  `.sharpen/models.yaml`; audit's `exec: standard` steps move with it (`exec: trivial`
+  `.sharpen/models.yaml`; survey's `exec: standard` steps move with it (`exec: trivial`
   stays on `exec-trivial` unless you pin that too). With `exec` and `analysis` on one
   model a failed `exec` fix has no rung left, so it is reported blocked, not retried
 - `--max-tier <role>` clamps the ceiling (fix's ladder tops at the `analysis` role: `exec-trivial < exec < analysis`)
@@ -87,11 +87,10 @@ model to start a Codex session on, since Codex (like pi and OpenCode) can't pick
 per subagent, plus the OpenAI API id the no-agent path calls (`openai`, see "No agent
 installed"). Review runs its finding passes on the `analysis` role; imagine stays
 on the session's model until a larger benchmark run settles which model suits
-it; fix routes as listed above; audit dispatches its dimension reviews on
-`analysis`. A repo can override single values in a committed
+it; fix routes as listed above; survey runs its dimensions on `analysis`. A repo can override single values in a committed
 `.sharpen/models.yaml`; the lookup and merge rules are at the top of
 `models.yaml`, and every report names the model that ran. Lowering `analysis`
-there lowers review's passes, audit's dimensions and fix's ceiling together.
+there lowers review's passes, survey's dimensions and fix's ceiling together.
 
 ## Measuring review quality
 
@@ -400,7 +399,7 @@ Every command accepts `--worktree <path>` (alias `--path <path>`). When set, all
 /grumpy:review --worktree ~/src/app/.claude/worktrees/feature-x
 ```
 
-Use it when the invoking session's cwd isn't the worktree you want reviewed (orchestrators, parallel `isolation: worktree` agents, `grumpy:audit → grumpy:fix` against a target repo). Flag absent = current directory, unchanged.
+Use it when the invoking session's cwd isn't the worktree you want reviewed (orchestrators, parallel `isolation: worktree` agents, `grumpy:survey → grumpy:fix` against a target repo). Flag absent = current directory, unchanged.
 
 ## Portability beyond Claude Code
 
@@ -409,13 +408,7 @@ agent-neutral: they name the capability ("spawn independent subagents in
 parallel", "use your harness's task-tracking feature if it has one") rather
 than Claude's own Task/TaskCreate/TaskUpdate tools, and explicitly fall back
 to doing the work sequentially / as a plain checklist on a harness with no
-such primitive. One spot stays deliberately Claude-Code-specific rather than
-rewritten to sound portable when they aren't:
-
-- **`dispatch.md`**'s note that dispatching (rather than inlining) a mode
-  matters for gates only on a legacy cycle, where Claude Code's `Skill` hook
-  is the recorder. On a receipt-backed cycle the pass's receipt records the
-  gate on any host.
+such primitive.
 
 Every command also has a generated `skills/<name>/SKILL.md` — see `sdlc`'s
 README, "SKILL.md for other hosts", for how generation and the CI staleness check
@@ -436,16 +429,13 @@ Its one extension (`extensions/grumpy-env.ts`) only exports
 `CLAUDE_PLUGIN_ROOT`; see [`docs/hosts.md`](../../docs/hosts.md). The gate chain still works:
 `/sdlc:gate` reads grumpy's `review`/`imagine` reports the same way it does
 under Claude, and skill-gated gates record from the receipt each pass writes
-(see `docs/pi.md` and sdlc's `gate.md`). In the top-level bundle, grumpy's `audit` skill is
-excluded because pi skill names are flat and sdlc's `audit` wins the collision;
-install grumpy alone for its `audit` skill.
+(see `docs/pi.md` and sdlc's `gate.md`).
 
 ### OpenCode
 
 `opencode/grumpy.ts` sets `GRUMPY_PLUGIN_ROOT` for OpenCode's bash tool, adds
 each skill directory to OpenCode's `skills.paths`, and registers a
-`/grumpy:<pass>` command per skill. `audit` is left out, as in pi's bundle,
-because sdlc's `audit` has the same flat name. OpenCode's `task` tool can't
+`/grumpy:<pass>` command per skill. OpenCode's `task` tool can't
 pick a model, so the passes run on the session's model, as on Codex and pi.
 See [`docs/opencode.md`](../../docs/opencode.md).
 

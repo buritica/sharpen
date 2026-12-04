@@ -158,14 +158,15 @@ test("config adds skill paths and /plugin:skill commands, keeping the user's own
   assert.ok(names.includes("sdlc/skills/gate"));
   assert.ok(names.includes("grumpy/skills/review"));
   assert.ok(names.includes("sdlc-guardrails/skills/guard"));
-  // grumpy's audit collides with sdlc's audit in OpenCode's flat skill names.
-  assert.ok(!names.includes("grumpy/skills/audit"));
+  // Skill names are flat in OpenCode, so grumpy's whole-project pass is `survey`.
+  assert.ok(names.includes("grumpy/skills/survey"));
   for (const p of cfg.skills.paths) assert.ok(existsSync(join(p, "SKILL.md")), p);
 
   assert.equal(cfg.command["sdlc:gate"].template, "mine");
   assert.match(cfg.command["grumpy:review"].template, /"review" skill/);
   assert.ok(cfg.command["grumpy:review"].description.length > 0);
   assert.ok(cfg.command["sdlc-guardrails:guard"]);
+  assert.ok(cfg.command["grumpy:survey"]);
   assert.equal(cfg.command["grumpy:audit"], undefined);
 });
 

@@ -9,9 +9,6 @@
  * `CLAUDE_PLUGIN_ROOT`: OpenCode runs every plugin in one process, so one
  * shared value would be wrong for all but one plugin (see docs/hosts.md).
  *
- * `audit` is left out, as on pi: its name collides with sdlc's `audit`, and
- * OpenCode's skill names are flat.
- *
  * Node stdlib only. Export nothing but the plugin.
  */
 
@@ -25,7 +22,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 process.env.GRUMPY_PLUGIN_ROOT = ROOT;
 
 export const SharpenGrumpy: Plugin = async () => ({
-  config: async (cfg) => registerSkills(cfg, ROOT, "grumpy", ["audit"]),
+  config: async (cfg) => registerSkills(cfg, ROOT, "grumpy"),
   "shell.env": async (_input, output) => {
     output.env.GRUMPY_PLUGIN_ROOT = ROOT;
   },

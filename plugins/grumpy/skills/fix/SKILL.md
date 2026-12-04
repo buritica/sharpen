@@ -60,32 +60,22 @@ missing. Never pick one folder for all of them: after a mid-chain upgrade
 `$ARTIFACT_DIR` can exist (simplify wrote there) while `review.md` is still
 only in `$LEGACY_DIR`. Say in the summary which artifacts came from
 `$LEGACY_DIR`. Check for any persisted artifacts using the Read tool:
-`audit.md`, `review.md`, `imagine.md`, `architecture.md`, `edge-cases.md`,
-`product.md`, `security.md`, `cleanup.md`, `simplify.md` (unlike `cleanup.md`,
-which stops at a report and waits for the user to pick what to clean up,
-`/grumpy:simplify` already fixes its own Must-Fix/Should-Fix findings inline —
-this artifact is mainly the leftover 🤔 Worth Discussing bucket, plus anything
-its own fix pass skipped as out of scope), `dispatch.md` (a fan-out synthesis —
-written under this name only when `review` was also one of the fanned modes,
-so its own `review.md` isn't clobbered; see `/grumpy:dispatch` Step 5). Use
-whichever files exist as the review output to parse. If multiple exist, parse
-all and combine findings — **except** `dispatch.md` and `review.md` together:
-when both are present, `dispatch.md`'s synthesis already re-lists and
-deduplicates `review.md`'s findings across every fanned mode (that's what a
-fan-out synthesis is). Parse `dispatch.md` only in that case and skip
-`review.md` — combining both re-derives the same findings twice and can
-dispatch two separate fix agents at the same file:line with no coordination
-between them. **Say which artifact(s) you parsed** in the summary (Step 4) —
-same "never silently downgrade" obligation as the `models.yaml`-unreadable
-case below: if `dispatch.md` and `review.md` disagree (e.g. `review.md` was
-re-run standalone after the fan-out and is now newer), the user should learn
-which one fix acted on, not discover it later.
+`survey.md`, `review.md`, `imagine.md`, `simplify.md` (`/grumpy:simplify`
+already fixes its own Must-Fix/Should-Fix findings inline — this artifact is
+mainly the leftover 🤔 Worth Discussing bucket, plus anything its own fix pass
+skipped as out of scope), and `audit.md`, the survey's report under the name
+grumpy before 2.23.0 wrote it. Use whichever
+files exist as the review output to parse. If multiple exist, parse all and
+combine findings. **Say which artifact(s) you parsed** in the summary (Step 4)
+— same "never silently downgrade" obligation as the `models.yaml`-unreadable
+case below.
 
-`audit.md` is special: its **Improvement Steps** already carry an `exec:` tier
-hint and an `accept:` command per step. When parsing an audit, treat each step
+`survey.md` (or a legacy `audit.md`) is special: its **Improvement Steps**
+already carry an `exec:` tier hint and an `accept:` command per step. When
+parsing a survey, treat each step
 as a finding and **preserve its `exec:` and `accept:` fields** — they drive
 model routing (Step 3) and verification. A step with no `accept:` is, by the
-audit's own rule, ≥`L`; route it at the strong tier and verify by judgment.
+survey's own rule, ≥`L`; route it at the strong tier and verify by judgment.
 
 If no persisted artifacts exist, fall back to the current conversation context
 and extract all findings from the most recent grumpy review output (any
@@ -468,8 +458,8 @@ tier-based escalation likewise has nothing to escalate *to* without
 per-dispatch model choice, so on a failed verification there just retry the
 fix yourself, more carefully.
 
-A finding from `/grumpy:audit` carries an `exec:` hint and routes by it.
-Findings from `review`, `imagine`, `security` and the rest carry no hint, so
+A step from `/grumpy:survey` carries an `exec:` hint and routes by it.
+Findings from `review`, `imagine` and `simplify` carry no hint, so
 they route by what the report says about them instead: how severe, and
 whether it is a fact or a judgment call (Step 1b's tag, spelled `(fact)` /
 `(judgment)` in review and imagine and `[fact]` / `[judgment]` in the other
@@ -487,9 +477,9 @@ say in the summary how many tasks ran on each model:
 
 - `exec: trivial` → `exec-trivial` role
 - `exec: standard` → `exec` role
-- `exec: strong`, or an audit step that is `L`/`XL` or has no `accept:` →
+- `exec: strong`, or a survey step that is `L`/`XL` or has no `accept:` →
   `analysis` role
-- No hint (every non-audit finding):
+- No hint (every non-survey finding):
   - 🚨 Critical → `analysis`
   - ⚠️ Serious tagged fact, or untagged → `analysis`
   - ⚠️ Serious tagged judgment, from any command → `exec`
@@ -512,7 +502,7 @@ If the fallback is rejected too, the task's findings are blocked (`model
 rejected`).
 
 The ladder is the map's `escalation` list, `exec-trivial < exec < analysis`;
-`analysis` is the ceiling. The `audit` role is not a rung. If two rungs
+`analysis` is the ceiling. The `survey` role is not a rung. If two rungs
 resolve to the same alias (an override pinned `analysis` to `sonnet`, say),
 escalating between them changes nothing: treat it as having no higher rung,
 and report the finding as blocked instead of spending the escalation.
@@ -594,7 +584,7 @@ command failed (non-zero exit, real output), or when its fixer reported it
 `not fixed` for a reason other than its own failing `accept:` run (siblings
 edit the same worktree at once, so your run decides that), on any rung. A
 command that **could not run** (command not found, toolchain/deps absent —
-common in the no-CI repos `grumpy:audit` flags in Phase 1) is NOT a fix
+common in the no-CI repos `/grumpy:survey` flags in Phase 1) is NOT a fix
 failure: do not escalate; mark it `accept unverifiable`.
 
 A finding with no `accept:` command that a fixer on `exec` or `exec-trivial`
@@ -638,7 +628,7 @@ findings passed (an undo, a whole-file restore, a retry wave, a later
 cross-file task), re-check every passed finding in that file before the
 commit: re-run its `accept:`, or re-read its hunk when it has none. One that
 no longer holds is failed. After each wave, also re-run every `accept:` that
-passed earlier: an audit step's test may import a file another task changed.
+passed earlier: a survey step's test may import a file another task changed.
 
 Every finding ends in exactly one of `## Fixed`, `## Not fixed`,
 `## Uncertain`, or the section Step 1 or Step 5 sorted it into

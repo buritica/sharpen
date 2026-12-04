@@ -104,11 +104,10 @@ Automatically detect what to imagine. No questions:
      passing the error to agents.
 
 After determining the correct diff command, run it capped at 200000
-characters (`| head -c 200000`, matching `/grumpy:dispatch`'s own cap) and
+characters (`| head -c 200000`, the cap review uses too) and
 capture the output as `DIFF_CONTENT`. This diff gets inlined into every one
-of the five parallel agent prompts below, uncapped it multiplies token cost
-by the agent count on a large diff — the cap bounds that the same way
-dispatch already does for its own diff capture. Also capture the diff base
+of the five parallel agent prompts below, so uncapped it multiplies token
+cost by the agent count on a large diff. Also capture the diff base
 as `DIFF_BASE` (e.g., 'origin/main' (the resolved $BASE — no '...HEAD'
 suffix, that's appended separately in the git command), 'staged changes',
 'unstaged changes', or 'HEAD~1'). Also

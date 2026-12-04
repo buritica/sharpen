@@ -3,6 +3,30 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.23.0 — the gate passes plus one survey
+
+grumpy goes from 11 commands to 5: the four gate-chain passes (`simplify`, `review`,
+`fix`, `imagine`) and `survey`. Where the others went:
+
+| Was | Now |
+| --- | --- |
+| `/grumpy:audit` | `/grumpy:survey`, same phases and report shape. Renamed because pi and OpenCode have flat skill names and sdlc already has `audit`, so both used to drop grumpy's. The pi bundle and the OpenCode plugin now ship it. Its report is `survey.md`; `/grumpy:fix` still reads an `audit.md` left by an older run. |
+| `/grumpy:architecture`, `security`, `product`, `edge-cases`, `cleanup` | Survey dimensions, read from `dimensions/<name>.md`: `/grumpy:survey --dimensions security` runs one. They are no longer commands and have no SKILL.md. |
+| `/grumpy:dispatch` | Removed. Review sizes itself (single or fanout), and nothing else called it. |
+
+Smaller changes that come with it:
+
+- The `audit` role in `models.yaml` is now `survey`. A `.sharpen/models.yaml` override that
+  sets `audit:` no longer applies; rename the key.
+- A dimension used to write its own report (`security.md`, `cleanup.md` and so on) and
+  `cleanup` could delete code after asking. Under survey a dimension only returns findings;
+  `/grumpy:fix` acts on the survey's plan.
+- `edge-cases` used to read the branch diff. As a dimension it reads the survey's scope,
+  starting at the places outside input gets in. For a diff, `/grumpy:imagine` and
+  `/grumpy:review` cover the same ground.
+- Survey's model note now names OpenCode alongside Codex and pi as hosts that can't pick a
+  model per subagent.
+
 ## 2.22.0 — review looks past the diff
 
 Every review agent's prompt (single, fanout, inline alike) gains a "how to look" list:

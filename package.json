@@ -13,7 +13,6 @@
     "skills": [
       "./plugins/sdlc/skills",
       "./plugins/grumpy/skills",
-      "!./plugins/grumpy/skills/audit",
       "./plugins/sdlc-guardrails/skills"
     ],
     "extensions": [

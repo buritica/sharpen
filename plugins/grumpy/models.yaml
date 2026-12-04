@@ -48,12 +48,12 @@
 # provider is the user's choice, so pi runs everything on the session's model.
 
 roles:
-  audit:        # the model to start a /grumpy:audit session on (synthesis runs in the session)
+  survey:       # the model to start a /grumpy:survey session on (synthesis runs in the session)
     claude: claude-opus-5-5
     native: opus
     codex: gpt-6.2-astra
     openai: gpt-6.2-astra
-  analysis:     # review's finding passes, audit's dimension reviews, the top rung of fix's ladder
+  analysis:     # review's finding passes, survey's dimensions, the top rung of fix's ladder
                 # fable (claude-fable-5-2) measured for review on 2026-12-04: about +4 points of recall
                 # over opus (56% vs 52%, both on the 2.21.0 prompt) at 1.6x the cost, inside run-to-run
                 # noise; opus on the current prompt is 8 points higher still (64%), so opus stays
@@ -92,5 +92,5 @@ escalation: [exec-trivial, exec, analysis]
 # resolves to depends on the Claude Code version and ANTHROPIC_DEFAULT_FABLE_MODEL):
 # the benchmark can pin review's analysis role to it (`--analysis fable`) and an
 # override may name it. Review measured it inside the noise of opus (see the
-# `analysis:` comment). The benchmark doesn't cover /grumpy:audit yet, so moving
-# audit to it would be an unmeasured change.
+# `analysis:` comment). The benchmark doesn't cover /grumpy:survey yet, so moving
+# survey to it would be an unmeasured change.

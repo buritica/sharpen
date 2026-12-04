@@ -2,11 +2,10 @@
  * Register a plugin's skills and slash commands with OpenCode.
  *
  * OpenCode discovers SKILL.md files from `skills.paths` in its config, and the
- * `config` plugin hook may add to that list. Each skill directory is added on
- * its own, so a plugin can leave one out (grumpy's `audit`, whose name
- * collides with sdlc's, as on pi). Each skill also gets a `/<prefix>:<name>`
- * command, the spelling Claude Code users type, that loads the skill; a
- * command the user defined under that name wins.
+ * `config` plugin hook may add to that list. Skill names are flat, so no two
+ * plugins may ship a skill of the same name. Each skill also gets a
+ * `/<prefix>:<name>` command, the spelling Claude Code users type, that loads
+ * the skill; a command the user defined under that name wins.
  *
  * This file is copied, byte for byte, into each plugin's `opencode/lib/`:
  * a plugin may not import from another plugin's directory, and
@@ -18,11 +17,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** Skills under `<root>/skills/`, minus `skip`, as [name, description] pairs. */
-export function skillsIn(root: string, skip: string[] = []): [string, string][] {
+/** Skills under `<root>/skills/`, as [name, description] pairs. */
+export function skillsIn(root: string): [string, string][] {
   const dir = join(root, "skills");
   return readdirSync(dir)
-    .filter((n) => !skip.includes(n) && existsSync(join(dir, n, "SKILL.md")))
+    .filter((n) => existsSync(join(dir, n, "SKILL.md")))
     .sort()
     .map((n) => {
       const text = readFileSync(join(dir, n, "SKILL.md"), "utf8");
@@ -38,8 +37,8 @@ export interface SkillsConfig {
 }
 
 /** Add `root`'s skills to `cfg.skills.paths`, and a `/<prefix>:<name>` command per skill. */
-export function registerSkills(cfg: SkillsConfig, root: string, prefix: string, skip: string[] = []): void {
-  const skills = skillsIn(root, skip);
+export function registerSkills(cfg: SkillsConfig, root: string, prefix: string): void {
+  const skills = skillsIn(root);
   cfg.skills ??= {};
   cfg.skills.paths = [
     ...(cfg.skills.paths ?? []),
