@@ -27,7 +27,9 @@ REPO="{{repo}}"                                       # this repo's short name
 # The 1Password sign-in address to act as (the URL column of `op account list`).
 # /sdlc:secrets fills it from the signed-in session; there is no default, because
 # individual, family and business accounts all have different addresses.
-ACCOUNT="${OP_ACCOUNT:-"{{account}}"}"
+# The override is BOOTSTRAP_OP_ACCOUNT, not op's own OP_ACCOUNT: a default
+# account someone exports for daily use must not replace the one chosen here.
+ACCOUNT="${BOOTSTRAP_OP_ACCOUNT:-"{{account}}"}"
 SEED_CONFIGURED=0                                     # flip to 1 after filling ITEM SEED (§3)
 VAULT="${REPO}-prod"
 SA_NAME="${VAULT}-ro"

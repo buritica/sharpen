@@ -14,7 +14,7 @@ stored the moment it prints; tokens expire.
 
 - **The 1Password account comes from whoever runs it.** `--account`, or the signed-in `op`
   session (`op account list`); with several accounts it asks. The prod bootstrap template
-  has a fourth placeholder, `{{account}}` (or `OP_ACCOUNT` at run time), and refuses to run
+  has a fourth placeholder, `{{account}}` (or `BOOTSTRAP_OP_ACCOUNT` at run time), and refuses to run
   until it is filled. It no longer assumes `my.1password.com`, which only fits an individual
   or family account.
 - **The dev vault and token path are defaults.** `dev` and `~/.config/op/dev-token` are
@@ -25,7 +25,7 @@ stored the moment it prints; tokens expire.
   `/sdlc:init`, `/sdlc:new` and the pipeline spec: the scoping unit has always been a vault.
 - **If you scaffolded `bootstrap-<repo>-prod-tier.sh` before,** nothing breaks: your copy
   keeps its hardcoded account. To pick up the new guard, add
-  `ACCOUNT="${OP_ACCOUNT:-"<your sign-in address>"}"` and `ACCOUNT` to the placeholder loop,
+  `ACCOUNT="${BOOTSTRAP_OP_ACCOUNT:-"<your sign-in address>"}"` and `ACCOUNT` to the placeholder loop,
   or regenerate it with `--scaffold-prod`.
 
 ## Coming from 4.13 or earlier

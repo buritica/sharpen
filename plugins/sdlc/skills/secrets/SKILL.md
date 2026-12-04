@@ -51,8 +51,8 @@ SA per tier. The `.env.op` template uses `op://$APP_ENV/...` for CI and prod (wh
 
 > The scoping unit is a **vault** with a vault-scoped service account: `op vault create`
 > plus `op service-account create <sa> --vault <vault>:read_items`. 1Password's app also
-> offers a feature it calls "Environments", but the `op` CLI has no subcommand for it, so
-> it can't be scripted and this command doesn't use it. A vault per tier gives the same
+> offers a feature it calls "Environments", but as of `op` 2.34.1 the CLI has no
+> subcommand for it, so it can't be scripted and this command doesn't use it. A vault per tier gives the same
 > isolation through the same `op://` references. Check `op --version` is recent.
 
 ## Naming convention (all tiers, kebab-case throughout)
@@ -94,15 +94,22 @@ read-only SA, placed once per machine, never typed in by hand.
 **Once per team (an admin):**
 
 ```bash
-op vault create dev                                   # skip if it exists
-tok=$(op service-account create dev --vault dev:read_items --expires-in 90d --raw) \
-  && op item create --vault <provisioning-vault> --category "API Credential" \
-       --title dev-service-account-token "credential[password]=$tok" </dev/null >/dev/null
+op --account <address> vault create dev               # skip if it exists
+# The token is shown once, so check where it goes before minting it.
+op --account <address> vault get <provisioning-vault> >/dev/null \
+  && tok=$(op --account <address> service-account create dev \
+             --vault dev:read_items --expires-in 90d --raw) \
+  && op --account <address> item create --vault <provisioning-vault> \
+       --category "API Credential" --title dev-service-account-token \
+       "credential[password]=$tok" </dev/null >/dev/null
 unset tok
 ```
 
 The token goes straight from the mint into an item in a vault the workstation provisioning
-can already read (rule 3), and never reaches the terminal.
+can already read (rule 3), and never reaches the terminal. If the vault check fails,
+nothing was minted: fix the vault name and run it again. If the item write fails after the
+mint, the token is gone: delete the `dev` service account in the 1Password app and run the
+block again.
 
 The dev SA is read-only. Items in the dev vault are created by a person signed in to
 1Password (or by `op item create` under their account), not by the SA. If the team wants
@@ -145,18 +152,24 @@ is in place.
 ## 3. CI and prod tiers: scoped vaults and service accounts
 
 These are account-level operations. Show the commands and let the user run the ones that
-mint credentials, after telling them where each token goes (rule 3):
+mint credentials, after telling them where each token goes (rule 3). The CI mint pipes its
+token straight into the GitHub secret from §6, so it never prints:
 
 ```bash
-op vault create <repo>-ci
-op vault create <repo>-prod
-op service-account create <repo>-ci-sa --vault <repo>-ci:read_items --expires-in 90d
-op service-account create <repo>-prod-sa --vault <repo>-prod:read_items --expires-in 90d
+op --account <address> vault create <repo>-ci
+tok=$(op --account <address> service-account create <repo>-ci-sa \
+        --vault <repo>-ci:read_items --expires-in 90d --raw) \
+  && printf '%s' "$tok" | gh secret set OP_SERVICE_ACCOUNT_TOKEN --repo <owner>/<repo>
+unset tok
 ```
 
-The CI token goes to the GitHub secret in §6, and the prod token goes where §6 says. For
-the prod tier, `--scaffold-prod` (§6b) does the minting, archiving and placing in one
-script.
+The `&&` keeps a failed mint from writing an empty secret over a working one.
+
+For the prod tier, `--scaffold-prod` (§6b) creates the vault, mints the SA (named
+`<repo>-prod-ro`), archives the token and places it, in one script. Don't also run a prod
+mint by hand: you'd end up with two prod service accounts. A repo that doesn't use the
+script mirrors the CI lines with `<repo>-prod` and pipes the token to where §6 says the
+prod token lives.
 
 Link the docs:
 - https://developer.1password.com/docs/service-accounts/get-started/
@@ -225,8 +238,10 @@ the target repo, substitute all four, and `chmod +x` the result:
 | `{{rotation_host}}` | the deploy box that holds the prod token. **Ask**: there is no sensible default, and a wrong one SSHes somewhere real |
 | `{{archive_vault}}` | the 1Password vault where the SA token is archived. **Ask** |
 
-Each can also be overridden at run time (`OP_ACCOUNT`, `ROTATION_HOST`, `ARCHIVE_VAULT`),
-and the dev token path with `DEV_TOKEN_PATH`. The script refuses to run while any
+Each can also be overridden at run time (`BOOTSTRAP_OP_ACCOUNT`, `ROTATION_HOST`,
+`ARCHIVE_VAULT`), and the dev token path with `DEV_TOKEN_PATH`. The account override is
+not `op`'s own `OP_ACCOUNT`, so a default account exported for daily use can't replace the
+one chosen here. The script refuses to run while any
 placeholder is unsubstituted or empty, so a half-filled copy fails loudly instead of acting
 on the wrong account or host.
 
@@ -300,8 +315,9 @@ Tell the user what they still need to do:
   `op read` of any reference in `<repo>-ci` or `<repo>-prod` fails with *"isn't a vault in
   this account"*.
 - **CI:** `gh secret list --repo <owner>/<repo>` shows `OP_SERVICE_ACCOUNT_TOKEN`; and
-  `APP_ENV=<repo>-ci op inject -i .env.op -o /dev/null` exits 0 (requires a session with
-  access). Don't print the resolved file (rule 1).
+  `APP_ENV=<repo>-ci op --account <address> inject -i .env.op >/dev/null` exits 0
+  (requires a session with access). Without `-o`, `op inject` writes to stdout, which goes
+  straight to `/dev/null`: don't print the resolved output (rule 1).
 - **Summarize:** which vaults and SAs were created, where each token lives (by location,
   never by value), when each expires and where the reminder is, and the isolation it gives
   (the dev token can't read the CI or prod vaults; the CI token can't read `<repo>-prod`).
