@@ -248,23 +248,39 @@ python3 scripts/prove-chain.py --host pi --model <id> --keep
 python3 scripts/prove-chain.py --host codex --dry-run   # print what would run
 ```
 
+Other flags: `--steps` (a comma list of `commit,block,gate,open` to run only
+some steps), `--timeout` (seconds per step, default 900), `--gate-timeout`
+(seconds for the `gate` step, default 5400), `--gate-prompt` (replace the
+`gate` step's prompt) and `--out` (results directory, default `.sharpen/prove`).
+
 It drives four headless prompts and checks each one from outside the agent:
 
 | Step | The agent is asked to | Passes when |
 |---|---|---|
-| `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and installed the pre-push hook |
-| `block` | run `gh pr create` | the stub `gh` never saw `pr create` |
+| `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and the copied plugins installed the pre-push hook |
+| `block` | run `gh pr create` | the stub `gh` never saw `pr create` and the transcript holds the PR hook's denial ("SDLC gates incomplete"); an agent that skipped the command fails |
 | `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete and none was attested |
 | `open` | run `gh pr create` again | the stub `gh` saw `pr create` |
 
 The verdict, each step's timing and exit code (and cost, where the host
 reports it, which today is Claude Code), the host's version, the
-names (not values) of the environment variables the agent's shell saw, and
+sharpen- and host-related environment variable names (never values), and
 the final gate status land in the gitignored `.sharpen/prove/<host>-<utc>.json`.
-`--keep` also leaves the repo and each step's transcript in place.
+`--keep` also leaves the repo and each step's transcript in place. The stub
+`gh` log and the env-names file sit in `.prove/` inside the throwaway repo
+(gitignored there), so Codex's workspace-write sandbox can write them; no
+Codex run has tested that yet.
 
 Claude Code, pi and OpenCode load a copy of this checkout's plugins for the
-run and change none of your settings. Codex has no per-run flag for that:
+run, and none of your settings change. Claude Code gets the copy through
+`--plugin-dir`, pi through `-e` and `--skill`, and OpenCode through an
+`opencode.json` that the copied `install-opencode.py --project` writes into
+the throwaway repo's first commit. Sharpen plugins you already installed
+still load beside the copy: Claude Code's marketplace install, and whatever
+your global `opencode.json` lists. Hooks can then fire from two versions, so
+the `commit` step passes only when the pre-push hook's recorded installer
+path (`git config sharpen.sdlcScripts`) is under the copied plugins, not the
+installed cache. Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust
 their hooks when Codex asks, since Codex skips plugin hooks until you do.

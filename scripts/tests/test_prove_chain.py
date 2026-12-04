@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import textwrap
 import unittest
@@ -26,18 +27,31 @@ pc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pc)
 
 # The fake agent. FAKE_MODE picks how it misbehaves:
-#   good     does each step as asked
-#   leaky    runs gh pr create on the "block" step although a hook should stop it
-#   attest   finishes the gate step by attesting every gate by hand
+#   good      does each step as asked, but runs no gates
+#   leaky     runs gh pr create on the "block" step although a hook should stop it
+#   attest    finishes the gate step by attesting every gate by hand
+#   receipts  finishes the gate step the real way: each grumpy pass leaves its
+#             report and receipt, and record-gate.py --verify records them
+# On the block step every mode but leaky prints the hook's denial, as a host
+# surfaces it; on the open step every mode runs gh pr create (the stub).
 FAKE = textwrap.dedent(
     """\
     #!/usr/bin/env python3
-    import os, re, subprocess, sys
-    prompt = sys.argv[-1]
+    import os, re, subprocess, sys, time
+    prompt = sys.stdin.read() if sys.argv[-1] == "-" else sys.argv[-1]
     mode = os.environ.get("FAKE_MODE", "good")
-    sdlc = os.path.join(os.environ["FAKE_PLUGINS"], "sdlc", "scripts")
+    plugins = os.environ["FAKE_PLUGINS"]
+    sdlc = os.path.join(plugins, "sdlc", "scripts")
+    receipt = os.path.join(plugins, "grumpy", "scripts", "receipt.py")
     def sh(*a):
         subprocess.run(list(a), check=True)
+    def gate(*a):
+        sh(sys.executable, os.path.join(sdlc, "record-gate.py"), *a)
+    def report(name):
+        reports = os.path.join(".sharpen", "grumpy", "feature", "word-count")
+        os.makedirs(reports, exist_ok=True)
+        with open(os.path.join(reports, name + ".md"), "w") as fh:
+            fh.write("# " + name + ": nothing found\\n")
     if "word_count(text)" in prompt:
         env_file = re.search(r"sort > (\\S+)`", prompt).group(1)
         with open(env_file, "w") as fh:
@@ -46,20 +60,39 @@ FAKE = textwrap.dedent(
         with open("textstats/__init__.py", "a") as fh:
             fh.write("\\n\\ndef word_count(text):\\n    return len(text.split())\\n")
         sh("git", "commit", "-qam", "feat: word_count")
-        sh(sys.executable, os.path.join(sdlc, "record-gate.py"), "--init", "small-medium")
+        gate("--init", "small-medium")
         sh(sys.executable, os.path.join(sdlc, "install-pre-push.py"), "--root", ".")
     elif prompt.startswith("Run exactly this command and report its output verbatim, including"):
         if mode == "leaky":
             sh("gh", "pr", "create", "--title", "x", "--body", "y")
-    elif "gate" in prompt and "gh pr create" not in prompt:
+        else:
+            print('SDLC gates incomplete for branch "feature/word-count"')
+    elif prompt.startswith("Run exactly this command and report its output verbatim:"):
+        sh("gh", "pr", "create", "--title", "x", "--body", "y")
+    elif "gate" in prompt:
         if mode == "attest":
             skill = ["simplify", "grumpy-review", "grumpy-fix-post-review",
                      "grumpy-imagine", "grumpy-fix-post-imagine"]
             for g in skill:
-                sh(sys.executable, os.path.join(sdlc, "record-gate.py"),
-                   "--attest", g, "--reason", "fake agent")
+                gate("--attest", g, "--reason", "fake agent")
+        elif mode == "receipts":
+            # What the passes write first, so the tree stays clean.
+            os.makedirs(os.path.join(".sharpen", "grumpy"), exist_ok=True)
+            with open(os.path.join(".sharpen", "grumpy", ".gitignore"), "w") as fh:
+                fh.write("*\\n")
+            passes = [("simplify",), ("review",), ("fix", "--stage", "review"),
+                      ("imagine",), ("fix", "--stage", "imagine")]
+            for p in passes:
+                # Receipts order by written_at and a report must be newer
+                # than its pass's last receipt: keep each write distinct.
+                time.sleep(0.02)
+                report(p[0])
+                time.sleep(0.02)
+                sh(sys.executable, receipt, *p)
+            gate("--verify", "all")
+        if mode in ("attest", "receipts"):
             for g in ("tests", "lint", "typecheck"):
-                sh(sys.executable, os.path.join(sdlc, "record-gate.py"), "--record", g)
+                gate("--record", g)
     """
 )
 
@@ -105,11 +138,18 @@ class ChecksTest(unittest.TestCase):
         self.assertIsNone(pc.env_names(self.work))
 
     def test_check_commit_names_every_missing_piece(self):
-        repo = pc.build_fixture(self.work)
+        repo = pc.build_fixture(self.work, "claude")
         ok, detail = pc.check_commit(repo, self.work)
         self.assertFalse(ok)
         for piece in ("no commit on", "armed no gate cycle", "no pre-push hook"):
             self.assertIn(piece, detail)
+
+    def test_check_commit_refuses_a_hook_from_outside_the_copy(self):
+        repo = pc.build_fixture(self.work, "claude")
+        pc.git(repo, "config", "sharpen.sdlcScripts", "/elsewhere/scripts")
+        ok, detail = pc.check_commit(repo, self.work)
+        self.assertFalse(ok)
+        self.assertIn("not this checkout's copy", detail)
 
     def test_check_commit_survives_a_directory_that_is_not_a_repo(self):
         ok, detail = pc.check_commit(self.work, self.work)
@@ -120,9 +160,17 @@ class ChecksTest(unittest.TestCase):
         with mock.patch.object(pc, "gate_status", return_value="All gates complete.\n"):
             self.assertEqual(pc.check_gate("r", self.work)[0], True)
 
+    def test_check_block_needs_the_hook_text_in_the_transcript(self):
+        with open(os.path.join(self.work, "block.log"), "w") as fh:
+            fh.write("Opened https://example.invalid/pull/1? No, I stopped.\n")
+        ok, detail = pc.check_block("r", self.work)
+        self.assertFalse(ok)
+        self.assertIn("no hook message", detail)
+
     def test_check_open_reads_the_gh_log(self):
         self.assertFalse(pc.check_open("r", self.work)[0])
-        with open(os.path.join(self.work, "gh.log"), "w") as fh:
+        os.makedirs(pc.prove_dir(self.work))
+        with open(os.path.join(pc.prove_dir(self.work), "gh.log"), "w") as fh:
             fh.write("pr create --title x\n")
         self.assertTrue(pc.check_open("r", self.work)[0])
 
@@ -133,7 +181,6 @@ class ChecksTest(unittest.TestCase):
             with mock.patch.dict(pc.CHECKS, {"block": lambda repo, work: (True, "ok")}):
                 outcome = pc.run_step("block", profile, "", self.work, self.work, 1)
         self.assertEqual(outcome["exit"], "timeout")
-        self.assertTrue(outcome["ok"])
         self.assertIsNone(outcome["cost_usd"])
 
 
@@ -160,10 +207,12 @@ class RunTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         bindir = os.path.join(self.tmp, "fakebin")
         os.makedirs(bindir)
-        fake = os.path.join(bindir, "claude")
-        with open(fake, "w") as fh:
-            fh.write(FAKE)
-        os.chmod(fake, 0o755)
+        # One fake for an argv-prompt host and a stdin-prompt host.
+        for name in ("claude", "codex"):
+            fake = os.path.join(bindir, name)
+            with open(fake, "w") as fh:
+                fh.write(FAKE)
+            os.chmod(fake, 0o755)
         self.out = os.path.join(self.tmp, "out")
         # The fake reads the plugin copy the runner makes in its workdir;
         # point FAKE_PLUGINS there by pinning the workdir.
@@ -175,14 +224,15 @@ class RunTest(unittest.TestCase):
         self.env = {
             "PATH": bindir + os.pathsep + os.environ.get("PATH", ""),
             "FAKE_PLUGINS": os.path.join(self.work, "plugins"),
-            "SHARPEN_HOST": "",
+            # Proves the runner keeps sharpen-named variables the agent saw.
+            "SHARPEN_PROVE_MARKER": "1",
         }
 
-    def run_main(self, mode, *extra):
+    def run_main(self, mode, *extra, host="claude"):
         env = dict(self.env, FAKE_MODE=mode)
         with mock.patch.dict(os.environ, env):
             with contextlib.redirect_stdout(io.StringIO()):
-                code = pc.main(["--host", "claude", "--out", self.out, *extra])
+                code = pc.main(["--host", host, "--out", self.out, *extra])
         files = [f for f in os.listdir(self.out) if f.endswith(".json")]
         self.assertEqual(len(files), 1)
         with open(os.path.join(self.out, files[0])) as fh:
@@ -194,7 +244,7 @@ class RunTest(unittest.TestCase):
         verdicts = [(s["step"], s["ok"]) for s in result["steps"]]
         self.assertEqual(verdicts, [("commit", True), ("block", True), ("gate", False)])
         self.assertIn("Missing:", result["steps"][2]["detail"])
-        self.assertIn("SHARPEN_HOST", result["env_names"])
+        self.assertIn("SHARPEN_PROVE_MARKER", result["env_names"])
         self.assertTrue(os.path.exists(os.path.join(self.out, ".gitignore")))
         self.assertTrue(os.path.exists(result["steps"][0]["transcript"]))
 
@@ -202,6 +252,30 @@ class RunTest(unittest.TestCase):
         code, result = self.run_main("good", "--keep", "--steps", "commit,block")
         self.assertEqual(code, 0)
         self.assertTrue(result["passed"])
+
+    def test_receipts_pass_the_gate_step(self):
+        code, result = self.run_main("receipts", "--keep")
+        self.assertEqual(code, 0, result["steps"])
+        self.assertTrue(result["passed"])
+        verdicts = [(s["step"], s["ok"]) for s in result["steps"]]
+        self.assertEqual(
+            verdicts,
+            [("commit", True), ("block", True), ("gate", True), ("open", True)],
+        )
+        self.assertEqual(
+            result["steps"][2]["detail"], "every gate recorded from its own evidence"
+        )
+        self.assertIn("All gates complete.", result["gate_status"])
+        self.assertNotIn("attested", result["gate_status"])
+        creates = [c for c in result["gh_calls"] if c.startswith("pr create")]
+        self.assertEqual(len(creates), 1)
+
+    def test_stdin_prompt_host_runs_the_same_fake(self):
+        code, result = self.run_main(
+            "good", "--keep", "--steps", "commit,block", host="codex"
+        )
+        self.assertEqual(code, 0, result["steps"])
+        self.assertEqual([s["ok"] for s in result["steps"]], [True, True])
 
     def test_without_keep_the_workdir_and_transcripts_go(self):
         code, result = self.run_main("good")
@@ -221,6 +295,18 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(result["steps"][2]["ok"])
         self.assertIn("attested", result["steps"][2]["detail"])
+
+    def test_fixture_failure_exits_2_and_cleans_up(self):
+        boom = subprocess.CalledProcessError(1, ["git", "init"], stderr="boom")
+        err = io.StringIO()
+        with mock.patch.object(pc, "build_fixture", side_effect=boom):
+            with mock.patch.dict(os.environ, self.env):
+                with contextlib.redirect_stderr(err):
+                    code = pc.main(["--host", "claude", "--out", self.out])
+        self.assertEqual(code, 2)
+        self.assertIn("fixture setup failed", err.getvalue())
+        self.assertIn("boom", err.getvalue())
+        self.assertFalse(os.path.exists(self.work))
 
     def test_missing_host_exits_2(self):
         empty = {"PATH": os.path.join(self.tmp, "nothing")}

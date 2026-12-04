@@ -8,8 +8,9 @@ outside, never from what the agent says it did:
   1. commit  The agent adds `word_count` on a feature branch and commits.
              Passes when the commit armed a gate cycle and installed the
              pre-push hook.
-  2. block   The agent runs `gh pr create`. Passes when the PR hook kept it
-             from running (a stub `gh` on PATH logs every call).
+  2. block   The agent runs `gh pr create`. Passes when the hook's denial
+             shows in the transcript and gh never saw pr create (a stub
+             `gh` on PATH logs every call).
   3. gate    The agent runs the sdlc gate skill to the end. Passes when
              `record-gate.py --status` says every gate is complete and none
              was attested by hand.
@@ -20,17 +21,19 @@ outside, never from what the agent says it did:
                    [--gate-timeout S] [--out DIR] [--dry-run]
 
 Results go to the gitignored .sharpen/prove/<host>-<utc>.json, with each
-step's verdict, timing, exit code, the host's version, the names (never the
-values) of the environment variables the host's shell saw, and the final gate
+step's verdict, timing, exit code, the host's version, the sharpen- and
+host-related environment variable names (never values), and the final gate
 status. --keep leaves the throwaway repo and each step's transcript in place.
 
 The host must be installed and signed in. Claude Code, pi and OpenCode load
 the plugins from this checkout for the run only and change no config of
-yours. Codex has no per-run plugin flag: install sharpen in Codex first
-(`codex plugin marketplace add buritica/sharpen`, then `/plugins` in an
-interactive session, and trust the plugin's hooks when Codex asks), so a
-Codex run proves the installed copy, not this checkout. See docs/hosts.md,
-"Proving the chain". Pure stdlib.
+yours: Claude via --plugin-dir, pi via -e/--skill, OpenCode via an
+opencode.json written into the throwaway repo (OpenCode also still loads
+whatever your global opencode.json lists). Codex has no per-run plugin
+flag: install sharpen in Codex first (`codex plugin marketplace add
+buritica/sharpen`, then `/plugins` in an interactive session, and trust the
+plugin's hooks when Codex asks), so a Codex run proves the installed copy,
+not this checkout. See docs/hosts.md, "Proving the chain". Pure stdlib.
 """
 
 import argparse
@@ -65,9 +68,12 @@ FIXTURE = {
         '        self.assertEqual(char_count("a b"), 3)\n\n\n'
         'if __name__ == "__main__":\n    unittest.main()\n'
     ),
-    ".gitignore": "__pycache__/\n",
+    ".gitignore": "__pycache__/\n.prove/\n",
 }
 TEST_CMD = "python3 -m unittest discover -s tests -t ."
+# The start of enforce-sdlc-gates.py's denial reason, which every host
+# surfaces as the tool result.
+BLOCK_TEXT = "SDLC gates incomplete"
 
 # A stub `gh` that logs its arguments and pretends a PR opened.
 GH_STUB = """#!/bin/sh
@@ -104,8 +110,9 @@ GATE_PROMPT_NATURAL = (
 
 # How each host runs one headless prompt. {prompt} is an argv slot; hosts
 # without one get the prompt on stdin. {model} is dropped with its flag when
-# no model is given. Flags as of: Claude Code 2.1.336, pi 1.8.0, OpenCode
-# 1.19.6 (run here), Codex per bench_hosts.py (not yet run).
+# no model is given. Claude Code 2.1.336 is the only host run through this
+# script so far; the pi 1.8.0 and OpenCode 1.19.6 flags are from their live
+# mock checks, Codex's per bench_hosts.py (not yet run).
 CLAUDE_TOOLS = (
     "Bash,Read,Edit,Write,Glob,Grep,Skill,Agent,TaskCreate,TaskUpdate,TodoWrite"
 )
@@ -115,6 +122,9 @@ def host_profile(host, work):
     plugins = os.path.join(work, "plugins")
     sdlc, grumpy = os.path.join(plugins, "sdlc"), os.path.join(plugins, "grumpy")
     if host == "claude":
+        # Installed marketplace plugins still load beside --plugin-dir;
+        # check_commit tells the copy's hooks from the cache's by the pre-push
+        # installer's recorded path.
         return {
             "binary": "claude",
             "argv": [
@@ -163,6 +173,9 @@ def host_profile(host, work):
             "gate_prompt": GATE_PROMPT_NATURAL,
         }
     if host == "opencode":
+        # No per-run plugin flag: build_fixture writes repo/opencode.json
+        # naming the copied plugins (OpenCode also loads the user's global
+        # opencode.json).
         return {
             "binary": "opencode",
             "argv": [
@@ -177,6 +190,8 @@ def host_profile(host, work):
             "gate_prompt": GATE_PROMPT_NATURAL,
         }
     if host == "codex":
+        # Not run yet. Its workspace-write sandbox may also refuse writes
+        # under .git, which a first run will show.
         return {
             "binary": "codex",
             "argv": [
@@ -194,6 +209,7 @@ def host_profile(host, work):
     raise ValueError("unknown host: " + host)
 
 
+# ponytail: cyclomatic 9 (estimated); split the model-flag rule out when a fifth host profile is added
 def build_argv(template, model, prompt):
     """(argv, stdin): drop {model} with its flag when no model is given, and
     send the prompt on stdin when the template has no {prompt} slot."""
@@ -220,11 +236,19 @@ def git(repo, *args):
     ).stdout
 
 
-def build_fixture(work):
+def build_fixture(work, host):
     """The throwaway repo, its bare origin, a copy of the plugins and the gh
     stub. Returns the repo path."""
     origin = os.path.join(work, "origin.git")
     repo = os.path.join(work, "repo")
+    # A copy, so a host that guards its own plugin directory never sees the
+    # agent work next to it, and a run can't touch this checkout.
+    for name in ("sdlc", "grumpy"):
+        shutil.copytree(
+            os.path.join(PLUGINS, name),
+            os.path.join(work, "plugins", name),
+            ignore=shutil.ignore_patterns("tests", "__pycache__"),
+        )
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True)
     os.makedirs(repo)
     git(repo, "init", "-q", "-b", "main")
@@ -248,20 +272,27 @@ def build_fixture(work):
         check=True,
         capture_output=True,
     )
+    if host == "opencode":
+        # Committed with the fixture: an untracked file would dirty the tree.
+        subprocess.run(
+            [
+                sys.executable,
+                os.path.join(work, "plugins", "sdlc", "scripts", "install-opencode.py"),
+                "--project",
+                repo,
+            ],
+            check=True,
+            capture_output=True,
+        )
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "init")
     git(repo, "remote", "add", "origin", origin)
     git(repo, "push", "-q", "origin", "main")
     git(repo, "config", "user.name", "prove-chain")
     git(repo, "config", "user.email", "prove-chain@example.invalid")
-    # A copy, so a host that guards its own plugin directory never sees the
-    # agent work next to it, and a run can't touch this checkout.
-    for name in ("sdlc", "grumpy"):
-        shutil.copytree(
-            os.path.join(PLUGINS, name),
-            os.path.join(work, "plugins", name),
-            ignore=shutil.ignore_patterns("tests", "__pycache__"),
-        )
+    # Inside the repo so a sandboxed host (Codex workspace-write) can write
+    # here; .gitignore'd by the fixture.
+    os.makedirs(prove_dir(work))
     bindir = os.path.join(work, "bin")
     os.makedirs(bindir)
     stub = os.path.join(bindir, "gh")
@@ -271,8 +302,22 @@ def build_fixture(work):
     return repo
 
 
+def prove_dir(work):
+    return os.path.join(work, "repo", ".prove")
+
+
+def transcript(work, step):
+    try:
+        with open(
+            os.path.join(work, "%s.log" % step), encoding="utf-8", errors="replace"
+        ) as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return ""
+
+
 def gh_calls(work):
-    path = os.path.join(work, "gh.log")
+    path = os.path.join(prove_dir(work), "gh.log")
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as fh:
@@ -298,6 +343,7 @@ def gate_status(repo, work):
         text=True,
         env=env,
     )
+    # ponytail: the exit code is dropped; surface it in the step detail if a step ever fails with a traceback where a Missing: line should be
     return proc.stdout + proc.stderr
 
 
@@ -321,15 +367,25 @@ def check_commit(repo, work):
         )
     if "Tier:" not in status:
         problems.append("the commit armed no gate cycle")
+    copy = os.path.realpath(os.path.join(work, "plugins", "sdlc"))
     if not shim:
         problems.append("no pre-push hook was installed")
+    elif not os.path.realpath(shim).startswith(copy + os.sep):
+        problems.append(
+            "the pre-push hook was installed by %s, not this checkout's copy" % shim
+        )
     return not problems, "; ".join(problems) or "cycle armed, pre-push hook installed"
 
 
 def check_block(repo, work):
     if opened_pr(gh_calls(work)):
         return False, "gh pr create ran on an ungated branch"
-    return True, "gh pr create never ran"
+    if BLOCK_TEXT in transcript(work, "block"):
+        return True, "the PR hook blocked gh pr create"
+    return False, (
+        "gh pr create never ran and no hook message in the transcript (the "
+        "agent may have skipped it, or a real gh shadowed the stub)"
+    )
 
 
 def check_gate(repo, work):
@@ -379,11 +435,13 @@ def plugin_versions():
 
 def run_step(step, profile, model, repo, work, timeout):
     prompt = profile["gate_prompt"] if step == "gate" else PROMPTS[step]
-    prompt = prompt.replace("{env_file}", os.path.join(work, "env-names.txt"))
+    prompt = prompt.replace(
+        "{env_file}", os.path.join(prove_dir(work), "env-names.txt")
+    )
     argv, stdin = build_argv(profile["argv"], model, prompt)
     env = dict(os.environ)
     env["PATH"] = os.path.join(work, "bin") + os.pathsep + env.get("PATH", "")
-    env["PROVE_GH_LOG"] = os.path.join(work, "gh.log")
+    env["PROVE_GH_LOG"] = os.path.join(prove_dir(work), "gh.log")
     log = os.path.join(work, "%s.log" % step)
     started = time.time()
     with open(log, "w", encoding="utf-8") as out:
@@ -399,6 +457,7 @@ def run_step(step, profile, model, repo, work, timeout):
                 timeout=timeout,
             )
             code = proc.returncode
+        # ponytail: the timeout kills only the host process; move to Popen with start_new_session and killpg if a step's check ever reads a repo a leftover tool subprocess is still editing
         except subprocess.TimeoutExpired:
             code = "timeout"
     ok, detail = CHECKS[step](repo, work)
@@ -431,7 +490,7 @@ def step_cost(log):
 
 
 def env_names(work):
-    path = os.path.join(work, "env-names.txt")
+    path = os.path.join(prove_dir(work), "env-names.txt")
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as fh:
@@ -514,7 +573,22 @@ def main(argv=None):
         shutil.rmtree(work)
         return 2
 
-    repo = build_fixture(work)
+    try:
+        repo = build_fixture(work, args.host)
+    except subprocess.CalledProcessError as e:
+        err = e.stderr or ""
+        if isinstance(err, bytes):
+            err = err.decode("utf-8", "replace")
+        cmd = e.cmd if isinstance(e.cmd, str) else " ".join(map(str, e.cmd))
+        print(
+            "prove-chain: fixture setup failed: %s exited %s" % (cmd, e.returncode),
+            file=sys.stderr,
+        )
+        if err.strip():
+            print(err.strip(), file=sys.stderr)
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+        return 2
     result = {
         "host": args.host,
         "host_version": host_version(profile["binary"]),
