@@ -3,7 +3,8 @@
 
 Usage: openai_adapter.py <capabilities.json> [--grumpy <grumpy plugin root>]
 
-Runs the manifest's test/lint/typecheck commands like generic_adapter.py, then
+Runs the repo's declared test/lint/typecheck commands (AGENTS.md, or the
+manifest's x-host-command-map) like generic_adapter.py, then
 grumpy's no-agent passes the manifest declares (`oneshot.py review` and
 `oneshot.py imagine`, `--provider openai`): grumpy's own prompts, a report in
 .sharpen/grumpy/<branch>/<pass>.md and a receipt that `record-gate.py
