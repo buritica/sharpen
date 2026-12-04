@@ -198,18 +198,27 @@ test("run-hook: a hung script is killed at its timeout and allows", async () => 
 });
 
 test("run-hook: timeouts come from each plugin's hooks.json", () => {
-  const timeouts = (root) => {
-    const out = {};
-    for (const groups of Object.values(JSON.parse(readFileSync(join(root, "hooks", "hooks.json"), "utf8")).hooks)) {
-      for (const g of groups) for (const h of g.hooks) out[/([\w-]+\.py)/.exec(h.command)[1]] = h.timeout;
-    }
-    return out;
+  // Literal, not re-derived from hooks.json, so a bad parse can't mirror itself.
+  const expected = {
+    "session-start.py": 5,
+    "enforce-sdlc-gates.py": 10,
+    "block-direct-gate-record.py": 5,
+    "auto-init-gate-cycle.py": 10,
+    "sweep-skill-receipts.py": 10,
   };
-  const sdlcTimeouts = timeouts(join(ROOT, "plugins", "sdlc"));
-  assert.ok(Object.keys(sdlcTimeouts).length >= 5);
-  for (const [script, secs] of Object.entries(sdlcTimeouts)) assert.equal(hook.timeoutFor(script), secs, script);
+  for (const [script, secs] of Object.entries(expected)) assert.equal(hook.timeoutFor(script), secs, script);
   assert.equal(guardHook.timeoutFor("_block-main-commits.py"), 5);
   assert.equal(hook.timeoutFor("not-in-hooks-json.py"), hook.DEFAULT_TIMEOUT_S);
+});
+
+test("run-hook: withNotes keeps the result's structuredContent", () => {
+  const structured = { url: "https://example.test/pull/7", number: 7 };
+  for (const h of [hook, guardHook]) {
+    const patch = h.withNotes({ content: [{ type: "text", text: "ok" }], structuredContent: structured }, ["n"]);
+    assert.deepEqual(patch.structuredContent, structured);
+    assert.equal(resultText(patch), "ok\n[sharpen] n");
+    assert.equal("structuredContent" in h.withNotes({ content: [] }, ["n"]), false);
+  }
 });
 
 test("run-hook: the guardrails copy keeps the same contract", async () => {
@@ -273,6 +282,23 @@ test("sdlc: agent_end runs the receipt sweep and stays quiet with nothing to rec
   assert.deepEqual(c.notes, []);
 });
 
+test("sdlc: session_start and agent_end say when their script can't run", async () => {
+  const c = ctx(makeRepo("feature/quietfail"));
+  await withFakePython("exit 1", async () => {
+    await sdlc.handlers.get("session_start")({}, c);
+    await sdlc.handlers.get("agent_end")({}, c);
+  });
+  assert.deepEqual(
+    c.notes.map((n) => [n.msg.split(" ")[0], n.level]),
+    [
+      ["session-start.py", "warning"],
+      ["sweep-skill-receipts.py", "warning"],
+    ],
+  );
+  assert.match(c.notes[0].msg, /so the capability manifest was not written\.$/);
+  assert.match(c.notes[1].msg, /so no gate was recorded from receipts\.$/);
+});
+
 test("sdlc: non-bash tool calls are ignored", async () => {
   const r = await sdlc.handlers.get("tool_call")(
     { toolName: "read", input: { path: "x" } },
@@ -330,6 +356,20 @@ test("sdlc: a gate script that can't run lets the call through, and says so", as
   }
 });
 
+test("sdlc: an MCP PR tool's structuredContent survives the not-checked notice", async () => {
+  const c = ctx(makeRepo("feature/mcpnote"));
+  const call = { toolName: "mcp_github_create_pull_request", toolCallId: "t14", input: { title: "t" } };
+  const r = await withFakePython("exit 1", () => sdlc.handlers.get("tool_call")(call, c));
+  assert.equal(r, undefined);
+  const structured = { url: "https://example.test/pull/7", number: 7 };
+  const patch = await sdlc.handlers.get("tool_result")(
+    { ...call, content: [{ type: "text", text: "opened" }], structuredContent: structured },
+    c,
+  );
+  assert.deepEqual(patch.structuredContent, structured);
+  assert.match(resultText(patch), /^opened\n\[sharpen\] enforce-sdlc-gates\.py could not run/);
+});
+
 test("sdlc: both gate scripts failing on a record-gate call leave two notices", async () => {
   const c = ctx(makeRepo("feature/nopy2"));
   const r = await withFakePython("exit 1", () =>
@@ -373,8 +413,8 @@ test("sdlc: a commit on a feature branch arms a gate cycle", async () => {
   const repo = makeRepo("feature/f");
   git(repo, "commit", "-q", "--allow-empty", "-m", "work");
   const c = ctx(repo);
-  await sdlc.handlers.get("tool_result")(
-    { ...bash("git commit -m work"), isError: false },
+  const patch = await sdlc.handlers.get("tool_result")(
+    { ...bash("git commit -m work"), isError: false, content: [{ type: "text", text: "done" }] },
     c,
   );
   assert.ok(existsSync(gatesPath), "gate store was not written");
@@ -383,6 +423,28 @@ test("sdlc: a commit on a feature branch arms a gate cycle", async () => {
     JSON.stringify(store).includes("feature/f"),
     "no cycle recorded for feature/f",
   );
+  // Exit 2: Claude Code hands this to the model, so a headless pi session
+  // must get it on the result, not only through ctx.ui.notify.
+  assert.match(resultText(patch), /^done\n\[sharpen\] \[gate\] auto-init: .*armed a \S+ gate cycle for "feature\/f"/s);
+  assert.match(c.notes[0]?.msg ?? "", /armed a \S+ gate cycle/);
+});
+
+test("sdlc: auto-init output follows Claude Code's PostToolUse rules", async () => {
+  const c = ctx(makeRepo("feature/postuse"));
+  const run = (body, id) =>
+    withFakePython(body, () =>
+      sdlc.handlers.get("tool_result")({ ...bash("git commit -m x", id), isError: false, content: [] }, c),
+    );
+  // Exit 0 stderr is debug-log only on Claude Code: nobody sees it.
+  assert.equal(await run("echo '[gate] auto-init: pre-push hook not installed' >&2; exit 0", "t15"), undefined);
+  assert.equal(c.notes.length, 0);
+  // Exit 2 stderr is for the model; on pi the user sees it too.
+  assert.equal(resultText(await run("echo 'look at this' >&2; exit 2", "t16")), "[sharpen] look at this");
+  assert.deepEqual(c.notes.at(-1), { msg: "look at this", level: "warning" });
+  // A stdout systemMessage is for the user; headless pi has none, so the model gets it too.
+  const sys = await run(`echo '{"systemMessage": "for the user"}'; exit 0`, "t17");
+  assert.equal(resultText(sys), "[sharpen] for the user");
+  assert.deepEqual(c.notes.at(-1), { msg: "for the user", level: "info" });
 });
 
 test("sdlc: non-commit bash results never spawn the auto-init hook", async () => {

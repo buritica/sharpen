@@ -62,8 +62,16 @@ Every host uses one contract for the hook scripts. Exit 2 is a denial, and
 nothing else is. Exit 0 allows. Anything else lets the call through with a
 notice that it was not checked: no `python3`, a script that crashes, or one
 that runs past its timeout. The PR gate runs on every shell call, so treating
-a broken hook as a denial would stop the session's shell entirely, while the
-git pre-push floor still catches an ungated push.
+a broken hook as a denial would stop the session's shell entirely.
+
+That is a trade-off, not a free win. One bug that makes
+`enforce-sdlc-gates.py` throw on every call turns PR gating off on every host
+at once, and the not-checked notice is the only trace of it: a headless model
+can read past it and open the PR anyway. The git pre-push hook does not close
+that gap by default. It warns about a pushed branch with missing or stale
+gates, and refuses the push only with `git config sharpen.prePush block`, and
+a push is not a PR in any case. Where an ungated PR matters more than a stuck
+shell, set `sharpen.prePush block`.
 
 | Host | Deny | Can't run | Timeout | Where the notice goes |
 |---|---|---|---|---|
@@ -71,6 +79,18 @@ git pre-push floor still catches an ungated push.
 | Codex | exit 2 | unverified | `hooks/hooks.json` | unverified |
 | pi | exit 2 | allowed | `hooks/hooks.json`, read by the extension | `ctx.ui.notify`, and appended to the tool result |
 | OpenCode | exit 2 | allowed | `hooks/hooks.json`, read by the plugin | appended to the tool output |
+
+A hook with no tool call to report on (session start, and the end-of-turn
+receipt sweep) still says when it could not run: on pi through
+`ctx.ui.notify`, on OpenCode as a `[sharpen]` line on stderr, which OpenCode's
+log keeps.
+
+After a tool runs, pi and OpenCode show the auto-init hook's output the way
+Claude Code's PostToolUse does. Stderr from exit 2 is for the model, and a
+stdout `systemMessage` is for the user; both are appended to the tool's
+result, since a headless session has no user, and pi also shows them through
+`ctx.ui.notify`. Stderr from exit 0 is debug output that Claude Code keeps in
+its debug log, so the adapters drop it.
 
 pi and OpenCode run the scripts through one runner,
 `extensions/lib/run-hook.ts`, copied into sdlc and sdlc-guardrails. It reads

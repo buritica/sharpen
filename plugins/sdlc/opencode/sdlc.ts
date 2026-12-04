@@ -46,7 +46,7 @@
  */
 
 import type { Plugin } from "@opencode-ai/plugin";
-import { PLUGIN_ROOT, notChecked, runHook } from "../extensions/lib/run-hook";
+import { type HookResult, PLUGIN_ROOT, notChecked, runHook } from "../extensions/lib/run-hook";
 import { registerSkills } from "./lib/skills";
 
 const HOST = "opencode";
@@ -57,8 +57,20 @@ Object.assign(process.env, ENV);
 // OpenCode names an MCP tool `<server>_<tool>`.
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
+/**
+ * A hook with no tool output to carry its notice (plugin init, session.idle)
+ * still says when it could not run: on stderr, where OpenCode's log keeps it.
+ */
+function logFailure(script: string, r: HookResult, outcome: string): void {
+  if (r.failure) console.error(`[sharpen] ${notChecked(script, r, outcome)}`);
+}
+
 export const SharpenSdlc: Plugin = async ({ directory }) => {
-  await runHook("session-start.py", { hook_event_name: "SessionStart", cwd: directory }, directory);
+  logFailure(
+    "session-start.py",
+    await runHook("session-start.py", { hook_event_name: "SessionStart", cwd: directory }, directory),
+    "the capability manifest was not written",
+  );
   // Notices to append to a call's output, keyed by callID.
   // ponytail: an entry leaks when a later plugin denies the call, so `after` never runs; bound the map if one session's denied calls reach the thousands
   const notices = new Map<string, string>();
@@ -125,8 +137,11 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
           },
           directory,
         );
+        // As Claude Code's PostToolUse: exit 2's stderr and a stdout
+        // systemMessage are shown; exit 0's stderr is debug-log only.
         if (out.failure) notes.push(notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed"));
-        else if (out.stderr.trim()) notes.push(out.stderr.trim());
+        else if (out.denied && out.stderr.trim()) notes.push(out.stderr.trim());
+        if (out.systemMessage) notes.push(out.systemMessage);
       }
 
       if (notes.length) output.output = `${output.output ?? ""}\n\n[sharpen] ${notes.join("\n\n[sharpen] ")}`;
@@ -134,7 +149,11 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
 
     event: async ({ event }) => {
       if (event.type !== "session.idle") return;
-      await runHook("sweep-skill-receipts.py", { hook_event_name: "Stop", host: HOST, cwd: directory }, directory);
+      logFailure(
+        "sweep-skill-receipts.py",
+        await runHook("sweep-skill-receipts.py", { hook_event_name: "Stop", host: HOST, cwd: directory }, directory),
+        "no gate was recorded from receipts",
+      );
     },
   };
 };

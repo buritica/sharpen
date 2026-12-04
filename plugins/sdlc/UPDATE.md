@@ -16,7 +16,17 @@ non-zero exit, so one broken script stopped every shell call in the session.
   Claude Code, read from that file, and is killed when it runs over. Before, a hung script
   hung the call.
 - **On pi the notice reaches the model too**, appended to the tool result, as well as the
-  user through `ctx.ui.notify`, so a headless session sees it.
+  user through `ctx.ui.notify`, so a headless session sees it. The tool's own
+  `structuredContent` (an MCP PR tool's URL and number) is kept.
+- **Session start and the end-of-turn receipt sweep say when they can't run**: through
+  `ctx.ui.notify` on pi, and as a `[sharpen]` stderr line on OpenCode.
+- **Auto-init's messages follow Claude Code's PostToolUse rules.** Its exit-2 notice (the
+  cycle-armed message, or a commit that left the branch ungated) is appended to the tool
+  result on pi, where a headless model used to miss it, and to the output on OpenCode. Its
+  exit-0 stderr, which Claude Code keeps in the debug log, is no longer shown.
+- **Failing open is a trade-off.** A bug that makes `enforce-sdlc-gates.py` throw turns PR
+  gating off on every host, with the notice as its only trace. Where that matters, set
+  `git config sharpen.prePush block`: the pre-push hook only warns by default.
 - **sdlc-guardrails 1.6.0** carries the same runner. Nothing to do on any host.
   `docs/hosts.md`, "When a hook can't run", has the table.
 

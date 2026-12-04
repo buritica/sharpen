@@ -99,10 +99,21 @@ export function notChecked(script: string, r: HookResult, outcome = "this call w
   return `${script} could not run (${r.failure}), so ${outcome}.`;
 }
 
-/** A pi tool_result patch: `content` with `[sharpen]` notes appended, for the model to read. */
-export function withNotes(content: readonly object[] | undefined, notes: string[]) {
+/**
+ * A pi tool_result patch: the result's `content` with `[sharpen]` notes
+ * appended, for the model to read. pi drops `structuredContent` from a patch
+ * that replaces `content` without it, so the result's own is carried through
+ * (an MCP PR tool's URL and number live there).
+ */
+export function withNotes(
+  result: { content?: readonly object[]; structuredContent?: unknown },
+  notes: string[],
+) {
   const text = notes.map((n) => `[sharpen] ${n}`).join("\n\n");
-  return { content: [...(content ?? []), { type: "text", text }] };
+  const content = [...(result.content ?? []), { type: "text", text }];
+  return result.structuredContent === undefined
+    ? { content }
+    : { content, structuredContent: result.structuredContent };
 }
 
 /**

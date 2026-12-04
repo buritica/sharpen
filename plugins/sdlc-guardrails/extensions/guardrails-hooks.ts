@@ -89,6 +89,6 @@ export default function (pi: ExtensionAPI) {
     const note = unchecked.get(event.toolCallId);
     if (!note) return;
     unchecked.delete(event.toolCallId);
-    return withNotes(event.content, [note]);
+    return withNotes(event, [note]);
   });
 }

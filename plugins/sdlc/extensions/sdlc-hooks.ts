@@ -96,7 +96,10 @@ export default function (pi: ExtensionAPI) {
 
   // SessionStart: write the capability manifest the gate store reads.
   pi.on("session_start", async (_event, ctx) => {
-    await runHook("session-start.py", {}, ctx.cwd);
+    const out = await runHook("session-start.py", {}, ctx.cwd);
+    if (out.failure) {
+      ctx.ui.notify(notChecked("session-start.py", out, "the capability manifest was not written"), "warning");
+    }
   });
 
   // PreToolUse: block every PR path (see pr_paths.py) until gates pass, and block direct
@@ -148,20 +151,29 @@ export default function (pi: ExtensionAPI) {
     }
 
     for (const n of notes) ctx.ui.notify(n, "warning");
+    // Claude Code shows a systemMessage to the user; a headless session has
+    // none, so the model gets it on the result too.
+    if (enforce.systemMessage) {
+      ctx.ui.notify(enforce.systemMessage, "info");
+      notes.push(enforce.systemMessage);
+    }
     if (notes.length) held.set(event.toolCallId, notes);
-    if (enforce.systemMessage) ctx.ui.notify(enforce.systemMessage, "info");
     return;
   });
 
   // Stop (Claude) -> agent_end (pi): record skill gates whose grumpy receipts
   // are already on disk, in case a pass's final `record-gate.py --verify` was
-  // skipped. Never blocks; a notice only when something recorded.
+  // skipped. Never blocks; a notice only when something recorded, or when the
+  // sweep could not run (then a gate that should have recorded may not have).
   pi.on("agent_end", async (_event, ctx) => {
     const out = await runHook(
       "sweep-skill-receipts.py",
       { hook_event_name: "Stop", host: "pi", cwd: ctx.cwd },
       ctx.cwd,
     );
+    if (out.failure) {
+      ctx.ui.notify(notChecked("sweep-skill-receipts.py", out, "no gate was recorded from receipts"), "warning");
+    }
     if (out.systemMessage) ctx.ui.notify(out.systemMessage, "info");
   });
 
@@ -170,7 +182,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_result", async (event, ctx) => {
     const notes = held.get(event.toolCallId) ?? [];
     held.delete(event.toolCallId);
-    const done = () => (notes.length ? withNotes(event.content, notes) : undefined);
+    const done = () => (notes.length ? withNotes(event, notes) : undefined);
     if (!isBashToolResult(event)) return done();
     const command = event.input.command as string;
     // Conservative pre-filter: never skip a real commit. `git -C <wt> commit`,
@@ -189,12 +201,22 @@ export default function (pi: ExtensionAPI) {
       },
       ctx.cwd,
     );
-    if (out.failure) {
-      const note = notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed");
-      ctx.ui.notify(note, "warning");
-      notes.push(note);
-    } else if (out.stderr.trim()) {
-      ctx.ui.notify(out.stderr.trim(), "warning");
+    // As Claude Code's PostToolUse: exit 2's stderr is for the model (here also
+    // the user), exit 0's stderr is debug-log only and dropped, and a stdout
+    // systemMessage is for the user (here also the model, for headless runs).
+    const surfaced = out.failure
+      ? notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed")
+      : out.denied
+        ? out.stderr.trim()
+        : "";
+    const shown: [string, "warning" | "info"][] = [
+      [surfaced, "warning"],
+      [out.systemMessage ?? "", "info"],
+    ];
+    for (const [msg, level] of shown) {
+      if (!msg) continue;
+      ctx.ui.notify(msg, level);
+      notes.push(msg);
     }
     return done();
   });

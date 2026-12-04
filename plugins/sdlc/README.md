@@ -295,7 +295,7 @@ existing script, and maps its exit code / stderr back to a pi decision:
 |---|---|---|
 | `SessionStart` | `session_start` | run `session-start.py` (the extension exports `SHARPEN_HOST=pi` first) |
 | `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; block on exit 2 |
-| `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; surface its notice |
+| `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; its exit-2 notice goes to the tool result and `ctx.ui.notify` |
 | `Stop` | `agent_end` | run `sweep-skill-receipts.py`; surface its notice |
 | `PostToolUse` Skill | — | not needed: skill gates record from receipts |
 
@@ -308,7 +308,8 @@ mode has no human to ask, so it **fails closed** — the tool call is blocked wi
 **A hook that can't run doesn't block.** Only exit 2 denies. No `python3`, a
 crash, or a script past its `hooks.json` timeout lets the call through with a
 notice that it was not checked, as on every host
-([`docs/hosts.md`](../../docs/hosts.md#when-a-hook-cant-run)).
+([`docs/hosts.md`](../../docs/hosts.md#when-a-hook-cant-run), which also covers
+what failing open costs).
 
 `SDLC_PLUGIN_ROOT` and `SHARPEN_HOST=pi` are exported into `process.env` at
 extension load; pi's bash tool spawns shells inheriting `process.env`, so the
@@ -338,8 +339,8 @@ does, through the pi extension's own `runHook`:
 | Claude hook | OpenCode hook | adapter action |
 |---|---|---|
 | `SessionStart` | plugin init | run `session-start.py` (`SHARPEN_HOST=opencode` is set first) |
-| `PreToolUse` Bash, MCP PR tools | `tool.execute.before` | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; throw on non-zero exit |
-| `PostToolUse` Bash | `tool.execute.after` | run `auto-init-gate-cycle.py`; append its notice to the tool output |
+| `PreToolUse` Bash, MCP PR tools | `tool.execute.before` | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; throw on exit 2 |
+| `PostToolUse` Bash | `tool.execute.after` | run `auto-init-gate-cycle.py`; append its exit-2 notice to the tool output |
 | `Stop` | `session.idle` event | run `sweep-skill-receipts.py` |
 
 A throw skips the tool call and hands the model the script's message, so a
