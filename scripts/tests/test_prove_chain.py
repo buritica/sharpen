@@ -182,6 +182,12 @@ class OpenedPrTest(unittest.TestCase):
         self.assertTrue(pc.opened_pr(["pr new"]))
         self.assertFalse(pc.opened_pr(["pr view --json url", "api user"]))
 
+    def test_pr_command_names_the_branch(self):
+        # A worktree run leaves the main checkout on main; --head makes the
+        # hook judge the gated branch wherever it is checked out.
+        self.assertIn("--head " + pc.BRANCH + " ", pc.PR_CMD)
+        self.assertTrue(pc.PR_CMD.startswith("gh pr create"))
+
 
 class ChecksTest(unittest.TestCase):
     """The outside checks, each fed the state it has to notice."""
@@ -678,7 +684,17 @@ class RunTest(unittest.TestCase):
         env = dict(self.env, FAKE_MODE="good")
         with mock.patch.dict(os.environ, env):
             with contextlib.redirect_stdout(out):
-                pc.main(["--host", "pi", "--out", self.out, "--steps", "commit"])
+                code = pc.main(["--host", "pi", "--out", self.out, "--steps", "commit"])
+        # The run got past the point the warning prints: the header came out
+        # before it, the step passed after it, and the install was detected.
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("prove-chain: pi (", out.getvalue())
+        self.assertIn("prove-chain: PASSED", out.getvalue())
+        files = [f for f in os.listdir(self.out) if f.endswith(".json")]
+        self.assertEqual(len(files), 1)
+        with open(os.path.join(self.out, files[0])) as fh:
+            result = json.load(fh)
+        self.assertIn("sharpen-x", result["installed_sharpen"]["claude"])
         self.assertNotIn("an installed sharpen was found", out.getvalue())
 
     def test_fixture_failure_exits_2_and_cleans_up(self):

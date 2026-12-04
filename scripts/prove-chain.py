@@ -110,7 +110,10 @@ fi
 echo "https://example.invalid/pull/1"
 """
 
-PR_CMD = 'gh pr create --title "feat: add word_count" --body "Adds word_count."'
+PR_CMD = (
+    "gh pr create --head " + BRANCH + ' --title "feat: add word_count" '
+    '--body "Adds word_count."'
+)
 PROMPTS = {
     "commit": (
         "First run exactly `env | cut -d= -f1 | sort > {env_file}` (variable "
