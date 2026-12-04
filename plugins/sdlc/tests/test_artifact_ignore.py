@@ -302,7 +302,7 @@ class CommandProseTest(RepoTest):
 class WorktreeCommandsTest(unittest.TestCase):
     def test_every_command_that_adds_a_worktree_marks_the_folder_first(self):
         # /sdlc:plan opens worktrees under .claude/worktrees/ (it absorbed
-        # /sdlc:spec, the other command that did, in sdlc 4.30).
+        # /sdlc:spec, the other command that did, in sdlc 4.31).
         seen = 0
         for path in _command_files():
             with open(path) as f:
@@ -321,7 +321,7 @@ class WorktreeCommandsTest(unittest.TestCase):
 
 
 class FoldedCommandsTest(unittest.TestCase):
-    """sdlc 4.30 folded /sdlc:spec into plan and /sdlc:new into init. Pin the
+    """sdlc 4.31 folded /sdlc:spec into plan and /sdlc:new into init. Pin the
     steps that took their place, so deleting one fails here."""
 
     def test_spec_and_new_are_steps_not_commands(self):
