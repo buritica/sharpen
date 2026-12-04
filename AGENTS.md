@@ -98,6 +98,13 @@ bundle `package.json` (see pi support below).
 it is live in the repo and undelivered to users. `scripts/check-marketplace.py` catches the
 mismatch; CI runs it.
 
+The Release tags workflow (`.github/workflows/release-tags.yml`, running
+`scripts/release-tags.py --push`) tags each new version `<plugin>-v<version>` at the commit
+that bumped the version. A tag is only created by a run after CI passed on main at or after
+that commit; the tagged commit itself may not have passed CI. Tags are never moved, so don't
+create one by hand ahead of a merge. If a Release tags run fails, re-run the Release tags
+workflow, or run `python3 scripts/release-tags.py` (no `--push`) to list what's missing.
+
 Note that `sdlc` and `grumpy` share a path contract (`.sharpen/sdlc/<branch>/` and
 `.sharpen/grumpy/<branch>/`, read from the old `.claude/` folders when only those exist): grumpy's review reads a plan sdlc writes, and sdlc's gate chain
 reads what grumpy writes. If you change that contract, both plugins move together; a skew

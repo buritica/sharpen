@@ -1,6 +1,6 @@
 ---
-description: "Read a repo's existing .github/workflows/, enforcement posture, and local setup; report drift against the SDLC spec as a severity table. Read-only — does not write files."
-argument-hint: "[--worktree <path>]"
+description: "Read a repo's existing .github/workflows/, enforcement posture, and local setup; report drift against the SDLC spec as a severity table, or as JSON with --json. Read-only — does not write files."
+argument-hint: "[--worktree <path>] [--json]"
 allowed-tools: ["Bash", "Read", "Grep", "Glob"]
 ---
 
@@ -22,6 +22,9 @@ or has silently fallen back to git hooks. That gap is what it exists to catch.
 From `$ARGUMENTS`:
 - `--worktree <path>` (alias `--path <path>`) → resolve all paths relative to
   that worktree root instead of cwd. Strip the flag before further processing.
+- `--json` → the output is the JSON document from step 4 and nothing else: no
+  table, no prose, no step 5 or 6. This is the mode for another tool (such as
+  `fleet`, auditing many repos) to read. Strip the flag.
 
 Set `ROOT` to the worktree path if provided, otherwise `ROOT="."`.
 
@@ -89,7 +92,8 @@ and any `.githooks/*` / `pre-commit` if present.
 
 ## 3. Evaluate against patterns
 
-For each check below, determine PASS / WARN / FAIL and collect a one-line reason.
+For each check below, determine its severity (PASS / WARN / FAIL, or SKIP, N/A or
+INFO where the check names one) and collect a one-line reason.
 
 ### Pattern 1 — PR validation workflow (`ci.yml` or equivalent)
 
@@ -211,16 +215,20 @@ anything beyond the deploy platform's own credential.
 - SKIP: repo has no secrets to manage (no external API keys/tokens referenced
   anywhere in the codebase or CI)
 
-### Pattern 8 — Deploy (skip entirely if the repo ships nothing)
+### Pattern 8 — Deploy (N/A if the repo ships nothing)
 
 Only audit this when a deploy workflow exists or the repo clearly has a runtime —
-use the runtime evidence gathered in step 2. A library with no deploy workflow is
-not a finding — say "no runtime; pattern 8 N/A" and move on.
+use the runtime evidence gathered in step 2.
 
-**Runtime evidence but no deploy workflow at all is the most severe P8 state, not
-an N/A.** A service shipping to production with no smoke check, no rollback, and
-no serialization is exactly the drift this pattern exists to surface. Report it
-as **FAIL: no deploy pipeline** and name the evidence that says the repo ships.
+**P8: Deploy pipeline** — whether pattern 8 applies at all.
+- N/A: no runtime and no deploy workflow (a library needs none). Report P8 as
+  "no runtime; pattern 8 N/A", and P8-A to P8-E as N/A without grading them.
+- PASS: a deploy workflow exists; grade P8-A to P8-E below.
+- **FAIL: runtime evidence but no deploy workflow at all.** This is the most
+  severe P8 state, not an N/A: a service shipping to production with no smoke
+  check, no rollback, and no serialization is exactly the drift this pattern
+  exists to surface. Name the evidence that says the repo ships, and report
+  P8-A to P8-E as N/A ("no deploy workflow to grade"): the one FAIL is P8's.
 
 **P8-A: Rollback is guarded on the deploy step** — the rollback step's condition
 must be `failure() && <deploy-step>.outcome == 'success'`.
@@ -265,23 +273,54 @@ present. Surface the advisory-vs-enforced state so it's never invisible.
 
 ## 4. Build the findings table
 
-Emit findings as a Markdown table sorted by severity (FAIL → WARN → PASS):
+Write every check from step 3 as one JSON object, with the check id exactly as
+written above (`P1-A`, `P8`, `P9-B`), a severity, and the one-line reason:
 
-```
-| Severity | Check | Pattern | Finding |
-|----------|-------|---------|---------|
-| FAIL | P2-B ci-pass required | Pattern 2 | CI exists but no required status check — merge proceeds on red |
-| FAIL | P6-B Safe auto-fix | Pattern 6 | pre-commit runs `ansible-lint --fix` against custom .yamllint |
-| PASS | P4 Secret scan | Pattern 4 | gitleaks job found |
-…
+```json
+{"repo": "<OWNER_REPO>", "findings": [
+  {"check": "P2-B", "severity": "FAIL", "finding": "CI exists but no required status check; merge proceeds on red"},
+  {"check": "P4", "severity": "PASS", "finding": "gitleaks job found"},
+  {"check": "P9-B", "severity": "INFO", "finding": "sdlc-guardrails not active; no pre-commit main-guard"}
+]}
 ```
 
-After the table, a one-line **summary**: count of FAILs, WARNs, PASSes. Example:
-> **3 FAIL · 2 WARN · 4 PASS** — enforcement is advisory; CI is not a required check.
+Severity is `FAIL`, `WARN`, `PASS`, `SKIP` (the check says SKIP), `N/A` (P8-A
+to P8-E when pattern 8 doesn't apply) or `INFO` (P9-B, which is reported, not
+graded). Include every check exactly once, PASS ones too, so a reader can tell
+a pass from a check that never ran; the script refuses a report that leaves one
+out, or that grades P8-A to P8-E when P8 is N/A or FAIL. Leave out `repo` when there is
+no GitHub remote.
+
+Render it with the script, which checks the ids and severities, sorts by
+severity, and counts them. Pass the JSON on stdin through a quoted heredoc:
+
+```bash
+python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/audit_report.py" --format markdown <<'JSON'
+…the findings JSON…
+JSON
+```
+
+Exit 2 means the JSON is malformed; stderr says which entry. Fix it and run it
+again rather than writing the table by hand.
+<!-- ponytail: --json has no stated output when the script never exits 0; define an error document when a tool (fleet) starts parsing --json instead of halting -->
+
+With `--json`, run the same command with `--format json` instead and print its
+output as your whole answer. It has this shape, which other tools rely on:
+
+```json
+{"schema_version": "1", "repo": "owner/name",
+ "summary": {"FAIL": 1, "WARN": 0, "PASS": 1, "SKIP": 0, "N/A": 0, "INFO": 1},
+ "findings": [{"check": "P2-B", "name": "ci-pass required", "pattern": 2,
+               "severity": "FAIL", "finding": "…"}]}
+```
+
+Stop there in `--json` mode. Otherwise show the rendered table; its last line
+is the count, to which you add a short clause naming the most serious gap:
+> **3 FAIL · 2 WARN · 4 PASS**: enforcement is advisory; CI is not a required check.
 
 ## 5. Explain each FAIL and WARN
 
-For every non-PASS finding, add a short paragraph (2–4 sentences):
+For every FAIL and WARN finding, add a short paragraph (2–4 sentences):
 1. The risk/consequence.
 2. The correct pattern (cite `spec.md`).
 
@@ -295,7 +334,7 @@ If any FAILs/WARNs are present, end with:
 > It reads existing workflows, presents diffs before overwriting, applies every
 > pattern from `spec.md`, and sets the `ci-pass` required check.
 
-If everything is PASS:
+If there are no FAILs or WARNs:
 
 > No drift detected. The pipeline matches the spec and `ci-pass` is the required
 > enforcement point.
