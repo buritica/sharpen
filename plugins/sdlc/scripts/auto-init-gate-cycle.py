@@ -183,9 +183,9 @@ def _load_host_manifest(host, cwd=None):
     """This host's validated manifest, or None.
 
     Missing, unreadable or invalid manifests deliberately preserve legacy
-    auto-init behavior: local enforcement still works without them, and
-    explicit `/sdlc:gate --init --capabilities-file ...` remains the path that
-    fails closed on a bad declaration."""
+    auto-init behavior: local enforcement still works without them. The
+    manifest only words the arming message (missing grumpy passes) and picks
+    the evidence mode; it never changes the tier."""
     path = _capability_manifest_path(host, cwd)
     if not path or not os.path.isfile(path):
         return None
@@ -198,25 +198,6 @@ def _load_host_manifest(host, cwd=None):
             surface=False,
         )
         return None
-
-
-def _resolve_portable_profile(manifest):
-    """Return `(profile, snapshot)` from a loaded manifest, or `(None, None)`.
-
-    The profile is recorded on the cycle for diagnostics only. It never
-    changes the tier: an incomplete profile still arms the tier _pick_tier
-    chose, and the arming message names what is missing instead."""
-    if manifest is None:
-        return None, None
-    decision = capabilities.resolve_profile(manifest["capabilities"])
-    if decision["decision"] != "selected":
-        ho.notify(
-            "auto-init",
-            f"capability manifest did not satisfy a profile: {decision['reason']}",
-            surface=False,
-        )
-        return None, None
-    return decision["resolved_profile"], manifest["capabilities"]
 
 
 def _pick_evidence(manifest, host):
@@ -515,12 +496,10 @@ def main():
     manifest = None
     if cycle_exists:
         tier, tier_reason = DEFAULT_TIER, None  # unused: mutator no-ops below
-        profile, capability_snapshot = None, None
         evidence, evidence_note = None, ""
     else:
         tier, tier_reason = _pick_tier(workdir)
         manifest = _load_host_manifest(host, workdir)
-        profile, capability_snapshot = _resolve_portable_profile(manifest)
         evidence, evidence_note = _pick_evidence(manifest, host)
     try:
         # Idempotency check is inside the mutator so it runs under the exclusive
@@ -548,8 +527,6 @@ def main():
                         branch,
                         tier,
                         tier_reason=tier_reason,
-                        profile=profile,
-                        capabilities=capability_snapshot,
                         evidence=evidence,
                     ),
                     rounds,
@@ -591,21 +568,20 @@ def main():
         # do something, and at exit 0 no reader ever gets it. Fires at most
         # once per branch, since `result` is None when a cycle already exists.
         # Non-blocking — the commit already ran.
-        profile_note = f" using portable profile {profile}" if profile else ""
         push_note = _install_pre_push(workdir)
         if tier == "tiny":
             # _pick_tier already confirmed every changed file is docs/text/
             # assets — gates 2-6 don't apply, so there's nothing to ask the
             # reader to widen unless that changes.
             detail = (
-                f'It armed a tiny gate cycle for "{branch}"{profile_note} — every file '
+                f'It armed a tiny gate cycle for "{branch}" — every file '
                 "changed so far looks like docs/text/assets, so the grumpy "
                 "review gates don't apply. Run `/sdlc:gate --init "
                 "small-medium` (or `significant`) if that changes." + push_note
             )
         else:
             detail = (
-                f'It armed a {tier} gate cycle for "{branch}"{profile_note}. '
+                f'It armed a {tier} gate cycle for "{branch}". '
                 + (
                     _recording_note(host, manifest)
                     if evidence == rc.EVIDENCE_RECEIPTS

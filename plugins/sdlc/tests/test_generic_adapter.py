@@ -54,23 +54,75 @@ def write_manifest(path, manifest):
         json.dump(manifest, f)
 
 
+AGENTS_BLOCK = """# repo
+
+<!-- sdlc:begin -->
+## SDLC
+
+### Commands
+- test: `{test}`
+- lint: `{lint}`
+- format: `true`
+- typecheck: {typecheck}
+<!-- sdlc:end -->
+"""
+
+
+def write_agents(
+    repo,
+    test="true",
+    lint="true",
+    typecheck="not configured — wire one and re-run `/sdlc:init`",
+):
+    with open(os.path.join(repo, "AGENTS.md"), "w") as f:
+        f.write(AGENTS_BLOCK.format(test=test, lint=lint, typecheck=typecheck))
+
+
 class ResolveCommandsTest(unittest.TestCase):
-    def test_host_map_overrides_default(self):
+    def setUp(self):
+        self.repo = make_repo()
+        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+
+    def test_host_map_overrides_agents_md(self):
+        write_agents(self.repo, test="make test")
         manifest = make_manifest(["test"], {"test": "pytest"})
-        commands = ga._resolve_commands(manifest)
-        self.assertEqual(commands["test"], "pytest")
+        commands = ga.resolve_commands(manifest, self.repo)
+        self.assertEqual(commands["test"], [("pytest", self.repo)])
 
-    def test_default_fallback(self):
+    def test_agents_md_commands_are_used(self):
+        write_agents(self.repo, test="make test", lint="make lint")
         manifest = make_manifest(["test", "lint", "typecheck"])
-        commands = ga._resolve_commands(manifest)
-        self.assertIn("test", commands)
-        self.assertIn("lint", commands)
-        self.assertIn("typecheck", commands)
+        commands = ga.resolve_commands(manifest, self.repo)
+        self.assertEqual(commands["test"], [("make test", self.repo)])
+        self.assertEqual(commands["lint"], [("make lint", self.repo)])
+        self.assertEqual(commands["typecheck"], ga.NOT_CONFIGURED)
 
-    def test_unmapped_capability_skipped(self):
-        manifest = make_manifest(["imagine"])
-        commands = ga._resolve_commands(manifest)
-        self.assertNotIn("imagine", commands)
+    def test_no_block_and_no_map_is_an_error_not_a_guess(self):
+        manifest = make_manifest(["test", "lint"])
+        commands = ga.resolve_commands(manifest, self.repo)
+        self.assertIn("no managed SDLC block", commands["test"])
+        self.assertIn("no managed SDLC block", commands["lint"])
+
+    def test_undeclared_capability_and_review_are_not_resolved(self):
+        write_agents(self.repo)
+        manifest = make_manifest(["lint", "imagine"])
+        commands = ga.resolve_commands(manifest, self.repo)
+        self.assertEqual(list(commands), ["lint"])
+
+    def test_monorepo_areas_run_from_their_directory(self):
+        os.makedirs(os.path.join(self.repo, "web"))
+        runs = ga._split_areas(["web: npm test", "api: go test ./..."], self.repo)
+        self.assertEqual(
+            runs,
+            [
+                ("npm test", os.path.join(self.repo, "web")),
+                ("go test ./...", self.repo),
+            ],
+        )
+        self.assertEqual(
+            ga._split_areas(["npm run test:unit"], self.repo),
+            [("npm run test:unit", self.repo)],
+        )
 
 
 class RunGatesTest(unittest.TestCase):
@@ -83,7 +135,7 @@ class RunGatesTest(unittest.TestCase):
             ["test", "lint", "typecheck"],
             {"test": "true", "lint": "true", "typecheck": "true"},
         )
-        results = ga.run_gates(manifest, "baseline", cwd=self.repo)
+        results = ga.run_gates(manifest, cwd=self.repo)
         self.assertEqual(len(results), 3)
         for r in results:
             self.assertEqual(r["exit_code"], 0)
@@ -93,20 +145,23 @@ class RunGatesTest(unittest.TestCase):
             ["test", "lint", "typecheck"],
             {"test": "true", "lint": "false", "typecheck": "true"},
         )
-        results = ga.run_gates(manifest, "baseline", cwd=self.repo)
+        results = ga.run_gates(manifest, cwd=self.repo)
         self.assertEqual(results[1]["exit_code"], 1)
         self.assertIn("false", results[1]["command"])
 
+    def test_agents_md_commands_run_and_not_configured_skips(self):
+        write_agents(self.repo, test="true", lint="false")
+        manifest = make_manifest(["test", "lint", "typecheck"])
+        results = ga.run_gates(manifest, cwd=self.repo)
+        self.assertEqual([r["exit_code"] for r in results], [0, 1, 0])
+        self.assertEqual(results[2]["skipped"], ga.NOT_CONFIGURED)
+        self.assertEqual(len(ga.summarize(results, "t")), 1)
+
     def test_unmapped_gate_fails(self):
         manifest = make_manifest(["test", "lint", "typecheck"])
-        # Remove the default for lint to force an unmapped capability
-        del ga.DEFAULT_COMMANDS["lint"]
-        try:
-            results = ga.run_gates(manifest, "baseline", cwd=self.repo)
-            self.assertEqual(results[1]["exit_code"], 1)
-            self.assertIn("no command mapped", results[1]["stderr"])
-        finally:
-            ga.DEFAULT_COMMANDS["lint"] = "python3 -m py_compile"
+        results = ga.run_gates(manifest, cwd=self.repo)
+        self.assertEqual([r["exit_code"] for r in results], [1, 1, 1])
+        self.assertIn("no command for `lint`", results[1]["stderr"])
 
 
 class CliTest(unittest.TestCase):
@@ -126,13 +181,15 @@ class CliTest(unittest.TestCase):
         r = self.run_cli("/nonexistent")
         self.assertEqual(r.returncode, 2)
 
-    def test_missing_capability_exits_2(self):
+    def test_a_manifest_with_no_gate_capability_runs_nothing(self):
+        # No profile to satisfy any more: a manifest that declares only
+        # imagine runs no command, and says imagine isn't run here.
         manifest = make_manifest(["imagine"])
         path = os.path.join(self.repo, "caps.json")
         write_manifest(path, manifest)
         r = self.run_cli(path)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("no complete baseline", r.stderr.decode())
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertIn("`imagine` is declared but not run here", r.stderr.decode())
 
     def test_passing_run_exits_0_and_attaches_nothing(self):
         # A gate summary is not a review: nothing lands in the store.

@@ -1,36 +1,40 @@
-# sdlc UPDATE — v4.28.0
+# sdlc UPDATE — v4.29.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.28.0 — `/sdlc:secrets` states its rules and carries no one setup
+## New in 4.29.0 — the portable protocol keeps only what decides something
 
-`/sdlc:secrets` stays opinionated (1Password, a vault and a read-only service account per
-tier) and now says so up front. It opens with the four rules it enforces: only `op://`
-references in the repo, the chat and logs; one read-only credential per tier; a token is
-stored the moment it prints; tokens expire.
+Capability profiles and review-report attachment are gone. Neither changed an outcome: a
+profile was recorded on the cycle "for diagnostics" while the tier alone decided which gates
+were required, and an attached report blocked nothing. What stays is what the gate reads:
+receipts, the per-host capability manifest, and the no-agent runner.
 
-- **The 1Password account comes from whoever runs it.** `--account`, or the signed-in `op`
-  session (`op account list`); with several accounts it asks. The prod bootstrap template
-  has a fourth placeholder, `{{account}}` (or `BOOTSTRAP_OP_ACCOUNT` at run time), and refuses to run
-  until it is filled. It no longer assumes `my.1password.com`, which only fits an individual
-  or family account.
-- **The dev vault and token path are defaults.** `dev` and `~/.config/op/dev-token` are
-  stated as defaults; the template reads `DEV_TOKEN_PATH`.
-- **The dev service account is read-only by default.** Granting it `write_items` is now a
-  stated exception, not the default.
-- **Neutral examples**, and the "1Password Environments" wording is gone from the README,
-  `/sdlc:init`, `/sdlc:new` and the pipeline spec: the scoping unit has always been a vault.
-- **If you scaffolded `bootstrap-<repo>-prod-tier.sh` before,** nothing breaks: your copy
-  keeps its hardcoded account. To pick up the new guard, add
-  `ACCOUNT="${BOOTSTRAP_OP_ACCOUNT:-"<your sign-in address>"}"` and `ACCOUNT` to the placeholder loop,
-  or regenerate it with `--scaffold-prod`.
+- **Removed flags.** `record-gate.py --profile`, `--capabilities-file` and `--attach-review`
+  now exit 1 with a message saying what to do instead. Drop them from any script that passes
+  them. `--init <tier>` alone arms the same cycle it always did, and the review gate records
+  from grumpy's receipt (`--verify review`), as before.
+- **Removed files.** `schemas/review-report.v1.schema.json` and its example, and
+  `scripts/review_report.py`. `capabilities.py` keeps manifest validation only.
+- **Old cycles still load.** A cycle that recorded a `profile`, `capabilities` or
+  `review_report` key keeps working; `--status` no longer shows them, and the next `--init`
+  drops them.
+- **The no-agent adapters run the commands your repo declares.** `generic_adapter.py`,
+  `openai_adapter.py` and `local_llm_adapter.py` read test, lint and typecheck from the
+  AGENTS.md managed block, the same ones `/sdlc:gate` runs, for each of those the manifest
+  lists. `x-host-command-map` still overrides one. A command marked "not configured" is
+  skipped. They no longer fall back to `compileall` (which ran as both lint and typecheck),
+  so a manifest that lists `lint` in a repo with no managed block and no mapped command now
+  fails that gate and says why: run `/sdlc:init`, or map the command.
+- **A manifest no longer has to cover test, lint and typecheck.** The adapters used to exit 2
+  without a complete "baseline profile"; now they run whichever of the three it lists.
+- `docs/portable-core.md` is shorter: receipts, the manifest, state and the enforcement model.
 
 ## Coming from 4.13 or earlier
 
-Fifteen releases (4.14 to 4.28) ship together. In upgrade order, what each one asks of an existing repo
+Sixteen releases (4.14 to 4.29) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -60,9 +64,10 @@ Fifteen releases (4.14 to 4.28) ship together. In upgrade order, what each one a
 - **4.25 — OpenCode support.** Nothing to do outside OpenCode.
 - **4.26 — `install-opencode.py`.** Nothing to do outside OpenCode.
 - **4.27 — a hook that can't run never blocks**. Nothing to do.
-- **4.28 — `/sdlc:secrets` leads with its rules** (above). Nothing to do; see the note on a scaffolded prod script.
+- **4.28 — `/sdlc:secrets` leads with its rules**. Nothing to do (a scaffolded prod script: see its CHANGELOG entry).
+- **4.29 — profiles and review-report attachment are removed** (above). Drop `--profile`, `--capabilities-file` and `--attach-review` from any script; no-agent adapter users need the AGENTS.md managed block or `x-host-command-map`.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.28 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.29 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

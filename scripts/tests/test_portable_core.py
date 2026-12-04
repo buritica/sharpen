@@ -30,7 +30,7 @@ def assert_extension_keys(test, value):
 
 class SchemaDocumentTest(unittest.TestCase):
     def test_schema_ids_and_versions_are_stable(self):
-        for name in ("capability-manifest", "review-report", "grumpy-receipt"):
+        for name in ("capability-manifest", "grumpy-receipt"):
             schema = load(f"schemas/{name}.v1.schema.json")
             self.assertEqual(
                 schema["$schema"], "https://json-schema.org/draft/2020-12/schema"
@@ -73,27 +73,6 @@ class CapabilityManifestTest(unittest.TestCase):
         }
         self.assertTrue(set(capabilities) <= allowed)
         assert_extension_keys(self, manifest)
-
-
-class ReviewReportTest(unittest.TestCase):
-    def test_example_matches_portable_v1_subset(self):
-        report = load("schemas/examples/review-report.v1.json")
-        self.assertEqual(report["protocol_version"], "1")
-        self.assertIn(report["status"], {"pass", "fail", "inconclusive"})
-        provenance = report["provenance"]
-        self.assertIn(provenance["kind"], {"git-range", "legacy"})
-        if provenance["kind"] == "git-range":
-            for key in ("base", "head"):
-                self.assertIsInstance(provenance[key], str)
-                self.assertTrue(provenance[key])
-        findings = report["findings"]
-        self.assertIsInstance(findings, list)
-        for finding in findings:
-            self.assertIn(finding["severity"], {"critical", "serious", "suggestion"})
-            for key in ("summary", "location", "consequence"):
-                self.assertIsInstance(finding[key], str)
-                self.assertTrue(finding[key])
-        assert_extension_keys(self, report)
 
 
 if __name__ == "__main__":

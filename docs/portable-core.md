@@ -1,15 +1,14 @@
 # Portable core protocol
 
-Sharpen currently ships as a Claude Code marketplace. This protocol identifies the parts that can work with any coding agent, model, CI provider, or human workflow without making the Claude adapter less capable.
+sharpen runs on four native hosts (Claude Code, Codex, pi and OpenCode; [`hosts.md`](hosts.md) has the matrix) and, with no coding agent at all, through grumpy's one-shot runner. This page is the contract all of them share: how a skill gate records (receipts), what each host declares about itself (the capability manifest), where state lives, and what the gate does and doesn't enforce. Anything else is a host adapter's business.
 
 ## Boundary
 
 The portable core owns policy and durable data:
 
-- gate tiers and their required capabilities;
-- review artifacts and change provenance;
-- capability discovery;
-- artifact validation; and
+- gate tiers and the gates each one requires;
+- receipts, the evidence a grumpy pass ran;
+- the capability manifest each host writes; and
 - the decision a host adapter uses to allow opening a pull request.
 
 An adapter owns host mechanics:
@@ -21,18 +20,14 @@ An adapter owns host mechanics:
 
 Claude commands, `Skill` lifecycle events, `Task` dispatch, Claude Code's `CLAUDE_PLUGIN_ROOT` substitution, and `PreToolUse`/`PostToolUse` hooks are therefore adapter features, not portable-core requirements.
 
-## Protocol documents
+## Schemas
 
-The v1 schemas are:
+- [`grumpy-receipt.v1.schema.json`](../schemas/grumpy-receipt.v1.schema.json): what a grumpy pass leaves when it finishes.
+- [`capability-manifest.v1.schema.json`](../schemas/capability-manifest.v1.schema.json): what a host can run.
 
-- [`capability-manifest.v1.schema.json`](../schemas/capability-manifest.v1.schema.json): what outcomes an adapter can provide.
-- [`review-report.v1.schema.json`](../schemas/review-report.v1.schema.json): a structured, actionable review result.
+Every document declares `protocol_version: "1"`, and the schema `$id` values are versioned too. Readers ignore unknown fields; adapters put host-specific additions under `x-` keys. The files in [`schemas/examples/`](../schemas/examples/) are minimal valid documents.
 
-Every document declares `protocol_version: "1"`. Schema `$id` values are versioned too. Consumer implementations must ignore unknown fields; adapters should put host-specific additions under `x-` keys.
-
-The checked-in examples are normative minimal examples, not a claim that the repository has implemented a generic runtime yet.
-
-## Skill-completion adapter contract
+## Receipts: how a skill gate records
 
 A host that has a trustworthy post-skill lifecycle callback may automatically record a skill-gated gate by calling `plugins/sdlc/scripts/skill_gate_completion.py`:
 
@@ -52,7 +47,7 @@ The event fields are a canonical skill ID, canonical invocation cwd, boolean suc
 On a receipt-backed cycle (every cycle `--init` or auto-init creates; see `gate.md`, "How skill gates record") the event alone proves nothing. The recorder stamps a gate only when the grumpy pass's receipt (`schemas/grumpy-receipt.v1.schema.json`, under the gitignored `.sharpen/grumpy/<branch>/receipts/`, or `.claude/grumpy/` for a receipt an older grumpy wrote) names a commit on the branch (HEAD, or an ancestor once a later fix has committed), was written after the cycle started, and, for a fix gate, after the receipt of the pass it follows. Enforce then requires the last skill gate to sit on HEAD. That makes every host equal:
 
 - `record-gate.py --verify <pass>` is the host-neutral path. A gate chain runs it after each pass on any host that can run a shell.
-- Claude Code's `PostToolUse` `Skill` hook and `Stop` hook, and pi's `agent_end`, call the same recorder sooner. They are conveniences; the receipt is the evidence.
+- Claude Code's `PostToolUse` `Skill` hook and `Stop` hook, pi's `agent_end`, and OpenCode's `session.idle` call the same recorder sooner. They are conveniences; the receipt is the evidence.
 - `record-gate.py --attest` stays the visible, reason-required fallback when a receipt can't be produced.
 
 Receipts record that the work ran. They are not a security boundary, and are not meant to be.
@@ -63,71 +58,36 @@ Legacy cycles (no `evidence` key) keep event-only recording until their next `--
 
 Each host's session-start adapter (`plugins/sdlc/scripts/session-start.py`) writes `.sharpen/data/capabilities.<host>.json`, naming the host honestly: `SHARPEN_HOST` when the adapter sets it (pi does), `claude-code` when Claude Code's `CLAUDECODE=1` is present, otherwise `unknown`. One file per host, so hosts sharing a repo don't overwrite each other. Next to the v1 fields it records two extensions auto-init reads:
 
-- `x-recording`: `automatic` when a host event sweeps receipts at the end of a turn (Claude Code, pi), `manual` otherwise (run `--verify`). Auto-init takes this from the host table in `hosts.py`, not from the manifest; the field is a declaration for other readers.
+- `x-recording`: `automatic` when a host event sweeps receipts at the end of a turn (Claude Code, pi, OpenCode), `manual` otherwise (Codex) (run `--verify`). Auto-init takes this from the host table in `hosts.py`, not from the manifest; the field is a declaration for other readers.
 - `x-receipts`: whether the installed grumpy writes receipts. When it doesn't, auto-init on Claude Code arms an event-only cycle (its `Skill` event can stamp one; a receipt-backed one could never complete). Other hosts have no such event, so they keep the receipt-backed cycle and are told gates 2-6 can't record until grumpy is upgraded to 2.9.0+ (`--attest` per gate is the last resort).
 
 [`hosts.md`](hosts.md) has the per-host support matrix, generated from the same table.
 
-## Capability profiles
+## No agent installed
 
-A profile summarizes a manifest's capabilities:
+With no coding agent installed, grumpy's `scripts/oneshot.py` runs the review and imagine passes itself against a chat API (OpenAI, or any OpenAI-compatible server) and leaves a normal grumpy receipt with an `executor` field naming the path, provider and model, so that path earns gates 3 and 5 the same way an agent host does. sdlc's `openai_adapter.py` and `local_llm_adapter.py` first run the test, lint and typecheck commands the repo declares in its AGENTS.md managed block (the same ones `/sdlc:gate` runs; a manifest's `x-host-command-map` can override one), then call `oneshot.py` for each of `review` and `imagine` the manifest declares. `generic_adapter.py` runs only the commands. See grumpy's README, "No agent installed".
 
-| Profile | Required outcomes | Use case |
-|---|---|---|
-| `baseline` | `test`, `lint`, `typecheck` | Any agent |
-| `review` | baseline + `review` | A structured independent review is available |
-| `adversarial` | review + `imagine`, `fix` | A capable delegated-agent workflow |
-
-A profile is a declaration, recorded on the cycle for diagnostics. It does not decide which gates a cycle requires: the tier alone does (`gate_store.required_gates`), on every host. Auto-init never arms a lighter tier because a profile is incomplete. Since receipts, every host that can run a shell can record gates 2 to 6, so a lighter tier would only quietly drop the review gates. Instead, the arming message names the grumpy passes the manifest lacks, and a person decides whether to install grumpy or re-init as `tiny`. An explicit `record-gate.py --init --profile <name> --capabilities-file <path>` still fails when the declared capabilities can't satisfy the requested profile.
-
-## Review evidence
-
-A normal portable review uses `provenance.kind: "git-range"` and records both `base` and `head`. Every finding has a severity, summary, location, and concrete consequence. An empty `findings` list is valid for a passing clean review.
-
-`provenance.kind: "legacy"` is allowed during migration for adapters that cannot recover a range. It is explicitly lower fidelity; new adapters should record a range.
-
-The report records the executing agent/model only when the host can supply it. Identity metadata helps auditability but is not needed to make a report portable.
-
-With no coding agent installed, grumpy's `scripts/oneshot.py` runs the review and imagine passes itself against a chat API (OpenAI, or any OpenAI-compatible server) and leaves a normal grumpy receipt with an `executor` field naming the path, provider and model, so that path earns gates 3 and 5 the same way an agent host does. sdlc's `openai_adapter.py` and `local_llm_adapter.py` call it for each of `review` and `imagine` the manifest declares. See grumpy's README, "No agent installed".
-
-An attached report is informational. `record-gate.py --status` shows it, and nothing blocks on its `status` or provenance: attaching one never completes a gate, and a `fail` report doesn't stop a PR. The gates themselves do that.
-
-## State root migration
-
-Portable state uses `.sharpen/` for new shared data:
+## State
 
 ```text
 .sharpen/
-  data/gates.json
-  data/capabilities.<host>.json
-  sdlc/<branch>/plan.md
-  reviews/<branch>/review.json
-  simplify.json
-  models.yaml
+  data/gates.json                  # gate state, gitignored
+  data/capabilities.<host>.json    # one manifest per host, gitignored
+  sdlc/<branch>/plan.md            # plans and specs, gitignored
+  grumpy/<branch>/                 # reports and receipts, gitignored
+  simplify.json                    # committed: the /grumpy:simplify policy
+  models.yaml                      # committed: a repo's grumpy model overrides
 ```
 
-`simplify.json` (the `/grumpy:simplify` policy config) and `models.yaml` (a
-repo's override of grumpy's role→model map, when present) are the committed
-files under `.sharpen/`, unlike `data/`, which is gitignored per-run state.
+Artifact folders ignore themselves, so keeping them out of git needs no host support and no `/sdlc:init`: whatever creates `.sharpen/data/`, `.sharpen/sdlc/`, `.sharpen/grumpy/` or `.claude/worktrees/` also writes a `.gitignore` holding `*` inside it (the stdlib writers through sdlc's `artifact_dirs.py` and grumpy's `receipt.py`, and one shell line beside each command's `mkdir -p`). `.sharpen/` itself never gets one, because it holds the committed `simplify.json` and `models.yaml`. `/sdlc:init` still lists the same folders in the repo's own `.gitignore` as a second layer.
 
-Artifact folders ignore themselves, so keeping them out of git needs no host
-support and no `/sdlc:init`: whatever creates `.sharpen/data/`,
-`.sharpen/sdlc/`, `.sharpen/grumpy/` or `.claude/worktrees/` also writes a
-`.gitignore` holding `*` inside it (the stdlib writers through sdlc's
-`artifact_dirs.py` and grumpy's `receipt.py`, and one shell line beside each
-command's `mkdir -p`). `.sharpen/` itself never gets one, because it holds
-the committed `simplify.json` and `models.yaml`. `/sdlc:init` still lists the same folders in
-the repo's own `.gitignore` as a second layer.
-
-The gate store and capability-manifest adapter now resolve shared data in this order: an explicit environment override, `.sharpen/data/`, then existing `.claude/data/` as a compatibility fallback. Existing installs therefore keep reading and writing active state until `.sharpen/data/` exists; fresh state starts in the neutral root.
-
-Per-branch plans, specs, reports and receipts moved the same way in sdlc 4.21 and grumpy 2.15: they are written to `.sharpen/sdlc/<branch>/` and `.sharpen/grumpy/<branch>/`, and nothing is written to the old `.claude/sdlc/` and `.claude/grumpy/` folders any more. How the old folders are still read: a receipt in both places counts by whichever copy is newer; a plan or a `fix.md` that only exists in the old folder is copied into the new one the first time a pass appends to it, so nothing is ever written under `.claude/`; every other file (reports, specs, `base.json`) is read from the new folder first and the old one only when the new copy is missing. The reason is a host one, not tidiness. Claude Code treats `.claude/` as its own configuration: its file tools put a write there through a safety check that no permission rule or classifier can approve, so a headless session refuses it and a pass that writes its report with the Write tool prints the report instead of saving it. No such rule was found in Codex or pi; that is unverified, and `docs/hosts.md` lists the checks that would settle it. The two plugins can't import each other, so each names the grumpy root on its own (`artifact_dirs.GRUMPY_ROOT` in sdlc, `GRUMPY_ROOT` in grumpy's `receipt.py`), and `plugins/sdlc/tests/test_artifact_root.py` fails if they drift. Rolling back means installing sdlc 4.20 and grumpy 2.14 together. They read only `.claude/`, so anything written after the upgrade (plans, `base.json`, reports, receipts) is invisible to them until it is copied back, in each worktree that holds work in progress (`/sdlc:plan` worktrees included): `mkdir -p .claude/sdlc .claude/grumpy && cp -pR .sharpen/sdlc/. .claude/sdlc/ && cp -pR .sharpen/grumpy/. .claude/grumpy/`. `-p` keeps the reports' mtimes, so grumpy 2.14 doesn't count a copied report as freshly saved. The copy is safe to repeat, and the `.gitignore` files it carries keep both folders out of git. `/sdlc:plan` worktrees still live under `.claude/worktrees/`, because `git worktree add` creates them from a shell, which the file-tool check doesn't cover.
+Shared data resolves in this order: an explicit environment override, `.sharpen/data/`, then an existing `.claude/data/` from an older install. Per-branch plans, reports and receipts are written only under `.sharpen/`; a copy that exists only in the old `.claude/sdlc/` or `.claude/grumpy/` folder is still read. Nothing is written under `.claude/` because Claude Code treats that folder as its own configuration and a headless session refuses file-tool writes there. The two plugins can't import each other, so each names the grumpy root on its own (`artifact_dirs.GRUMPY_ROOT` in sdlc, `GRUMPY_ROOT` in grumpy's `receipt.py`), and `plugins/sdlc/tests/test_artifact_root.py` fails if they drift. The move, and how to roll it back, are in sdlc's CHANGELOG under 4.21.0. `/sdlc:plan` worktrees still live under `.claude/worktrees/`, because `git worktree add` creates them from a shell, which the file-tool check doesn't cover.
 
 ## Enforcement model
 
 The gate is local, and it is the product. Everything runs on the developer's machine, inside the agent's session, before a pull request exists: the hooks and the CLI read and write a gitignored gate store, and opening a PR stays blocked until the branch's cycle is complete. Two layers do the blocking:
 
-- **Host hooks** stop every PR path `pr_paths.py` recognizes (`gh pr create`, `gh api` POSTs, `glab`, `hub`, `git push -o merge_request.create`, MCP PR tools) on hosts that run them: Claude Code and Codex through `hooks/hooks.json`, pi through its extension.
+- **Host hooks** stop every PR path `pr_paths.py` recognizes (`gh pr create`, `gh api` POSTs, `glab`, `hub`, `git push -o merge_request.create`, MCP PR tools) on hosts that run them: Claude Code and Codex through `hooks/hooks.json`, pi through its extension, OpenCode through its plugin.
 - **A git pre-push hook** (`pre-push.py`, installed by `/sdlc:gate`) is the floor under them: host-agnostic, it runs the same missing/stale check for whatever a script, alias or the web UI opens after the push. It warns by default and refuses only when the repo opts in with `git config sharpen.prePush block`.
 
 Nothing is sent to CI, and no CI job checks gate evidence.

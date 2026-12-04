@@ -27,14 +27,6 @@ Usage:
   record-gate.py --new-rounds           # with --init: start the round count
                                       # over (a branch name reused for
                                       # unrelated work)
-  record-gate.py --profile <name>       # with --init: record an explicit
-                                        # portable profile
-  record-gate.py --capabilities-file <path>
-                                      # with --init: resolve/store declared
-                                      # portable capabilities
-  record-gate.py --attach-review <path>
-                                      # attach a validated portable review
-                                      # report without recording a gate
   record-gate.py --verify <skill|all>  # record a skill gate from the receipt
                                       # its grumpy pass left (review, fix,
                                       # imagine, simplify, or grumpy:<name>);
@@ -63,13 +55,23 @@ Store path: $SDLC_GATES_PATH, or <main-checkout>/.sharpen/data/gates.json
 
 import sys
 
-import capabilities
 import gate_base as gb
 import gate_convergence as gc
 import gate_receipts as rc
 import gate_store as gs
-import review_report
 import skill_gate_completion as completion
+
+
+# Flags sdlc 4.29 removed, with what to do instead. Refused by name rather
+# than ignored, so a script that still passes one learns why.
+REMOVED_FLAGS = {
+    "--profile": "was removed in sdlc 4.29: the tier alone decides which gates a "
+    "cycle requires. Drop the flag (see UPDATE.md)",
+    "--capabilities-file": "was removed in sdlc 4.29: drop the flag; the host's "
+    "manifest is written by session-start (see UPDATE.md)",
+    "--attach-review": "was removed in sdlc 4.29: an attached report decided "
+    "nothing. The review gate records from grumpy's receipt (--verify review)",
+}
 
 
 def _log(msg):
@@ -102,8 +104,6 @@ def _init_with_route(
     tier,
     route_to_set,
     route_to_clear,
-    profile=None,
-    capabilities=None,
     round_head=None,
     round_added=None,
     new_rounds=False,
@@ -126,8 +126,6 @@ def _init_with_route(
         data,
         branch,
         tier,
-        profile=profile,
-        capabilities=capabilities,
         evidence=rc.default_evidence(),
     )
     bd[gc.ROUNDS_KEY] = history
@@ -477,9 +475,6 @@ def _carry(path, branch, reason, reviewed_base_ref=None):
 def main(argv):
     branch_override = None
     route_from = None
-    requested_profile = None
-    capabilities_file = None
-    attach_review_file = None
     reason = None
     reviewed_base_ref = None
     new_rounds = False
@@ -509,18 +504,9 @@ def main(argv):
             route_from = argv[i + 1]
             i += 2
             continue
-        if argv[i] == "--profile" and i + 1 < len(argv):
-            requested_profile = argv[i + 1]
-            i += 2
-            continue
-        if argv[i] == "--capabilities-file" and i + 1 < len(argv):
-            capabilities_file = argv[i + 1]
-            i += 2
-            continue
-        if argv[i] == "--attach-review" and i + 1 < len(argv):
-            attach_review_file = argv[i + 1]
-            i += 2
-            continue
+        if argv[i] in REMOVED_FLAGS:
+            _log(f"[gate] error: {argv[i]} {REMOVED_FLAGS[argv[i]]}")
+            return 1
         if argv[i] == "--reviewed-base":
             if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
                 _log("[gate] error: --reviewed-base needs a ref")
@@ -541,14 +527,6 @@ def main(argv):
         i += 1
 
     command = rest[0] if rest else None
-    if attach_review_file and command is not None:
-        _log(
-            "[gate] error: --attach-review does not modify or combine with gate commands"
-        )
-        return 1
-    if attach_review_file and requested_profile:
-        _log("[gate] error: --attach-review does not accept --profile")
-        return 1
     if command not in ("--attest", "--carry") and reason is not None:
         _log("[gate] error: --reason is only valid with --attest or --carry")
         return 1
@@ -634,26 +612,7 @@ def main(argv):
         return 1
 
     try:
-        if attach_review_file:
-            report = review_report.load_report(attach_review_file)
-            bd = gs.update_store(
-                path, lambda d: review_report.attach_report(d, branch, report)
-            )
-            attached = bd["review_report"]
-            provenance = attached["provenance"]
-            provenance_note = provenance["kind"]
-            if provenance["kind"] == "git-range":
-                provenance_note += f" {provenance['base']}...{provenance['head']}"
-            _log(
-                f"[gate] attached {attached['status']} review report for {branch} "
-                f"({provenance_note}; {len(attached['findings'])} finding(s))"
-            )
-            if attached["status"] == "fail":
-                _log(
-                    "[gate] note: a failing review report is evidence only; "
-                    "it does not change recorded gates"
-                )
-        elif command == "--init":
+        if command == "--init":
             if branch_override and not gs.branch_exists(branch):
                 # `--branch` lets a caller init a cycle for a branch it isn't
                 # currently on — the documented cross-worktree pattern — but
@@ -681,22 +640,6 @@ def main(argv):
                     "instead."
                 )
             tier = rest[1] if len(rest) > 1 else None
-            profile = None
-            capability_snapshot = None
-            if requested_profile and not capabilities_file:
-                raise ValueError(
-                    "--profile requires --capabilities-file so the resolver can "
-                    "verify declared capabilities"
-                )
-            if capabilities_file:
-                manifest = capabilities.load_manifest(capabilities_file)
-                decision = capabilities.resolve_profile(
-                    manifest["capabilities"], requested_profile
-                )
-                if decision["decision"] != "selected":
-                    raise ValueError(decision["reason"])
-                profile = decision["resolved_profile"]
-                capability_snapshot = manifest["capabilities"]
             # Resolved before update_store takes the repo-wide flock.
             route_to_set, route_to_clear, cross_repo_info = _resolve_routing(
                 branch, route_from
@@ -716,8 +659,6 @@ def main(argv):
                     tier,
                     route_to_set,
                     route_to_clear,
-                    profile=profile,
-                    capabilities=capability_snapshot,
                     round_head=round_head,
                     round_added=round_added,
                     new_rounds=new_rounds,
@@ -769,11 +710,7 @@ def main(argv):
                     f"{route_to_set} will record into this repo's store "
                     f"({cross_repo_info['target_root']})"
                 )
-            profile_note = f" with profile {profile}" if profile else ""
-            _log(
-                f"[gate] initialized {tier} cycle for {branch}{profile_note} "
-                f"at {bd['created_at']}"
-            )
+            _log(f"[gate] initialized {tier} cycle for {branch} at {bd['created_at']}")
             if dropped:
                 _log(
                     f"[gate] this worktree no longer drives gates for "
@@ -884,9 +821,7 @@ def main(argv):
                 "--carry [--reason <text>] [--reviewed-base <ref>] | "
                 "--set-base <branch|auto> | "
                 "--status | --oneline | "
-                "--unroute] [--branch <name>] [--route-from <path>] "
-                "[--profile <name> --capabilities-file <path>] "
-                "[--attach-review <path>]"
+                "--unroute] [--branch <name>] [--route-from <path>]"
             )
             return 1
     except (ValueError, gs.StoreCorruptError) as e:

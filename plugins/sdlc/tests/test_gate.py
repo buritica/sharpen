@@ -1410,20 +1410,19 @@ class AutoInitTest(unittest.TestCase):
         self._commit()  # cycle exists: nothing armed, nothing installed
         self.assertFalse(os.path.exists(hook))
 
-    def test_git_commit_with_capability_manifest_stores_resolved_profile(self):
+    def test_capability_manifest_records_no_profile_on_the_cycle(self):
+        # Profiles were removed in sdlc 4.29: the manifest never changes what
+        # the cycle stores or which tier it arms.
         manifest = self._write_manifest(
             ["test", "lint", "typecheck", "review", "imagine", "fix"]
         )
         r = self._commit(extra_env={"SDLC_CAPABILITIES_PATH": manifest})
         self.assertEqual(r.returncode, 2, r.stderr.decode())
-        self.assertIn("portable profile adversarial", r.stderr.decode())
+        self.assertNotIn("profile", r.stderr.decode())
         cycle = read_json(self.gp)["feat/x"]
         self.assertEqual(cycle["tier"], "small-medium")
-        self.assertEqual(cycle["profile"], "adversarial")
-        self.assertEqual(
-            cycle["capabilities"],
-            ["fix", "imagine", "lint", "review", "test", "typecheck"],
-        )
+        self.assertNotIn("profile", cycle)
+        self.assertNotIn("capabilities", cycle)
 
     def test_capability_manifest_does_not_rewrite_existing_cycle(self):
         first = self._commit()
