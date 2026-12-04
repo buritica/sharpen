@@ -128,6 +128,18 @@ class ReleaseTagsTest(unittest.TestCase):
             ],
         )
 
+    def test_annotated_tag_counts_at_its_commit(self):
+        # ls-remote names an annotated tag's object first, then its commit on
+        # the peeled `^{}` line; only the commit is on the history, so the
+        # backfill must read that one.
+        git(self.repo, "tag", "-a", "-m", "t", "sdlc-v1.0.0")
+        git(self.repo, "push", "-q", "origin", "refs/tags/sdlc-v1.0.0")
+        middle = self.commit({"sdlc": "1.1.0", "grumpy": "2.0.0"})
+        self.commit({"sdlc": "1.2.0", "grumpy": "2.0.0"})
+        r = self.run_script("--push")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.remote_tag("sdlc-v1.1.0"), middle)
+
     def test_plugin_without_tags_gets_only_its_current_version(self):
         first = git(self.repo, "rev-parse", "HEAD")
         self.commit({"sdlc": "1.1.0", "grumpy": "2.0.0"})
