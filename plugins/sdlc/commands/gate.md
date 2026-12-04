@@ -372,10 +372,10 @@ Gates 2-6 are **skill-gated**: they are recorded only from the receipt the skill
 
 **Gate 1 proves the suite ran, not that it means anything.** Exit 0 is satisfied
 by tests that assert nothing and by source files no test touches. When the diff
-adds real behavior, deepen gate 1 before recording it:
-`/sdlc:test-gaps` (changed source with no covering test) and `/sdlc:test-critique`
-(assertions that can't fail, over-mocking, unjustified skips). Neither is a
-separate gate — they inform whether `tests` should be recorded at all.
+adds real behavior, read the `tests` findings from `/grumpy:review` (gate 3)
+before trusting gate 1: they name changed source with no covering test and
+tests that can't fail (assertions that prove nothing, over-mocking,
+unjustified skips).
 `/sdlc:test-flake` is for a suite that passes inconsistently; run it when a gate-1
 failure doesn't reproduce.
 

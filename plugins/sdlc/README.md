@@ -64,8 +64,6 @@ These steps are unverified until someone runs them; see
 | `/sdlc:init` | Scaffold the CI pipeline + `ci-pass` required check + changed-files hooks + a reversible deploy workflow; on an empty repo, first the README, `.gitignore` and `.env.op` |
 | `/sdlc:audit` | Read-only drift report: pipeline + enforcement posture vs the spec (`--json` for tools) |
 | `/sdlc:secrets` | Wire 1Password secrets: one vault and one read-only service account per tier |
-| `/sdlc:test-gaps` | Changed source files with no covering test |
-| `/sdlc:test-critique` | Assertions that can't fail, over-mocking, unjustified skips |
 | `/sdlc:test-flake` | Rerun the suite N times to surface intermittent failures |
 
 ## CI pipeline: `init` / `audit` (the code's required check)
