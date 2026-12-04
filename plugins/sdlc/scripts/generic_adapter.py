@@ -22,6 +22,7 @@ import time
 
 import capabilities
 import declared_commands
+import gate_store as gs
 
 # The grumpy passes the one-shot path runs, in gate order (gates 3 and 5).
 ONESHOT_PASSES = ("review", "imagine")
@@ -63,19 +64,7 @@ def _run(cmd, cwd=None):
 def repo_root(cwd=None):
     """The git toplevel of `cwd`, else `cwd` itself: AGENTS.md commands are
     written relative to the repo root."""
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        out = None
-    if out is not None and out.returncode == 0 and out.stdout.strip():
-        return out.stdout.strip()
-    return os.path.abspath(cwd or ".")
+    return gs.git_root(cwd) or os.path.abspath(cwd or ".")
 
 
 def _split_areas(entries, root):

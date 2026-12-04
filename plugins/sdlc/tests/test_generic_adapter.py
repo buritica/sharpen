@@ -109,6 +109,21 @@ class ResolveCommandsTest(unittest.TestCase):
         commands = ga.resolve_commands(manifest, self.repo)
         self.assertEqual(list(commands), ["lint"])
 
+    def test_an_unreadable_agents_md_line_is_an_error(self):
+        write_agents(self.repo, typecheck="ask Bob")
+        manifest = make_manifest(["typecheck"])
+        commands = ga.resolve_commands(manifest, self.repo)
+        self.assertIn("`typecheck` line can't be read", commands["typecheck"])
+
+    def test_repo_root_outside_git_is_the_directory_itself(self):
+        with tempfile.TemporaryDirectory() as plain:
+            self.assertEqual(ga.repo_root(plain), os.path.abspath(plain))
+        sub = os.path.join(self.repo, "web")
+        os.makedirs(sub)
+        self.assertEqual(
+            os.path.realpath(ga.repo_root(sub)), os.path.realpath(self.repo)
+        )
+
     def test_monorepo_areas_run_from_their_directory(self):
         os.makedirs(os.path.join(self.repo, "web"))
         runs = ga._split_areas(["web: npm test", "api: go test ./..."], self.repo)

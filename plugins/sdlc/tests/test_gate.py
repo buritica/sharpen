@@ -398,6 +398,16 @@ class CliTest(unittest.TestCase):
         r = run_cli(["--init", "tiny"], fresh, gp)
         self.assertNotIn("reset", r.stderr.decode())
 
+    def test_removed_portable_flags_are_refused_by_name(self):
+        # sdlc 4.29 removed them; a script still passing one learns why
+        # instead of having the flag silently ignored.
+        for flag in ("--profile", "--capabilities-file", "--attach-review"):
+            with self.subTest(flag=flag):
+                r = run_cli(["--init", "tiny", flag, "x"], self.repo, self.gp)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(f"{flag} was removed in sdlc 4.29", r.stderr.decode())
+        self.assertFalse(os.path.exists(self.gp))
+
     def test_record_unknown_gate_exits_nonzero(self):
         run_cli(["--init", "tiny"], self.repo, self.gp)
         r = run_cli(["--record", "nope"], self.repo, self.gp)
