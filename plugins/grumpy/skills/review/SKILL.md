@@ -151,14 +151,18 @@ roughly 1,500 diff lines) runs **single**: every aspect in one agent, one
 after another. A larger diff runs **fanout**: one agent per aspect. `--single`
 or `--fanout` overrides the rule. Most of a pass's cost is the agent reading
 the repository around the diff, not the diff itself; one agent reads it once, fanout
-once per aspect. In four real-size replays (CHANGELOG 2.22.0, 2026-12-04), single,
-with the "how to look" list in the template below, found 64% of planted issues at
-$0.81 a run with 3.8 false blockers; fanout, measured on the 2.21.0 prompt, found 68%
-at $1.96 with 6.8. Say which mode ran, and why, in the report's `_Model:_` line.
+once per aspect. On seven real-size replays (CHANGELOG 2.24.0, 2026-12-04), single
+found 68% of planted issues on the cases it was tuned on and 67% on two held-out ones,
+at about $0.80 a run with one to three false blockers; fanout found 78% on the tuned
+cases but 48% on the held-out ones, at $1.70 to $1.80 a run with two to five. Say which
+mode ran, and why, in the report's `_Model:_` line.
 
-<!-- ponytail: fanout with the "how to look" list is unmeasured (every fanout agent now reads changed files and their consumers); bench it with --cmd '/grumpy:review --fanout' before trusting fanout's numbers or if large reviews start going partial on rate limits -->
 **If your harness supports spawning independent subagents** (a task/agent
-dispatch primitive that runs separately from this conversation):
+dispatch primitive that runs separately from this conversation; on Claude Code,
+the Agent tool), you must launch them. Running the passes yourself on such a
+host is not a mode: it puts the review on this session's model instead of
+`analysis`, whatever the diff's size or how small the change looks. Make the
+agent call before reading any of the repository yourself.
 
 - **single**: launch **one** subagent on the `analysis` role (below). Its
   prompt is the template below with `[DIFF_CONTENT]` inlined once, `[ASPECT]`

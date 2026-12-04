@@ -3,6 +3,37 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.24.0 — review always launches its agent
+
+On a host with subagents (Claude Code's Agent tool), `/grumpy:review` now must launch its
+review agent on the `analysis` role, whatever the diff's size. Before, the session sometimes
+decided a diff was small enough to review itself, and the review then ran on the session's
+model: in the bench, about one run in four on a Sonnet session reviewed on Sonnet instead of
+Opus, and those runs found less. Nothing to do; a session on Opus sees no difference except
+the extra agent.
+
+Measured on seven real-size replays (the bench's five climbing cases and two held-out ones,
+keys hand-checked), Claude Code 2.1.336, Sonnet session, Opus review agent, single mode,
+three runs a case, 2026-12-04 ("before" is the 2.22.0 prompt, which 2.23.0 left unchanged
+but for a comment):
+
+| Review | Cases | Runs ran in session | Recall | False blockers per run | Cost per run |
+| --- | --- | --- | --- | --- | --- |
+| before | climb | 4 of 14 | 64% | 0.9 | $0.62 |
+| this release | climb | 0 of 15 | 68% | 1.2 | $0.79 |
+| before | holdout | 3 of 6 | 45% | 0.7 | $0.50 |
+| this release | holdout | 0 of 6 | 67% | 2.5 | $0.82 |
+| fanout, before | climb | 0 of 15 | 78% | 1.9 | $1.79 |
+| fanout, before | holdout | 0 of 6 | 48% | 5.2 | $1.69 |
+
+The cost rise is the Opus agent doing the work the session skipped. Single stays the
+default: fanout's 10-point lead on the climbing cases didn't hold on the held-out ones,
+where it raised five false blockers a run at twice the cost. Scores move 10 to 30 points
+between repeats of one case, so the climb gain alone is a tie; the held-out gain is the
+evidence. An inventory-first variant of the "how to look" list (list every changed
+function, write and claim, then walk each) was tried too and measured +4 points on the
+climbing cases, inside the noise, so it isn't in this release.
+
 ## 2.23.0 — the gate passes plus one survey
 
 grumpy goes from 11 commands to 5: the four gate-chain passes (`simplify`, `review`,
