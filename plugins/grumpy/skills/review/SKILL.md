@@ -127,16 +127,17 @@ Based on the changed files, determine which review aspects apply:
   applicable.
 - **errors** - Error handling: silent failures, swallowed exceptions, missing
   catch blocks.
-- **tests** - Test coverage and test quality. Gaps: a new source file no test
-  touches (search the test files for its module name and exports before
-  calling it untested), changed behavior or a new error branch with no test
-  that would fail without it. Quality: an assertion that can't fail (only
-  "is defined"/"not None", asserting the value a mock was told to return, an
-  empty result from code that may never have run), a test with no assertion
-  at all, a mock that replaces the very thing the test's name says it tests,
-  a skip or xfail with no linked issue, shared state a test changes and never
-  restores, and a title too vague to say what broke. A gap in new code or a
-  test that can't fail is WARN; the rest is NOTE unless it hides a real bug.
+- **tests** - Test coverage and test quality. Gaps: a new source file no test touches (search
+  the test files, and in-file test modules such as Rust's `#[cfg(test)]`, for its module name and
+  exports before calling it untested), changed behavior or a new error branch with no test that
+  would fail without it. Quality: an assertion that can't fail (only "is defined"/"not None", a
+  loose matcher like `expect.anything()` or `toBeTruthy` as the only check, asserting the value a
+  mock was told to return, an empty result from code that may never have run), a test with no
+  assertion at all or only a snapshot, a mock that replaces the thing the test's name says it
+  tests, a skip or xfail with no linked issue, shared state or a resource (server, temp file,
+  connection) a test leaves behind, copy-pasted tests that should be parameterized, and a vague
+  title. A gap in new code, a test that can't fail, a test with no assertion and a skip with no
+  linked issue are WARN; the rest is NOTE unless it hides a real bug.
 - **types** - Type design: invariants, encapsulation, type safety. Only if types
   added/modified.
 - **comments** - Comment accuracy: rot, lies, misleading docs.
