@@ -5,6 +5,19 @@ only the latest version (`/sdlc:init` reads it as step 0); an entry moves here o
 release supersedes it. Nothing reads this file programmatically — it exists so past behavior
 changes stay discoverable without bloating either the README or `UPDATE.md`.
 
+## 4.30.0 — `/sdlc:audit --json`, and release tags
+
+- **`/sdlc:audit --json`** prints the audit as one JSON document (schema version, repo,
+  counts per severity, and every check with its id, pattern and finding) and nothing else,
+  so a tool can audit many repos without parsing a table. Without the flag the table is
+  unchanged, but it is now rendered from the same JSON by `scripts/audit_report.py`, which
+  refuses an unknown check id or severity. Pattern 8's "is there a deploy at all" check is
+  now named `P8`. Nothing to do.
+- **Releases are tagged.** Each plugin version gets a `<plugin>-v<version>` tag (such as
+  `sdlc-v4.30.0`) at the commit that bumped the version, so an install can pin a release
+  instead of a commit. A tag is only created by a run after CI passed on main at or after
+  that commit; the tagged commit itself may not have passed CI. Nothing to do.
+
 ## 4.29.0 — the portable protocol keeps only what decides something
 
 Capability profiles and review-report attachment are gone. Neither changed an outcome: a

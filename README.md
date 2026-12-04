@@ -42,7 +42,7 @@ Every step is a real command you can run by hand and inspect. None of it is a bl
 
 | Plugin | What it does |
 |---|---|
-| [sdlc](plugins/sdlc/) | `new → spec → plan → gate → ship → CI → deploy`. Scaffolds your CI and deploy pipelines by reading the repo. Makes `ci-pass` the one required check. |
+| [sdlc](plugins/sdlc/) | `init → plan → gate → ship → CI → deploy`. Scaffolds your CI and deploy pipelines by reading the repo. Makes `ci-pass` the one required check. |
 | [grumpy](plugins/grumpy/) | Review from a principal engineer who's been paged at 3am too many times. Fans out specialized reviewers, then fixes what they find. |
 | [sdlc-guardrails](plugins/sdlc-guardrails/) | Blocks direct commits to your default branch. Opt-in per repo. |
 

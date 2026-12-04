@@ -1,12 +1,12 @@
 ---
-description: "Analyze scope and plan implementation for a task. Use before starting any code change to classify the work, identify affected files, and propose an approach."
-argument-hint: "<task description or issue number>"
+description: "Analyze scope and plan implementation for a task. Use before starting any code change to classify the work, identify affected files, and propose an approach. When the task has open product decisions, it writes a spec (problem, goals, BDD scenarios, metrics, open questions) first and pauses for answers."
+argument-hint: "<task description or issue number> [--spec | --no-spec]"
 allowed-tools: ["Read", "Grep", "Glob", "Bash", "Write", "TaskCreate", "TaskUpdate"]
 ---
 
 # Plan
 
-Open an isolated worktree, then analyze the task, classify its size, and produce an implementation plan before writing any code.
+Open an isolated worktree, then analyze the task, classify its size, and produce an implementation plan before writing any code. When the task has open product decisions, write a spec first (Step 2): the spec says *what* to build and *why*, the plan says *how*.
 
 ## Inputs
 
@@ -15,7 +15,7 @@ The argument is a task description or issue number. If an issue number is given,
 gh issue view <number> --json title,body,labels
 ```
 
-If the task has open product decisions (what to build, for whom, what "done" looks like), run `/sdlc:spec` first and use its output as the task description here.
+`--spec` forces the spec step (Step 2) and `--no-spec` skips it; without either, Step 2 decides.
 
 ## Step 1 — Open the worktree first
 
@@ -41,7 +41,39 @@ State the worktree path in one line: `Worktree: .claude/worktrees/<short-name> o
 
 Everything below runs inside the worktree.
 
-## Step 2 — Classify the tier
+## Step 2 — Spec, only when product decisions are open
+
+Write a spec before planning when any of these hold:
+- The work has open product decisions: what to build, for whom, what "done" looks like.
+- Several approaches are possible and need weighing before code.
+- Acceptance criteria need agreeing before implementation starts.
+- The change affects user-facing behavior or an API contract.
+
+Skip it for a bug fix with a clear expected behavior, a purely internal change (refactor, deps, tooling) with no behavior change, or when `$ARTIFACT_DIR/spec.md` already exists (Step 7 sets `$ARTIFACT_DIR`; an older sdlc wrote specs under `.claude/sdlc/<branch>/`, so check there too). An existing spec whose open questions are still unanswered is not a skip: list them and stop, as below. Say which applies in one line: `Spec: skipped (bug fix)` or `Spec: writing (open product decisions)`.
+
+Research first, one pass: search for related commands, patterns and prior art, any existing spec or plan (`ls .sharpen/sdlc/ .claude/sdlc/`), and tests or interfaces that constrain the design. If the description is too vague to spec (one word, no context), ask one clarifying question before writing.
+
+The spec has these sections:
+
+- **Problem.** One paragraph: what pain this solves, who feels it, why now. Name the actual failure mode, not "improve DX".
+- **Goals.** 3 to 5 bullets, each starting with a verb and naming an observable behavior ("Users can run X and get Y"). If you can't write a test for it, rewrite it.
+- **Non-goals.** 2 to 4 bullets of what this won't do. A feature you're tempted to add goes here.
+- **Success metrics.** The check you'd run to confirm it worked, behavioral or measurable.
+- **User scenarios (BDD).** One `Given / When / Then` block per key flow: at least the happy path, an error or edge case, and the handoff to the plan. Describe what a user observes, not implementation details.
+- **Open questions.** Each unresolved decision as a question, with its impact if left open and your recommendation in parentheses when you have one. Zero open questions usually means you haven't looked hard enough.
+- **References.** Related commands, issues, prior art, one line each.
+
+Never invent requirements: anything unclear goes under Open questions. Create `$ARTIFACT_DIR` as in Step 7 and save the spec to `$ARTIFACT_DIR/spec.md` with the Write tool, then output:
+
+```
+Spec saved to .sharpen/sdlc/<branch>/spec.md
+
+Answer the open questions above, then re-run /sdlc:plan to plan from this spec.
+```
+
+**Stop here while open questions remain.** They need a person's answers, and a plan built on a guessed answer is work thrown away. When they're answered (in the spec, or by the user in chat, which you then write into it), continue from Step 3. The spec is a living document until planning starts; a scope change after that needs a spec update before the plan changes.
+
+## Step 3 — Classify the tier
 
 Read the task and classify:
 
@@ -62,7 +94,7 @@ When the diff touches no executable files, the code gates have nothing to verify
 
 The gate command verifies this at run time with `git diff --name-only "$BASE"...HEAD` (the `Base:` ref `record-gate.py --status` prints, origin/main when the branch isn't stacked); at plan time, classify based on what you expect to change.
 
-## Step 3 — Identify scope
+## Step 4 — Identify scope
 
 Search the codebase to identify:
 - Files that need changes (use Grep/Glob to find them)
@@ -71,7 +103,7 @@ Search the codebase to identify:
 
 List each with a one-line description of what changes.
 
-## Step 4 — Propose approach
+## Step 5 — Propose approach
 
 For **Tiny**: skip this step, go straight to implementation.
 
@@ -87,7 +119,7 @@ For **Significant**:
 - Risks and mitigations
 - Verification plan (how to confirm it works post-merge)
 
-## Step 5 — Create the task checklist
+## Step 6 — Create the task checklist
 
 Use your harness's task-tracking feature if it has one (one task per gate) — otherwise keep a plain checklist in your working notes as an invariant that survives context resets.
 
@@ -125,7 +157,7 @@ For **Small-medium+**:
 
 Check items off as each gate passes. When resuming interrupted work, check todos first.
 
-## Step 6 — Persist the plan
+## Step 7 — Persist the plan
 
 Save the plan so it survives context compaction:
 
@@ -137,11 +169,11 @@ mkdir -p "$ARTIFACT_DIR"
 [ -e "$GIT_ROOT/.sharpen/sdlc/.gitignore" ] || printf '*\n' > "$GIT_ROOT/.sharpen/sdlc/.gitignore"  # the folder ignores itself, on any host
 ```
 
-If `$ARTIFACT_DIR/spec.md` exists (written by `/sdlc:spec`; an older sdlc wrote it to `$GIT_ROOT/.claude/sdlc/$BRANCH/spec.md`, so check there too), include its Goals and User scenarios in the Approach section as acceptance criteria.
+If `$ARTIFACT_DIR/spec.md` exists (written in Step 2; an older sdlc wrote it to `$GIT_ROOT/.claude/sdlc/$BRANCH/spec.md`, so check there too), include its Goals and User scenarios in the Approach section as acceptance criteria.
 
-Write the tier classification, scope analysis, and approach (Steps 2–4 output) to `$ARTIFACT_DIR/plan.md` using the Write tool. Include a `## Progress` section and a `## Notes` section at the end — these are updated by other skills as work proceeds.
+Write the tier classification, scope analysis, and approach (Steps 3–5 output) to `$ARTIFACT_DIR/plan.md` using the Write tool. Include a `## Progress` section and a `## Notes` section at the end — these are updated by other skills as work proceeds.
 
-**Progress section** — tracks the formal gate chain (starts at `tests`). The `implement` and `ship` steps from the Step 5 task checklist are not here: implementation is pre-gate work, and ship is handled by `/sdlc:ship`. Use the tier-appropriate list:
+**Progress section** — tracks the formal gate chain (starts at `tests`). The `implement` and `ship` steps from the Step 6 task checklist are not here: implementation is pre-gate work, and ship is handled by `/sdlc:ship`. Use the tier-appropriate list:
 
 For **Docs-only**:
 ```markdown

@@ -3,8 +3,7 @@
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.
 
 ### Lifecycle
-- `/sdlc:plan` before any code. It opens a worktree off `origin/{default_branch}` — never work on `{default_branch}` — on a `<prefix>/short-name` branch (`feature/`, `fix/`, `chore/`, `docs/`) and writes `.sharpen/sdlc/<branch>/plan.md`.
-- `/sdlc:spec` only when there are open product decisions. Skip for a bug fix.
+- `/sdlc:plan` before any code. It opens a worktree off `origin/{default_branch}` — never work on `{default_branch}` — on a `<prefix>/short-name` branch (`feature/`, `fix/`, `chore/`, `docs/`) and writes `.sharpen/sdlc/<branch>/plan.md`. When product decisions are open it writes `spec.md` there first and stops for answers; a bug fix skips the spec.
 - `/sdlc:gate` before every PR. Gates run in order; fix failures before advancing; a code change after the chain completes resets it.
 - `/sdlc:ship` pushes, opens the PR, and squash-merges once CI is green.
 

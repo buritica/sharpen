@@ -301,7 +301,8 @@ class CommandProseTest(RepoTest):
 
 class WorktreeCommandsTest(unittest.TestCase):
     def test_every_command_that_adds_a_worktree_marks_the_folder_first(self):
-        # /sdlc:spec and /sdlc:plan both open worktrees under .claude/worktrees/.
+        # /sdlc:plan opens worktrees under .claude/worktrees/ (it absorbed
+        # /sdlc:spec, the other command that did, in sdlc 4.30).
         seen = 0
         for path in _command_files():
             with open(path) as f:
@@ -316,7 +317,7 @@ class WorktreeCommandsTest(unittest.TestCase):
                         f"{os.path.relpath(path, PLUGINS)}:{i + 1}",
                     )
                     self.assertEqual(lines[i - 2], "mkdir -p .claude/worktrees")
-        self.assertGreaterEqual(seen, 2)
+        self.assertGreaterEqual(seen, 1)
 
 
 class InitProbeTest(RepoTest):

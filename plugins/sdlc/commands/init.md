@@ -1,6 +1,6 @@
 ---
-description: "Scaffold a repo's CI and deploy pipeline tailored to its stack — PR validation, path-gated jobs, the ci-pass required-check enforcement, changed-files pre-commit hooks, and a reversible deploy workflow (smoke check + rollback) when the repo ships a runtime. Derives the idiomatic toolchain and the runtime-ownership model by reading the repo; assumes no language and no host. Idempotent."
-argument-hint: "[--self-hosted <label>] [--minimal] [--no-protect] [--deploy <target>]"
+description: "Scaffold a repo's CI and deploy pipeline tailored to its stack — PR validation, path-gated jobs, the ci-pass required-check enforcement, changed-files pre-commit hooks, and a reversible deploy workflow (smoke check + rollback) when the repo ships a runtime. On an empty repo it first lays down the starting files (README, .gitignore, a 1Password .env.op template). Derives the idiomatic toolchain and the runtime-ownership model by reading the repo; assumes no language and no host. Idempotent."
+argument-hint: "[--stack <name>] [--self-hosted <label>] [--minimal] [--no-protect] [--deploy <target>]"
 allowed-tools: ["Bash", "Read", "Grep", "Glob", "Edit", "Write", "WebSearch", "WebFetch"]
 ---
 
@@ -56,6 +56,11 @@ grumpy plugin is installed.
 ## 1. Parse arguments
 
 From `$ARGUMENTS`:
+- `--stack <name>` → the stack to use when the repo has nothing to detect yet
+  (step 2b), e.g. `--stack python`. Must match a stack in `stacks.md` (node,
+  python, go, rust, ruby, java, dotnet, elixir, php); if it doesn't, warn and fall
+  back to detection. On a repo that already has manifests, detection wins and a
+  disagreeing `--stack` is reported, not obeyed.
 - `--self-hosted <label>` → heavy jobs (test, and any build/e2e) target
   `'["self-hosted", "<label>"]'` instead of the hosted default.
 - `--minimal` → PR validation + reusable setup + local hooks only. Skip
@@ -66,8 +71,9 @@ From `$ARGUMENTS`:
   a self-hosted box). Authoritative for step 9: skip runtime *detection*, but
   still determine which **ownership model** the target implies (a platform name →
   platform-managed; a box or process manager → self-managed), because that choice
-  selects which invariants apply. Needed for brand-new repos, where no manifest
-  exists yet — `/sdlc:new` forwards it.
+  selects which invariants apply. On an empty repo it is the only evidence of
+  intent that exists: no `fly.toml`, process-manager file or platform manifest
+  has been written yet, so without it step 9 finds nothing and skips.
 - **Precedence:** `--minimal` wins over `--deploy`. If both are passed, skip step
   9 and **say so explicitly** — silently discarding an explicit `--deploy` is the
   one outcome that must not happen.
@@ -91,6 +97,69 @@ ls turbo.json nx.json moon.yml WORKSPACE* pnpm-workspace.yaml 2>/dev/null
 
 Also read existing CI, `CONTRIBUTING*`, and the manifest's script section — they
 usually name the exact tools the maintainers already use.
+
+## 2b. Empty repo: the files a repo starts with
+
+Run this step only when step 2 found no manifest at all (a brand-new or empty
+repo), or `--stack` was passed and no manifest exists. On any other repo, skip
+it and say so in one line.
+
+1. **The stack.** Use `--stack` when given. Otherwise ask the user which stack
+   the repo will use (read `stacks.md` for the list); there is nothing to detect.
+   For Node, also ask for the package manager (bun, pnpm, yarn, npm). State the
+   choice before writing anything.
+2. **`$REPO_NAME`** is `basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"`.
+3. **`README.md`, only if absent** (if it exists, leave it and say so). Sections:
+   `# $REPO_NAME`, a one-line `<!-- description -->` placeholder, Prerequisites,
+   Setup (clone and install; `op inject -i .env.op -o .env` for secrets; the
+   stack's install command from `stacks.md`), Development (the stack's dev, test
+   and lint commands), Commit conventions (Conventional Commits:
+   `<type>(<scope>): <subject>`, types `feat | fix | docs | style | refactor |
+   test | chore | ci`, `!` or a `BREAKING CHANGE:` footer for breaking changes),
+   CI (`.github/workflows/ci.yml`; secrets from 1Password, template in
+   `.env.op`), and Deployment (a placeholder to fill in after `/sdlc:secrets`).
+   Leave `<!-- … -->` placeholders where only the user knows the content.
+4. **`.gitignore`, only the missing lines.** If it exists, append what's missing
+   and say what you added; never rewrite it. The base:
+
+   ```
+   # secrets — never commit
+   .env
+   .env.*
+   !.env.op
+   !.env.example
+
+   # OS
+   .DS_Store
+   Thumbs.db
+
+   # Editor
+   .idea/
+   .vscode/
+   *.swp
+   *.swo
+   ```
+
+   plus the stack's build output: Node `node_modules/`, `dist/`, `.next/`,
+   `.turbo/`, `*.tsbuildinfo`; Python `__pycache__/`, `*.pyc`, `.venv/`,
+   `dist/`, `*.egg-info/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`; Go
+   `bin/`, `*.test`, `coverage.out`; Rust `target/`; Ruby `.bundle/`,
+   `vendor/bundle/`; Java/Kotlin `build/`, `.gradle/`, `out/`, `*.class`,
+   `*.jar`; .NET `bin/`, `obj/`, `*.user`; Elixir `_build/`, `deps/`, `*.beam`;
+   PHP `vendor/`. The agent-scratch lines are step 5's, not this step's: one
+   owner for that list.
+5. **`.env.op`, only if absent** (if it exists, leave it and point at
+   `/sdlc:secrets`). Adapt `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/templates/env.op.example`:
+   `op://$APP_ENV/<item>/<field>` references only, never a value. With
+   `--deploy`, add a commented section for the target's token (for example
+   `FLY_API_TOKEN=op://$APP_ENV/fly/api-token`). Tell the user `/sdlc:secrets`
+   creates the matching vaults and read-only service accounts.
+
+Then continue with step 3 for the chosen stack. Steps 3 to 5 set up the
+formatter and linter the stack needs, so an empty repo leaves this command with
+the same toolchain an existing one has. In step 11, list these files as created
+or skipped, and add the next steps an empty repo needs: fill in the README
+placeholders, run `/sdlc:secrets`, push a branch and open a PR so `ci.yml` runs.
 
 ## 3. Derive the toolchain (research if needed)
 
