@@ -24,6 +24,11 @@ Checks, per plugin listed in .claude-plugin/marketplace.json:
     Code's agent shell) and never another plugin's variable (see
     docs/hosts.md, "Plugin roots in skill text")
   - docs/hosts.md's support matrix matches plugins/sdlc/scripts/hosts.py
+  - every prose sentence that lists two or more native hosts names all of
+    them (HOSTS in hosts.py), apart from an explicit allowlist of deliberate
+    subsets (HOST_LIST_ALLOWLIST)
+  (these last two run once, repo-wide, not per plugin: the host-list check
+  scans every Markdown file outside its skipped paths)
 
 Also flags plugin directories present on disk but absent from the
 marketplace listing (easy to forget when adding a plugin).
@@ -32,6 +37,7 @@ Exit 0 if clean, 1 if any error. Warnings alone do not fail the run.
 """
 
 import ast
+import functools
 import importlib.util
 import json
 import os
@@ -297,15 +303,35 @@ def check_plugin_roots(plugin_dir, name):
             )
 
 
-def check_hosts_matrix():
-    """docs/hosts.md's generated table must match hosts.HOSTS."""
+@functools.lru_cache(maxsize=None)
+def _load_hosts():
+    """plugins/sdlc/scripts/hosts.py as a module, or None when it is absent.
+    Loaded once: the matrix and host-list checks both read it. Missing while
+    docs/hosts.md exists is an error, so CI can't pass having checked neither."""
     hosts_py = os.path.join(ROOT, "plugins", "sdlc", "scripts", "hosts.py")
-    doc = os.path.join(ROOT, "docs", "hosts.md")
     if not os.path.isfile(hosts_py):
-        return
+        if os.path.isfile(os.path.join(ROOT, "docs", "hosts.md")):
+            err(
+                "plugins/sdlc/scripts/hosts.py: missing, so docs/hosts.md and "
+                "the prose host lists go unchecked"
+            )
+        return None
     spec = importlib.util.spec_from_file_location("sharpen_hosts", hosts_py)
     hosts = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hosts)
+    try:
+        spec.loader.exec_module(hosts)
+    except Exception as e:
+        err("plugins/sdlc/scripts/hosts.py: {}: {}".format(type(e).__name__, e))
+        return None
+    return hosts
+
+
+def check_hosts_matrix():
+    """docs/hosts.md's generated table must match hosts.HOSTS."""
+    doc = os.path.join(ROOT, "docs", "hosts.md")
+    hosts = _load_hosts()
+    if hosts is None:
+        return
     try:
         with open(doc, encoding="utf-8") as f:
             text = f.read()
@@ -318,6 +344,300 @@ def check_hosts_matrix():
             "docs/hosts.md: support matrix is stale; run "
             "python3 plugins/sdlc/scripts/hosts.py --write docs/hosts.md"
         )
+
+
+# Prose host lists. A sentence that lists two or more native hosts ("on Claude
+# Code and pi a host event sweeps") must name every native host in `HOSTS`,
+# so a host added there can't be left out of the prose. A sentence that names a
+# subset on purpose goes in HOST_LIST_ALLOWLIST as (path, a fragment of that
+# sentence); an entry whose file no longer has that sentence is an error, so
+# the list stays as small as the docs need. A fragment is matched against the
+# normalized sentence (code spans cut to a space, link text only, emphasis
+# stripped, whitespace collapsed): copy it from the error message, not the
+# Markdown source. Not scanned: history (CHANGELOG.md,
+# UPDATE.md), any `skills/` directory (generated SKILL.md files), `tests/`
+# under plugins/ (bench fixtures), and hidden directories (.git, .sharpen,
+# .claude, a .venv). scripts/tests/ is scanned.
+# ponytail: fragments kept here, far from the docs, fail CI twice on a copy edit; move to an inline <!-- host-subset --> marker beside the sentence if this list passes 15 entries or a docs PR fails on a stale fragment twice
+HOST_LIST_ALLOWLIST = (
+    # Each names the hosts a statement is true of: the two with TS adapters,
+    # the two that read hooks/hooks.json, the ones with a given gap.
+    ("docs/hosts.md", "pi and OpenCode show the auto-init hook's output"),
+    ("docs/hosts.md", "pi and OpenCode run the scripts through one runner"),
+    ("docs/hosts.md", "Codex and pi: no rule about"),
+    # prove-chain.py: the hosts it can load a checkout copy into, and the ones
+    # still awaiting a real-model run.
+    ("docs/hosts.md", "Claude Code, pi and OpenCode load a copy"),
+    ("docs/hosts.md", "still to run are pi, OpenCode and Codex"),
+    ("docs/opencode.md", "as on Codex and pi"),
+    # ponytail: OpenCode can't pick a model per subagent either, so audit.md's sentence is a known partial list; the stale-entry error below fires once that sentence names OpenCode, and that error is the cue to delete this entry
+    ("plugins/grumpy/commands/audit.md", "If it doesn't (Codex and pi)"),
+    ("plugins/grumpy/README.md", "as on Codex and pi"),
+    ("plugins/sdlc/README.md", "which the pi and OpenCode grumpy adapters export"),
+    (
+        "plugins/sdlc/README.md",
+        "(Claude Code's and Codex's version-nested plugin cache",
+    ),
+    (
+        "scripts/tests/fixtures/hook-payloads/README.md",
+        "pi and OpenCode have no fixtures here",
+    ),
+)
+# ponytail: UPDATE.md is skipped whole because its upgrade list is history; scan its top section if a current-release note there ever names a host subset
+HOST_LIST_SKIP_FILES = {"CHANGELOG.md", "UPDATE.md"}
+HOST_LIST_SKIP_DIRS = {"node_modules", "skills"}
+# A fence's run and what follows it; it closes only on a run of the same
+# character at least as long with nothing after it (CommonMark).
+_CODE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+_CODE_SPAN = re.compile(r"`[^`]*`")
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+# `*`/`_` runs that open or close emphasis; a `_` inside a word (pr_paths) stays.
+_EMPHASIS = re.compile(r"(?<!\w)[*_]+|[*_]+(?!\w)")
+_BLOCK_START = re.compile(r"^\s*([-*+|#>]|\d+\.)\s")
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_BLOCKQUOTE = re.compile(r"^\s*> ?")
+_HEADING = re.compile(r"^\s*#{1,6}(\s+|$)")
+_TABLE_ROW = re.compile(r"^\s*\|")
+_TABLE_DELIMITER = re.compile(r"^[\s:-]*$")
+_LIST_MARKER = re.compile(r"^\s*([-*+>]|\d+\.)\s+")
+# ponytail: splits after "e.g." too; handle abbreviations if a host list right after one is found slipping past the check
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _closes_fence(fence, fenced):
+    """Whether the fence-shaped line `fence` closes the open run `fenced`:
+    the same character, a run at least as long, nothing after it."""
+    return bool(
+        fence
+        and fence.group(1)[0] == fenced[0]
+        and len(fence.group(1)) >= len(fenced)
+        and not fence.group(2).strip()
+    )
+
+
+def _table_or_heading(line, n):
+    """The (line, text) paragraphs a heading or table row stands for: the
+    heading text, or each non-empty cell; a delimiter row gives none."""
+    if _HEADING.match(line):
+        return [(n, _HEADING.sub("", line).strip())]
+    cells = [c.strip() for c in line.split("|")]
+    if all(_TABLE_DELIMITER.match(c) for c in cells):
+        return []
+    return [(n, c) for c in cells if c]
+
+
+def _paragraphs(text):
+    """([(line, paragraph)], line of an unclosed fence or 0) for the prose of a
+    Markdown file: code fences dropped, wrapped lines joined, a heading and
+    each table cell a paragraph of its own, `line` 1-based."""
+    paragraphs, current, fenced = [], [], None  # fenced: the open fence's run
+    fence_line = start = 0
+    # A comment becomes a space plus one NUL per newline it held, so the
+    # lines after it keep their numbers.
+    text = _HTML_COMMENT.sub(lambda m: " " + "\0" * m.group(0).count("\n"), text)
+    next_line = 1
+    for line in text.splitlines():
+        n, next_line = next_line, next_line + 1 + line.count("\0")
+        # A blockquote line reads as a plain line, so a quote can wrap.
+        line = _BLOCKQUOTE.sub("", line.replace("\0", ""), count=1)
+        fence = _CODE_FENCE.match(line)
+        if fenced:
+            if _closes_fence(fence, fenced):
+                fenced = None
+            continue
+        # A backtick run with a backtick after it is inline code, not a fence.
+        if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+            fenced = fence.group(1)
+            fence_line = n
+            continue
+        # A heading is a paragraph of its own, and so is each table cell; a
+        # table's delimiter row (only `-`, `:` and spaces) is dropped.
+        if _HEADING.match(line) or _TABLE_ROW.match(line):
+            if current:
+                paragraphs.append((start, " ".join(current)))
+            current = []
+            paragraphs.extend(_table_or_heading(line, n))
+            continue
+        if not line.strip() or _BLOCK_START.match(line):
+            if current:
+                paragraphs.append((start, " ".join(current)))
+            current = [line.strip()] if line.strip() else []
+            start = n
+            continue
+        if not current:
+            start = n
+        current.append(line.strip())
+    if current:
+        paragraphs.append((start, " ".join(current)))
+    return paragraphs, (fence_line if fenced else 0)
+
+
+def _prose_sentences(text, problems=None):
+    """(line, sentence) for each sentence of a Markdown file's prose, `line`
+    being the 1-based line its paragraph starts on. Code and link targets are
+    cut out and wrapped lines joined, so a list split over two lines still
+    reads as one list. When `problems` is a list, it also receives (line, message)
+    for what hides prose from this scan: a code fence left open, and a
+    paragraph with an odd number of backticks."""
+    paragraphs, open_fence = _paragraphs(text)
+    for start, para in paragraphs:
+        if problems is not None and para.count("`") % 2:
+            problems.append(
+                (start, "unbalanced backtick; the paragraph is not checked")
+            )
+        para = _LIST_MARKER.sub("", para)
+        para = _LINK.sub(r"\1", _CODE_SPAN.sub(" ", para))
+        para = _EMPHASIS.sub("", para)
+        para = re.sub(r"\s+", " ", para)
+        for sentence in _SENTENCE_END.split(para):
+            if sentence.strip():
+                yield start, sentence.strip()
+    if open_fence and problems is not None:
+        problems.append(
+            (open_fence, "unclosed code fence; nothing after it is checked")
+        )
+
+
+def host_list_problems(sentences, native):
+    """(line, sentence, named hosts) for each of the prose `sentences`
+    ((line, sentence) pairs from _prose_sentences) that lists two or more of
+    the `native` hosts ({host: prose names}) without naming them all."""
+
+    # Only a name's first letter may change case ("Pi" opens a sentence), so
+    # "PI" and "/pi" in a URL are not the pi host.
+    def fold(name):
+        return name[:1].lower() + name[1:]
+
+    name_to_host = {}
+    for host, names in native.items():
+        for n in names:
+            name_to_host[fold(n)] = host
+    alt = "|".join(
+        "[{}{}]{}".format(n[0].upper(), n[0], re.escape(n[1:]))
+        for n in sorted(name_to_host, key=len, reverse=True)
+    )
+    # `/` bounds a name too ("example.com/pi"), so the boundaries sit at the
+    # ends of a list, not between names a separator joins ("Claude Code/pi").
+    name = r"({})(?:'s)?".format(alt)
+    sep = r"\)?(?:,\s*(?:\(?(?:and|or)\s+)?|\s+\(?(?:and|or)\s+|\s*/\s*)"
+    listed = re.compile(
+        r"(?<![\w/-]){name}(?:{sep}{name})+(?![\w/-])".format(name=name, sep=sep)
+    )
+    inner = re.compile(name)
+    each = re.compile(r"(?<![\w/-]){}(?![\w/-])".format(name))
+    problems = []
+    for line, sentence in sentences:
+        lists = [
+            {name_to_host[fold(n)] for n in inner.findall(m.group(0))}
+            for m in listed.finditer(sentence)
+        ]
+        if not any(len(hosts) >= 2 for hosts in lists):
+            continue
+        named = {name_to_host[fold(n)] for n in each.findall(sentence)}
+        named.update(*lists)
+        if named == set(native):
+            continue
+        problems.append((line, sentence, named))
+    return problems
+
+
+def _doc_files():
+    """([(repo-relative path, text)], directories skipped) for the Markdown
+    files the host-list check scans: skips history, generated SKILL.md files,
+    plugin tests and hidden directories. Undecodable bytes are replaced, not
+    raised, so a stray non-UTF-8 file can't crash the whole check."""
+    files, skipped = [], 0
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        rel_dir = os.path.relpath(dirpath, ROOT).replace(os.sep, "/")
+        in_plugins = rel_dir.startswith("plugins")
+        kept = sorted(
+            d
+            for d in dirnames
+            if d not in HOST_LIST_SKIP_DIRS
+            and not d.startswith(".")
+            and not (d == "tests" and in_plugins)
+        )
+        skipped += len(dirnames) - len(kept)
+        dirnames[:] = kept
+        for fn in sorted(filenames):
+            if fn.endswith(".md") and fn not in HOST_LIST_SKIP_FILES:
+                path = os.path.join(dirpath, fn)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as f:
+                        files.append((rel, f.read()))
+                except OSError as e:
+                    err("{}: {}".format(rel, e))
+    return files, skipped
+
+
+def check_host_lists():
+    """Every prose host list in the docs names every native host in HOSTS."""
+    hosts = _load_hosts()
+    if hosts is None:
+        return
+    try:
+        native = hosts.native_hosts()
+    except ValueError as e:
+        err("plugins/sdlc/scripts/hosts.py: {}".format(e))
+        return
+    by_path = {}
+    for path, frag in HOST_LIST_ALLOWLIST:
+        by_path.setdefault(path, []).append(frag)
+    used = set()
+    files, skipped = _doc_files()
+    scanned = sum(
+        _check_host_list_file(rel, text, native, by_path.get(rel, []), used)
+        for rel, text in files
+    )
+    for path, frag in HOST_LIST_ALLOWLIST:
+        if (path, frag) not in used and os.path.isfile(os.path.join(ROOT, path)):
+            err(
+                "HOST_LIST_ALLOWLIST: ({!r}, {!r}) matches no sentence; "
+                "remove it (if every entry went stale at once, suspect the "
+                "parser, not the docs)".format(path, frag)
+            )
+    print(
+        "host lists: {} files, {} sentences, {} allowlist entries used, "
+        "{} directories skipped".format(len(files), scanned, len(used), skipped)
+    )
+
+
+def _check_host_list_file(rel, text, native, frags, used):
+    """Report one doc's host-list problems, adding the allowlist entries
+    (`frags`, this file's fragments) that covered one to `used`. Returns the
+    number of sentences scanned."""
+    found = []
+    sentences = list(_prose_sentences(text, found))
+    for line, message in found:
+        err("{}:{}: {}".format(rel, line, message))
+    covered = {}
+    for line, sentence, named in host_list_problems(sentences, native):
+        # An entry counts as used only when it covers a real problem, so
+        # one whose sentence now names every host shows up as stale.
+        covering = [frag for frag in frags if frag in sentence]
+        used.update((rel, frag) for frag in covering)
+        for frag in covering:
+            covered[frag] = covered.get(frag, 0) + 1
+        if covering:
+            continue
+        missing = [native[h][0] for h in native if h not in named]
+        err(
+            '{}:{}: host list leaves out {}: "{}" (name every native '
+            "host in plugins/sdlc/scripts/hosts.py, or add the sentence "
+            "to HOST_LIST_ALLOWLIST in scripts/check-marketplace.py if "
+            "the subset is deliberate, with the fragment copied from the "
+            "quoted sentence as printed here, which is normalized)".format(
+                rel, line, ", ".join(missing), sentence
+            )
+        )
+    for frag, count in covered.items():
+        if count > 1:
+            err(
+                "HOST_LIST_ALLOWLIST: ({!r}, {!r}) matches {} sentences; "
+                "make the fragment specific to one".format(rel, frag, count)
+            )
+    return len(sentences)
 
 
 # Extensions shell out to hook scripts by bare filename (runHook("name.py")
@@ -581,6 +901,7 @@ def main():
 
     check_top_level_pi_bundle(listed)
     check_hosts_matrix()
+    check_host_lists()
 
     # Plugin dirs on disk but not in the marketplace listing.
     plugins_root = os.path.join(ROOT, "plugins")

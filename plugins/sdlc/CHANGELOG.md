@@ -4,6 +4,39 @@ Version-specific migration notes older than the current release. `UPDATE.md` alw
 only the latest version (`/sdlc:init` reads it as step 0); an entry moves here once a newer
 release supersedes it. Nothing reads this file programmatically — it exists so past behavior
 changes stay discoverable without bloating either the README or `UPDATE.md`.
+[History](#history) at the bottom keeps how Codex support was found, which the README no
+longer carries.
+
+## 4.31.0 — `/sdlc:spec` folds into `/sdlc:plan`, `/sdlc:new` into `/sdlc:init`
+
+Two commands are folded into the command they always handed off to: `/sdlc:spec` into
+the `/sdlc:plan` that followed it, `/sdlc:new` into the `/sdlc:init` it called. 23
+commands become 21 (sdlc 11 to 9).
+
+- **`/sdlc:plan` writes the spec.** When the task has open product decisions (what to
+  build, for whom, what "done" looks like), its new Step 2 writes the same spec `/sdlc:spec`
+  did (problem, goals, non-goals, success metrics, BDD scenarios, open questions,
+  references) to the same `.sharpen/sdlc/<branch>/spec.md`, and stops until the open
+  questions are answered. A bug fix or an internal change skips it. `--spec` forces the
+  step and `--no-spec` skips it. A spec an earlier `/sdlc:spec` wrote is picked up, but
+  it has no `Answer:` lines, so plan asks whether its questions are settled before
+  planning (and stops on an unattended run).
+- **`/sdlc:init` bootstraps an empty repo.** When it has no manifest and no source file anywhere, its
+  new step 2b takes the stack from `--stack` (or asks), then writes `README.md`, `.gitignore` and a
+  1Password `.env.op` template, each only if missing, and carries on with the pipeline as
+  for any repo. `--deploy` matters most there: it is the only evidence of a runtime that
+  an empty repo has. A repo that already has a manifest gets none of these files, where
+  `/sdlc:new` wrote them on any repo: add a README yourself, and `/sdlc:secrets` writes
+  `.env.op`.
+<!-- ponytail: a consumer AGENTS.md keeps naming /sdlc:spec until init step 10 re-runs and nothing flags it; add an agents_md.py --check nudge if an issue or session log shows an agent invoking /sdlc:spec on sdlc 4.31 or later -->
+- **What to change.** Run `/sdlc:plan` where you ran `/sdlc:spec`, and `/sdlc:init` where
+  you ran `/sdlc:new` (`--stack` and `--deploy` carry over, but `--stack` now applies only to an empty
+  repo: where manifests exist, init uses the detected stack and says it ignored the
+  flag, where `/sdlc:new --stack` overrode detection). Re-run `/sdlc:init` step 10
+  to refresh the AGENTS.md managed block, whose Lifecycle section no longer names
+  `/sdlc:spec`. On Codex, Gemini, Cursor and Copilot, the `spec` and `new` skills are gone
+  from `plugins/sdlc/skills/`; if you copied them (`npx skills add`, say), delete the
+  copies.
 
 ## 4.30.0 — `/sdlc:audit --json`, and release tags
 
@@ -617,3 +650,44 @@ an in-flight gate cycle on a **linked worktree**, its state lived in that worktr
 `.claude/data/gates.json` and won't be seen at the new shared location. Re-run `/sdlc:gate`
 on that branch to re-establish the cycle (gates are cheap to re-run and reset on any code
 change anyway).
+
+## History
+
+### How Codex support was found
+
+Moved from the README's "Codex CLI support" in 4.32.0, which now says only what is true
+today.
+
+- **Hooks before a live test.** An early revision shipped a separate
+  `hooks/codex-hooks.json` and host detection in `hook_out.py`, written from Codex's public
+  docs alone, in case Codex choked on Claude Code's stdout JSON. A live Codex session then
+  showed Codex reads the plugin's own `hooks/hooks.json`, fills in `${CLAUDE_PLUGIN_ROOT}` in
+  hook commands, runs `SessionStart` (then `claude-session-start.py`), denies through
+  `PreToolUse` (`enforce-sdlc-gates.py` blocked a real `gh pr create`, its reason on stdout
+  and stderr, with no schema errors from the Claude-shaped envelope) and fires `PostToolUse`
+  (`auto-init-gate-cycle.py` armed a cycle on a real `git commit`). Both hedges were removed.
+- **Skill gates never recorded.** The same session ran a real grumpy review, and
+  `grumpy-review` was never recorded: event recording (`auto-record-skill-gate.py`) needs a
+  `Skill` tool call to fire `PostToolUse`, and Codex has none. fx (sharpen#41), another
+  harness, fired no `PostToolUse` at all. 4.14.0 made every new cycle
+  receipt-backed, so `record-gate.py --verify` records from the receipt each pass leaves, on
+  any host.
+- **Command prose.** `commands/*.md` first named Claude Code's own tools (`Task tool`,
+  `TaskCreate`, `Skill tool`). Every command in sdlc, grumpy and sdlc-guardrails was
+  rewritten to name the capability instead, with a sequential fallback.
+- **Generated SKILL.md.** `scripts/generate-skill.py` started writing a `SKILL.md` per
+  command so Codex, Gemini CLI, Cursor and Copilot could read them. That was meant to let
+  session-start's capability detection find grumpy's `skills/{review,imagine,fix}/SKILL.md`,
+  which until then never existed, so the manifest had never listed those passes.
+- **The sibling path was still wrong.** `detect_capabilities()` built grumpy's path as
+  `../grumpy` from sdlc's root, which holds only in a flat checkout. An installed Codex plugin
+  cache, version-nested like Claude Code's (`cache/<marketplace>/<plugin>/<version>/`), sent
+  the join to `cache/sharpen/sdlc/grumpy/...`, so `review`, `imagine` and `fix` were still
+  missing from every real manifest. The unit tests stubbed `path_exists` and never saw it.
+  The fix tries the flat path and a version glob, adds the `SDLC_<PLUGIN>_ROOT` override,
+  and prints each candidate under `SDLC_DEBUG=1`, because finding the bug took a live
+  debugging session.
+- **MCP PR tools (4.16.0).** The second `PreToolUse` entry (matcher
+  `Monitor|mcp__.*create_(pull|merge)_request$`) was seen blocking a headless MCP
+  `create_pull_request` call and a `Monitor` call running `gh pr create` on Claude Code
+  2.1.330, before the `$` anchor was added to keep `create_pull_request_with_copilot` out.

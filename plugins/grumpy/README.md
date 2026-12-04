@@ -83,8 +83,8 @@ fixer reports it not fixed, or a read of the hunk of an `exec` or
 
 The role→model map lives in `models.yaml`. Each role has the Anthropic API id,
 the Claude Code alias passed to subagents (`opus`, `sonnet`, `haiku`), and the
-model to start a Codex session on, since Codex (like pi) can't pick a model per
-subagent, plus the OpenAI API id the no-agent path calls (`openai`, see "No agent
+model to start a Codex session on, since Codex (like pi and OpenCode) can't pick a model
+per subagent, plus the OpenAI API id the no-agent path calls (`openai`, see "No agent
 installed"). Review runs its finding passes on the `analysis` role; imagine stays
 on the session's model until a larger benchmark run settles which model suits
 it; fix routes as listed above; audit dispatches its dimension reviews on
@@ -418,7 +418,7 @@ rewritten to sound portable when they aren't:
   gate on any host.
 
 Every command also has a generated `skills/<name>/SKILL.md` — see `sdlc`'s
-README, "Codex CLI support", for how generation and the CI staleness check
+README, "SKILL.md for other hosts", for how generation and the CI staleness check
 work.
 
 ### pi (coding agent)

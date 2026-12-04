@@ -2,18 +2,20 @@
 
 An opinionated, local SDLC: a gate chain that runs before the pull request exists, and an adversarial reviewer that means it.
 
-Three Claude Code plugins that make review and enforcement real instead of aspirational: [sdlc](plugins/sdlc/) runs `plan → gate → ship` and blocks the pull request until the gate chain is done, on your machine, [grumpy](plugins/grumpy/) is the reviewer that actually reads the diff, and [sdlc-guardrails](plugins/sdlc-guardrails/) keeps commits off your default branch. Point them at any repo — they read the codebase and derive the toolchain, they don't ship one.
+Three plugins that make review and enforcement real instead of aspirational: [sdlc](plugins/sdlc/) runs `plan → gate → ship` and blocks the pull request until the gate chain is done, on your machine, [grumpy](plugins/grumpy/) is the reviewer that actually reads the diff, and [sdlc-guardrails](plugins/sdlc-guardrails/) keeps commits off your default branch. They run natively on four coding agents (Claude Code, Codex, pi and OpenCode), and grumpy's review also runs with no agent at all. Point them at any repo: they read the codebase and derive the toolchain, they don't ship one.
+
+On Claude Code:
 
 ```sh
 claude plugin marketplace add buritica/sharpen
 claude plugin install sdlc@sharpen
 ```
 
-That's the whole install. `/sdlc:init` scaffolds CI for whatever language it finds; nothing to configure first.
+That's the whole install. [Other hosts](#hosts) are below. `/sdlc:init` scaffolds CI for whatever language it finds; nothing to configure first.
 
 ## What actually changes
 
-Without `sdlc`, "review before merge" is a norm — real when someone remembers, gone the day they don't. With it, review is a recorded gate, and merging is blocked until it's recorded:
+Without `sdlc`, "review before merge" is a norm — real when someone remembers, gone the day they don't. With it, review is a recorded gate, and opening the pull request is blocked until it's recorded:
 
 ```
 $ gh pr create --title "feat: add refund flow" ...
@@ -26,7 +28,7 @@ Missing (5): simplify, grumpy-review, grumpy-fix-post-review, grumpy-imagine, gr
 Run /sdlc:gate to finish the chain, then retry.
 ```
 
-That's the real text a `PreToolUse` hook writes — pure Python, no LLM call, so there's no talking it out of blocking. And the gates it's tracking aren't rubber stamps: `/grumpy:review` and `/grumpy:imagine` are real subagent passes over your actual diff, and `/grumpy:fix` is what resolves what they find.
+That's the real text the PR gate writes (a `PreToolUse` hook on Claude Code and Codex, an adapter on pi and OpenCode) — pure Python, no LLM call, so there's no talking it out of blocking. And the gates it's tracking aren't rubber stamps: `/grumpy:review` and `/grumpy:imagine` are real subagent passes over your actual diff, and `/grumpy:fix` is what resolves what they find.
 
 ## How it works
 
@@ -72,15 +74,31 @@ CI does a different job. `/sdlc:init` scaffolds your pipeline with one required 
 
 `/sdlc:secrets` is the deliberate exception. It is opinionated: 1Password is its one backend, with a vault and a read-only service account per tier, because "whatever fits your repo" is how a token ends up in a chat log. It opens with the rules it enforces (only references in the repo, chat and logs; one read-only credential per tier; a token is stored the moment it prints; tokens expire), and it carries no one person's setup: the account comes from whoever runs it, and the vault names and paths are defaults.
 
-## Cross-host, not just Claude Code
+## Hosts
 
-`sdlc` and `grumpy`'s commands are written host-neutral on purpose — "spawn a subagent if your harness supports it," never a hardcoded Claude tool call. Every command also ships a generated `SKILL.md`, the shared format Codex CLI, Gemini CLI, Cursor, and Copilot all read.
+The gate policy is stdlib Python that every host runs the same way. Each host gets a thin adapter that feeds its own events to those scripts, so a fix to the policy reaches every host at once. [`docs/hosts.md`](docs/hosts.md) is the support matrix: what blocks a PR, what arms a cycle and how gates record on each host, and which behaviours nobody has watched happen yet.
 
-Codex CLI support is **live-verified**, not inferred from docs: a real `gh pr create` got blocked and a real gate cycle got armed on an actual Codex session, hooks firing the same way they do under Claude Code. The one confirmed gap, skill gates never recording because Codex fires no `Skill` event, is closed by receipts: each grumpy pass leaves one and `record-gate.py --verify` records from it — see [`plugins/sdlc/README.md`, "Codex CLI support"](plugins/sdlc/README.md#codex-cli-support). The full cross-agent contract, current state and future shape both, is in [`docs/portable-core.md`](docs/portable-core.md).
+Every command is also written host-neutral ("spawn a subagent if your harness supports it", never a hardcoded tool call) and ships as a generated `SKILL.md`, the format the other agents read. [`docs/portable-core.md`](docs/portable-core.md) is the contract every host shares.
 
-## pi (the coding agent) support
+### Claude Code
 
-The same three plugins also install into the [pi coding agent](https://github.com/earendil-works/pi-coding-agent). pi has no Claude-style `PreToolUse`/`PostToolUse`/`SessionStart` hook events and no `Skill` tool, so the hooks are ported as a small pi **extension** that translates pi lifecycle events into the Claude hook payloads the existing pure-stdlib `scripts/*.py` already read on stdin — the gate logic stays in Python, single source of truth, nothing reimplemented in TypeScript.
+The plugin marketplace install above. The hooks in each plugin's `hooks/hooks.json` load with it.
+
+### Codex
+
+Codex reads the same `hooks/hooks.json` as Claude Code, so the same plugins work there with no translation layer.
+
+```sh
+codex plugin marketplace add buritica/sharpen
+```
+
+Then install `sdlc` (and `grumpy`, `sdlc-guardrails` if you want them) from `/plugins` inside a Codex session, and review and trust their hooks with `/hooks`. Codex skips a plugin's hooks until they are trusted, and asks again after an update changes them, so until then nothing blocks. The install path and the hook-trust behaviour are unverified until someone runs them; see [`docs/hosts.md`](docs/hosts.md#verifying-codex).
+
+A Codex session has been seen blocking `gh pr create` on an incomplete cycle and arming a cycle on the first commit. Codex fires no `Skill` event, so run `record-gate.py --verify <pass>` after each grumpy pass to record it from the pass's receipt (`/sdlc:gate` does this). Several Codex behaviours are still unverified, among them MCP PR tools and the `Stop` hook. [`docs/hosts.md`](docs/hosts.md#verifying-codex) lists them with the checks that would settle them.
+
+### pi
+
+The [pi coding agent](https://github.com/earendil-works/pi-coding-agent) has no Claude-style hook events and no `Skill` tool, so each plugin ships a small pi extension that turns pi's lifecycle events into the hook payloads the Python scripts read.
 
 ```sh
 # one install, all three plugins (a top-level package.json bundles them)
@@ -90,13 +108,11 @@ pi install git:https://github.com/buritica/sharpen
 pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc
 ```
 
-Under pi the gate confirmations are **replicated**, not dropped: when a hook denies (e.g. an ungated `gh pr create`), pi shows an interactive confirmation with the reason, and only an interactive human in the TUI can override. Headless (print/rpc) mode has no human to ask, so it fails closed and blocks. Each extension exports its own plugin root (`SDLC_PLUGIN_ROOT`, `GRUMPY_PLUGIN_ROOT`, `GUARDRAILS_PLUGIN_ROOT`), which the shared SKILL.md bodies read first, so they run unchanged. [`docs/hosts.md`](docs/hosts.md) has what every host supports.
+When a hook denies (an ungated `gh pr create`, say), pi shows an interactive confirmation with the reason, and only a human in the TUI can override it. Headless (print/rpc) mode has no human to ask, so it blocks. Gates 2 to 6 record from grumpy's receipts, swept at the end of every turn. pi skills are flat-named, so the top-level bundle keeps sdlc's `audit` and drops grumpy's (install grumpy alone for it). See [`docs/pi.md`](docs/pi.md).
 
-Two gaps are inherent to pi, documented in [`docs/pi.md`](docs/pi.md): pi has no `Skill` tool, so skill-gated gates record from grumpy receipts via `record-gate.py --verify` (and the extension's `agent_end` sweep), the same path every non-Claude host uses; and pi skills are flat-named, so the top-level bundle keeps sdlc's `audit` and drops grumpy's (install grumpy alone for it).
+### OpenCode (and Ramp Inspect)
 
-## OpenCode (and Ramp Inspect) support
-
-[OpenCode](https://opencode.ai), the open-source agent that Ramp's Inspect runs in its sandboxes, gets the same treatment: one small OpenCode plugin per sharpen plugin, which maps OpenCode's `tool.execute.before`, `tool.execute.after` and `session.idle` hooks onto the same python scripts. Clone sharpen and let its installer list the plugin files in `opencode.json`:
+[OpenCode](https://opencode.ai), the open-source agent that Ramp's Inspect runs in its sandboxes, gets one small OpenCode plugin per sharpen plugin, which maps OpenCode's `tool.execute.before`, `tool.execute.after` and `session.idle` hooks onto the same Python scripts. Clone sharpen and let its installer list the plugin files in `opencode.json`:
 
 ```sh
 git clone https://github.com/buritica/sharpen ~/.local/share/sharpen
@@ -106,6 +122,10 @@ python3 ~/.local/share/sharpen/plugins/sdlc/scripts/install-opencode.py
 That writes your user config. `--project .` writes the repo's `opencode.json` instead, but the paths in it are absolute, so commit it only when sharpen sits at the same path on every machine (a sandbox image's `/opt/sharpen`, say).
 
 The plugins register their own skills and `/sdlc:*`, `/grumpy:*` commands, so nothing is copied into the repo. A gate denial fails closed, with no override prompt, which suits a background agent. [`docs/opencode.md`](docs/opencode.md) has the event mapping, what was verified live, and the open questions about Inspect itself.
+
+### Instructions only, and no agent at all
+
+Gemini CLI, Cursor, Copilot and `npx skills add` read the generated `SKILL.md` files and run no hooks, so there the workflow is guidance, not enforcement. With no coding agent, grumpy's `scripts/oneshot.py` runs the review and imagine passes against an OpenAI-compatible chat API and leaves the same receipts. See [`docs/hosts.md`](docs/hosts.md#no-agent-at-all).
 
 ## Pairs with ponytail
 
@@ -117,11 +137,17 @@ The plugins register their own skills and `/sdlc:*`, `/grumpy:*` commands, so no
 
 ## Uninstall
 
+On Claude Code:
+
 ```sh
 claude plugin remove sdlc
 claude plugin remove grumpy
 claude plugin remove sdlc-guardrails
 ```
+
+On OpenCode, `install-opencode.py --uninstall` takes every sharpen entry out of `opencode.json`.
+
+On pi, `pi remove` with the source you passed to `pi install` should take it out again, and on Codex the plugins come out from the same `/plugins` screen they went in from. Neither has been run against sharpen; [`docs/hosts.md`](docs/hosts.md#verifying-codex) tracks the Codex install path as unverified.
 
 Removing `sdlc` doesn't touch a repo's own `AGENTS.md` contract or its `.sharpen/data/gates.json` history — both are plain files that outlive the plugin that wrote them.
 
@@ -129,7 +155,7 @@ Removing `sdlc` doesn't touch a repo's own `AGENTS.md` contract or its `.sharpen
 
 This repo runs its own gates. `/sdlc:gate` before every PR, and the hook blocks opening a PR (gh, glab, hub, `gh api` or an MCP tool) until the chain finishes.
 
-Plugin changes need the version bumped in `plugins/<name>/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, **and** `plugins/<name>/package.json` (the pi manifest), in the same PR — a merged change without the bump is live in the repo and undelivered to users. `scripts/check-marketplace.py` enforces all three, and now also validates the pi `package.json` manifests and that every pi extension's referenced hook script still exists.
+Plugin changes need the version bumped in `plugins/<name>/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, **and** `plugins/<name>/package.json` (the pi manifest), in the same PR — a merged change without the bump is live in the repo and undelivered to users. `scripts/check-marketplace.py` enforces all three. It also checks that every hook script a pi extension or OpenCode plugin names still exists, and that every prose host list outside history files, generated SKILL.md files, plugin test fixtures and a short allowlist in that script names all four native hosts in `plugins/sdlc/scripts/hosts.py`.
 
 ```sh
 python3 scripts/run-tests.py

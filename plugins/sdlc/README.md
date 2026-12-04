@@ -12,8 +12,7 @@ Two layers, two jobs, and they never swap:
   with a git pre-push hook as the floor. It is opt-out per branch and not
   an adversarial control: it stops an agent talking itself past its process,
   not a person editing the store. Nothing about it is sent to CI.
-- **CI checks the code.** `init` / `audit` / `secrets` (formerly the
-  standalone `ci` plugin) scaffold and grade a pipeline against one canonical
+- **CI checks the code.** `init` / `audit` / `secrets` scaffold and grade a pipeline against one canonical
   spec at [`templates/spec.md`](templates/spec.md), with exactly one required
   check, `ci-pass`, for tests, lint, typecheck and build. It never reads gate
   state.
@@ -33,15 +32,27 @@ This plugin ships the gate commands **and** their enforcement — gate tracking,
 
 ## Installation
 
-```sh
-claude /plugin install sdlc@sharpen
-```
-
-For enforcement too:
+On Claude Code:
 
 ```sh
-claude /plugin install sdlc-guardrails@sharpen
+claude plugin marketplace add buritica/sharpen
+claude plugin install sdlc@sharpen
 ```
+
+For opt-in main-branch commit protection too:
+
+```sh
+claude plugin install sdlc-guardrails@sharpen
+```
+
+Codex reads the same plugin layout and `hooks/hooks.json`. The expected steps are
+`codex plugin marketplace add buritica/sharpen`, then installing from `/plugins` in a
+Codex session and trusting the hooks with `/hooks` (Codex skips them until trusted, and
+again after an update changes them; see the [top-level README](../../README.md#codex)).
+These steps are unverified until someone runs them; see
+[`docs/hosts.md`](../../docs/hosts.md#verifying-codex). On pi, `pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc`
+(see "pi (coding agent) support" below). On OpenCode, clone sharpen and run
+`plugins/sdlc/scripts/install-opencode.py` (see "OpenCode support").
 
 ## Commands
 
@@ -100,7 +111,7 @@ Tiny changes (≤3 lines of code): test + lint + typecheck.
 
 Docs-only changes (no executable files, any size): test + lint + typecheck, all vacuously satisfied (nothing executable to verify). Skip the simplify/grumpy chain. Size does not promote a docs-only change to a code tier.
 
-## Gate tracking (JSON, pure python — no bun)
+## Gate tracking (JSON, pure python)
 
 `/sdlc:gate` records gate state to one JSON file **shared across every worktree of the repo**, keyed by branch: `<main-checkout>/.sharpen/data/gates.json` (override with `$SDLC_GATES_PATH`). The path is resolved via `git rev-parse --git-common-dir`, which points at the main checkout's `.git` from any linked worktree, so every worktree and any cwd inside the repo reads and writes the same file. Existing installs that only have `<main-checkout>/.claude/data/gates.json` keep using that file until `.sharpen/data/` exists, so an upgrade does not hide active cycles. A cycle recorded in one worktree is therefore visible when the PR is created from another, while two branches checked out in two worktrees stay isolated by their branch key — no `$SDLC_*` pinning footgun.
 
@@ -137,8 +148,8 @@ The `scripts/` are stdlib python (`gate_store.py`, `gate_receipts.py`, `gate_con
 - `sweep-skill-receipts.py` (Stop; pi `agent_end`; OpenCode `session.idle`) — at the end of each turn, records every skill gate whose grumpy receipt is already on disk and names the branch's HEAD or an ancestor of it (a later fix may have committed). It says so when the store can't be read. Never blocks, never touches a legacy cycle.
 - `auto-init-gate-cycle.py` (PostToolUse Bash) — starts a gate cycle on the first `git commit` to a non-default branch, which is what makes enforcement opt-out rather than opt-in. Defaults to `small-medium`, auto-downgraded to `tiny` when every file changed since `main`/`master` confidently matches a docs/text/asset allowlist (conservative by construction — an unrecognized extension or an undeterminable diff keeps `small-medium`). It announces the arming (exit 2 — visible, non-blocking; the commit already ran), because for anyone who never runs `/sdlc:gate` that is the only notice of which tier landed and how to widen or narrow it. A commit that leaves the branch with *no* cycle says so the same way; genuinely routine outcomes stay quiet.
 
-- `pre-push.py` (git pre-push, installed by `install-pre-push.py`) — the host-agnostic floor: for each branch pushed, the same missing/stale check the PR hook runs, so a PR opened by a script, an alias, another tool or the web UI after a push still meets it. Warns by default; `git config sharpen.prePush block` makes it refuse the push (one-shot escape: `SDLC_ALLOW_PUSH=1 git push`), `off` silences it. Even in block mode it lets the push through, with a message, when the gate store is unreadable or the script itself fails: a push hook must never wedge a push, and the PR hook still fails closed on the same store. A `git push origin HEAD` resolves to the checked-out branch. It reaches an instructions-only host only where the sdlc scripts are installed on the machine and the shim is in the repo (for example by a Claude Code, Codex or pi session); `npx skills add` ships no scripts. `install-pre-push.py` writes a path-free shim to the repo's common hooks dir (all worktrees), atomically, and records the scripts dir in `git config sharpen.sdlcScripts`; every `/sdlc:gate` run and every auto-armed cycle run it, so the path refreshes after a plugin update. The shim fails open when `python3` isn't on the hook's PATH. It never overwrites another hook: when husky or `core.hooksPath` own the hooks it prints a chain line (safe under `sh -e`, and a no-op on machines without sdlc), and when lefthook does it prints a `lefthook.yml` command with `use_stdin: true`, since lefthook regenerates its hook files and passes stdin only when asked.
-- `install-opencode.py` (run by hand or by a sandbox setup step, not a hook) — writes the absolute paths of this checkout's OpenCode plugin files into an `opencode.json`: the user's global one by default, `--project DIR` for a repo's, `--config PATH` for any other. It keeps every other key and plugin entry, replaces entries from another sharpen checkout, `--check` verifies without writing, and it never rewrites a file that isn't plain JSON (exit 2, with the lines to add by hand). See [`docs/opencode.md`](../../docs/opencode.md).
+- `pre-push.py` (git pre-push, installed by `install-pre-push.py`) — the host-agnostic floor: for each branch pushed, the same missing/stale check the PR hook runs, so a PR opened by a script, an alias, another tool or the web UI after a push still meets it. Warns by default; `git config sharpen.prePush block` makes it refuse the push (one-shot escape: `SDLC_ALLOW_PUSH=1 git push`), `off` silences it. Even in block mode it lets the push through, with a message, when the gate store is unreadable or the script itself fails: a push hook must never wedge a push, and the PR hook still fails closed on the same store. A `git push origin HEAD` resolves to the checked-out branch. It reaches an instructions-only host only where the sdlc scripts are installed on the machine and the shim is in the repo (for example by a Claude Code, Codex, pi or OpenCode session); `npx skills add` ships no scripts. `install-pre-push.py` writes a path-free shim to the repo's common hooks dir (all worktrees), atomically, and records the scripts dir in `git config sharpen.sdlcScripts`; every `/sdlc:gate` run and every auto-armed cycle run it, so the path refreshes after a plugin update. The shim fails open when `python3` isn't on the hook's PATH. It never overwrites another hook: when husky or `core.hooksPath` own the hooks it prints a chain line (safe under `sh -e`, and a no-op on machines without sdlc), and when lefthook does it prints a `lefthook.yml` command with `use_stdin: true`, since lefthook regenerates its hook files and passes stdin only when asked.
+- `install-opencode.py` (run by hand or by a sandbox setup step, not a hook) — writes the absolute paths of this checkout's OpenCode plugin files into an `opencode.json`: the user's global one by default, `--project DIR` for a repo's, `--config PATH` for any other. It keeps every other key and plugin entry, replaces entries from another sharpen checkout, `--check` verifies without writing, `--uninstall` removes every sharpen entry, and it never rewrites a file that isn't plain JSON (exit 2, with the lines to add by hand). See [`docs/opencode.md`](../../docs/opencode.md).
 
 `hooks/hooks.json` is auto-loaded when the plugin is installed. Run the suite with `python3 tests/test_gate.py` from this directory, or `python3 scripts/run-tests.py` from the marketplace repo root to run every plugin's tests.
 
@@ -168,122 +179,74 @@ symlinked `CLAUDE.md` or `AGENTS.md` is refused rather than written through.
 
 ## Codex CLI support
 
-**Live-verified against an installed Codex CLI session** (not inferred from
-docs): Codex reads this plugin's own `hooks/hooks.json` directly, with no
-translation layer needed. `${CLAUDE_PLUGIN_ROOT}` resolves in the hook
-command string exactly as it does under Claude Code; `SessionStart` runs
-`session-start.py` (then named `claude-session-start.py`); a `PreToolUse` hook genuinely denies — confirmed
-by watching `enforce-sdlc-gates.py` block a real `gh pr create` on an
-incomplete gate cycle, full multi-line reason and all, on stdout AND stderr,
-with no schema-validation fallout from the Claude-shaped JSON envelope; and
-`PostToolUse` genuinely fires — confirmed by watching `auto-init-gate-cycle.py`
-arm a cycle on a real `git commit`. An earlier revision of this plugin shipped
-a separate `hooks/codex-hooks.json` manifest and host-detection logic in
-`hook_out.py`, built defensively against public docs alone before this could
-be tested live. Both were removed once live testing showed the theoretical
-risk they hedged against (an unrecognized host choking on Claude's stdout
-JSON shape) didn't hold up — `enforce-sdlc-gates.py` and
-`auto-init-gate-cycle.py` work on Codex via the same `hooks/hooks.json` every
-other host reads, no per-host manifest or env var required.
+Codex reads this plugin's own `hooks/hooks.json`, with no translation layer, and
+fills in `${CLAUDE_PLUGIN_ROOT}` in its hook commands the way Claude Code does.
+Seen working in a live Codex session: `SessionStart` runs `session-start.py`,
+the `PreToolUse` hook `enforce-sdlc-gates.py` blocks a real `gh pr create` on an
+incomplete cycle with its full reason, and the `PostToolUse` hook
+`auto-init-gate-cycle.py` arms a cycle on a real `git commit`.
 
-**MCP PR tools (4.16.0):** the second `PreToolUse` entry in `hooks/hooks.json`
-(matcher `Monitor|mcp__.*create_(pull|merge)_request$`) is live-verified on Claude
-Code 2.1.330 (verified before the `$` anchor was added, which only keeps
-`create_pull_request_with_copilot`, a remote-agent PR with no local branch, out): a headless session's MCP `create_pull_request` call and a `Monitor`
-call running `gh pr create` were both blocked with the full reason. On Codex it is
-**not yet live-verified**. Codex's hooks docs say `PreToolUse` fires for MCP tools
-under the same `mcp__<server>__<tool>` names and call tool hooks "a useful guardrail,
-not a complete enforcement boundary". The git pre-push floor still applies there.
+Codex fires no `Skill` event, so `auto-record-skill-gate.py` never runs there.
+Gates 2 to 6 record from the receipt each grumpy pass leaves: run
+`record-gate.py --verify <pass>` after each pass (`/sdlc:gate` does). See
+`gate.md`'s "How skill gates record: receipts (every host)" for the commands and
+the staleness rule.
 
-**The gap this used to be, and how receipts close it**: event-driven
-recording (`auto-record-skill-gate.py`) depends on a distinct `Skill` tool
-call firing `PostToolUse`. Live-tested on Codex, a grumpy review genuinely ran
-and `grumpy-review` was never recorded; fx (sharpen#41) fires no `PostToolUse`
-at all. Since sdlc 4.14.0, a new gate cycle is receipt-backed instead: each
-grumpy pass ends by writing a receipt naming the branch's HEAD
-(`plugins/grumpy/scripts/receipt.py`), and `record-gate.py --verify <pass|all>`
-records the gate from it on any host. Claude Code's `Stop` hook and pi's
-`agent_end` run the same sweep automatically; on Codex or fx, run `--verify`
-yourself after each pass. See `gate.md`'s "How skill gates record: receipts
-(every host)" section for the exact commands, the staleness rule, and the
-`SDLC_GATE_EVIDENCE=events` opt-out.
+Still unverified on Codex ([`docs/hosts.md`](../../docs/hosts.md), "Verifying
+Codex", has the checks):
 
-**Still unverified on Codex** (see [`docs/hosts.md`](../../docs/hosts.md),
-"Verifying Codex", for the exact checks): whether Codex fills in
-`${CLAUDE_PLUGIN_ROOT}` inside skill text the way it does in hook commands,
-whether its `Stop` hook fires, and which environment variable identifies it.
-Until the last is known, a Codex session declares its host as `unknown` and
-auto-init tells it to run `--verify` after each pass.
+- The install path above: `codex plugin marketplace add`, `/plugins` and
+  trusting the hooks with `/hooks`.
+- MCP PR tools. The second `PreToolUse` entry in `hooks/hooks.json` (matcher
+  `Monitor|mcp__.*create_(pull|merge)_request$`) blocks an MCP
+  `create_pull_request` call and a `Monitor` call running `gh pr create` on
+  Claude Code. Codex's hooks docs say `PreToolUse` fires for MCP tools under the
+  same `mcp__<server>__<tool>` names, but nobody has watched it. The git
+  pre-push floor applies either way.
+- Whether Codex fills in `${CLAUDE_PLUGIN_ROOT}` in skill text.
+- Whether its `Stop` hook fires, which would make recording automatic.
+- Which environment variable names the host. Until one is known, a Codex
+  session reports its host as `unknown` and auto-init tells it to run
+  `--verify` after each pass.
 
-Command prose was the other porting axis: `commands/*.md` files originally
-named Claude's own tools literally (`Task tool`, `TaskCreate`, `Skill tool`),
-which a harness without those exact tools can't follow as written. Every
-command in `sdlc`, `grumpy`, and `sdlc-guardrails` has been rewritten to
-describe the capability conditionally instead (spawn a subagent if your
-harness supports it, otherwise do the work yourself sequentially) — see
-[`../grumpy/README.md`](../grumpy/README.md), "Portability beyond Claude
-Code", for the one spot (`dispatch.md`'s legacy-cycle gate-recording note)
-that stays explicitly Claude-Code-only rather than being rewritten to sound
-portable when the underlying mechanism isn't.
+## SKILL.md for other hosts
 
-**Every `commands/<name>.md` also has a generated `skills/<name>/SKILL.md`**
-— the cross-host format Codex CLI, Gemini CLI, Cursor, and Copilot all read
-(`name` + `description` frontmatter, same body). These are produced by
-`python3 scripts/generate-skill.py <path-to-commands-file>` (or
-`--write-all-in <plugin-dir>` for all of a plugin's commands at once) from
-the repo root, using `scripts/frontmatter.py` — a parser scoped to this
-repo's actual frontmatter shapes, not a general YAML parser. **Generated
-files are committed, not built at install time** — a Claude Code plugin
-marketplace has no build step other hosts would run. `scripts/check-marketplace.py`
-fails if any `skills/*/SKILL.md` is missing or stale relative to its source
-command, so regenerate (`--write-all-in <plugin-dir>`) after editing a
-command's frontmatter or body and before opening a PR. Known limitation: the
-generated body still references `$ARGUMENTS` Claude-command-style — there is
-no cross-host argument-passing convention yet, so a SKILL.md consumer sees
-the same placeholder a Claude Code user would.
+Every `commands/<name>.md` has a generated `skills/<name>/SKILL.md`, the
+cross-host format Codex CLI, Gemini CLI, Cursor, and Copilot read (`name` and
+`description` frontmatter, same body). `python3 scripts/generate-skill.py
+<path-to-commands-file>`, or `--write-all-in <plugin-dir>` for all of a
+plugin's commands, produces them from the repo root using
+`scripts/frontmatter.py`, a parser scoped to this repo's frontmatter shapes.
+The generated files are committed, not built at install time, because no host
+runs a build step. `scripts/check-marketplace.py` fails if any SKILL.md is
+missing or stale, so regenerate after editing a command's frontmatter or body.
+The generated body still says `$ARGUMENTS`, since there is no cross-host
+argument convention.
 
-This closes a real, previously-dormant gap: the session-start adapter's
-capability detection (see "Portable adapters" above) has always checked for
-`plugins/grumpy/skills/{review,imagine,fix}/SKILL.md` to declare those
-capabilities in the v1 manifest, but until these files existed that check
-never found anything.
+Command text describes capabilities, not one host's tools: "spawn a subagent
+if your harness supports it, otherwise do the work yourself". The one
+Claude-Code-only note left is in grumpy's `dispatch.md`; see
+[`../grumpy/README.md`](../grumpy/README.md), "Portability beyond Claude Code".
 
-**Update**: generating the files alone didn't fully close it. `detect_capabilities()`
-built the sibling-plugin path by going one level up from its own
-`${CLAUDE_PLUGIN_ROOT}` — correct only in a flat dev checkout where
-`plugins/sdlc` and `plugins/grumpy` sit as direct siblings. This repo's own
-`CLAUDE.md` already documents Claude Code's plugin cache as version-nested
-(`cache/<marketplace>/<plugin>/<version>/`) in its "Hook authoring" note, and
-that's now directly confirmed for Codex CLI too — a live installed Codex
-plugin cache showed the join silently resolving to
-`cache/sharpen/sdlc/grumpy/...` (one level too shallow) and never matching.
-`review`/`imagine`/`fix` were still silently absent from every real manifest;
-the gap this section describes stayed open even after this PR shipped,
-invisible to the unit tests because they stub `path_exists` rather than
-exercising real path construction. Now fixed to try both the flat-checkout
-path and a version-glob for the nested one, with an `SDLC_<PLUGIN>_ROOT` env
-override (e.g. `SDLC_GRUMPY_ROOT`) as an escape hatch if a third host's cache
-layout doesn't match either shape — point it directly at the sibling
-plugin's root without waiting on a new sdlc release.
+## Finding grumpy from session-start
 
-This still builds a cross-plugin path from `${CLAUDE_PLUGIN_ROOT}`, which
-CLAUDE.md's "Hook authoring" note otherwise tells contributors not to do —
-deliberately, here: that note's alternative ("detect sibling capabilities by
-command availability, the way `/sdlc:gate` detects grumpy") relies on an
-agent consulting its own list of available skills, and this file is a plain
-subprocess with no such list. Filesystem detection, widened rather than
-abandoned, is what's actually available to it. Also not fixed: multiple
-cached versions of the sibling plugin aren't disambiguated — the glob
-matches any version directory with the skill file present, so a stale
-leftover after an upgrade could false-positive a capability that's no
-longer there.
+`session-start.py` declares `review`, `imagine` and `fix` in the capability
+manifest when it finds grumpy's `skills/{review,imagine,fix}/SKILL.md`. It is a
+plain subprocess with no list of available skills, so it looks on disk, which
+`CLAUDE.md`'s "Hook authoring" note otherwise discourages. It tries, in order:
 
-If `review`/`imagine`/`fix` are missing from the manifest and it's not
-obvious why, set `SDLC_DEBUG=1` before the SessionStart hook runs: it prints
-one stderr line per skill-backed capability naming which candidate path (if
-any) matched, so you don't have to re-derive the flat/nested/override paths
-by hand the way finding this bug in the first place required. Off by
-default — this hook is quiet on success by design.
+1. `GRUMPY_PLUGIN_ROOT`, which the pi and OpenCode grumpy adapters export.
+2. A sibling `grumpy/` directory next to sdlc's root (a flat checkout).
+3. `../../grumpy/*/` from sdlc's root (Claude Code's and Codex's
+   version-nested plugin cache, `cache/<marketplace>/<plugin>/<version>/`).
+4. `SDLC_GRUMPY_ROOT` (generally `SDLC_<PLUGIN>_ROOT`), one more candidate,
+   checked last, for a cache layout that matches neither shape.
+
+The version glob does not tell cached versions apart, so a stale leftover can
+report a capability the active install no longer has. If `review`, `imagine`
+or `fix` is missing from the manifest, set `SDLC_DEBUG=1` before the
+`SessionStart` hook runs: it prints one stderr line per capability naming the
+candidate that matched, or every candidate it tried.
 
 ## pi (coding agent) support
 
@@ -350,7 +313,7 @@ A throw skips the tool call and hands the model the script's message, so a
 denial fails closed with no override prompt. The plugin also sets
 `SDLC_PLUGIN_ROOT` for the bash tool through `shell.env`, and registers this
 plugin's skills and `/sdlc:*` commands from OpenCode's `config` hook. Install
-it with `scripts/install-opencode.py`, which writes the absolute paths of the
+it with `plugins/sdlc/scripts/install-opencode.py`, which writes the absolute paths of the
 sdlc and grumpy plugin files into `opencode.json` (`--project DIR`,
 `--guardrails`, `--check`, `--uninstall`). See [`docs/opencode.md`](../../docs/opencode.md), which also lists what
 was verified live.
@@ -383,11 +346,9 @@ The hook resolves its own worktree root and, when a cycle is routed from it, rec
 
 ## Upgrading
 
-Public releases of this plugin start here — the version history predates the `sharpen`
-marketplace, so there is nothing to migrate from. Install and run `/sdlc:init`.
-
-Breaking changes in future releases are documented in [`UPDATE.md`](UPDATE.md), which
-`/sdlc:init` reads as step 0.
+Each release's upgrade note is in [`UPDATE.md`](UPDATE.md), which `/sdlc:init` reads as
+step 0, with a one-line summary of every release since 4.13. Older notes, and the history
+of how Codex support was found, are in [`CHANGELOG.md`](CHANGELOG.md).
 
 One standing constraint: **`sdlc` and `grumpy` share a path contract** —
 `.sharpen/sdlc/<branch>/` and `.sharpen/grumpy/<branch>/` (under `.claude/` before sdlc 4.21

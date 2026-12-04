@@ -11,6 +11,7 @@ meant to run: as a standalone script sitting in its own repo.
 Run: python3 scripts/tests/test_check_marketplace.py
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -23,6 +24,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKER = os.path.join(HERE, "..", "check-marketplace.py")
 GENERATE_SKILL = os.path.join(HERE, "..", "generate-skill.py")
 FRONTMATTER = os.path.join(HERE, "..", "frontmatter.py")
+
+
+def _load_checker():
+    """check-marketplace.py as a module (its filename has a dash). Its ROOT is
+    this repo, so `_load_hosts()` reads the real hosts.py."""
+    spec = importlib.util.spec_from_file_location("checker", CHECKER)
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+    return checker
 
 
 def make_marketplace(plugins):
@@ -648,6 +658,329 @@ class HostsMatrixTest(unittest.TestCase):
         out = r.stdout.decode()
         self.assertEqual(r.returncode, 1, out)
         self.assertIn("markers not found", out)
+
+
+class HostListTest(unittest.TestCase):
+    """check_host_lists: a prose sentence that lists two or more native hosts
+    must name every native host in hosts.HOSTS."""
+
+    def _run_with(self, files, hosts_patch=None, latin1=(), dangling=()):
+        """A fixture repo holding `files` ({relpath: text}) and a copy of the
+        real hosts.py, edited by `hosts_patch` when given. docs/hosts.md is
+        the real page unless `files` names one, with its matrix re-rendered
+        so check_hosts_matrix stays quiet. Paths in `latin1` are written in
+        Latin-1, to stand in for a stray non-UTF-8 file. Each path in
+        `dangling` is a symlink to nothing, a doc that cannot be opened."""
+        root = make_marketplace({"sdlc": {}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        scripts = os.path.join(root, "plugins", "sdlc", "scripts")
+        os.makedirs(scripts)
+        real_hosts = os.path.join(
+            HERE, "..", "..", "plugins", "sdlc", "scripts", "hosts.py"
+        )
+        with open(real_hosts, encoding="utf-8") as f:
+            source = f.read()
+        if hosts_patch:
+            source = hosts_patch(source)
+        with open(os.path.join(scripts, "hosts.py"), "w", encoding="utf-8") as f:
+            f.write(source)
+        ns = {}
+        try:
+            code = compile(source, real_hosts, "exec")
+        except SyntaxError:
+            # A broken copy is the checker's to report; render with the real one.
+            with open(real_hosts, encoding="utf-8") as f:
+                code = compile(f.read(), real_hosts, "exec")
+        exec(code, ns)
+        files = dict(files)
+        if "docs/hosts.md" not in files:
+            # The real page: it holds the sentences the real allowlist names.
+            real_doc = os.path.join(HERE, "..", "..", "docs", "hosts.md")
+            with open(real_doc, encoding="utf-8") as f:
+                files["docs/hosts.md"] = f.read()
+        files["docs/hosts.md"] = ns["splice_matrix"](files["docs/hosts.md"])
+        for rel, text in files.items():
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            encoding = "latin-1" if rel in latin1 else "utf-8"
+            with open(path, "w", encoding=encoding) as f:
+                f.write(text)
+        for rel in dangling:
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            os.symlink(os.path.join(root, "no-such-target"), path)
+        return run(root)
+
+    def test_every_native_host_passes(self):
+        r = self._run_with(
+            {"docs/a.md": "It runs on Claude Code, Codex, pi and OpenCode.\n"}
+        )
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_a_list_missing_a_host_is_an_error(self):
+        r = self._run_with(
+            {"docs/a.md": "On Claude Code and pi a host event sweeps receipts.\n"}
+        )
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("docs/a.md:1: host list leaves out Codex CLI, OpenCode", out)
+
+    def test_a_list_wrapped_over_two_lines_is_still_a_list(self):
+        r = self._run_with({"README.md": "Works on Claude Code, Codex\nor pi.\n"})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("leaves out OpenCode", out)
+
+    def test_the_rest_of_the_sentence_can_name_the_others(self):
+        text = (
+            "Claude Code and Codex through hooks.json, pi through its "
+            "extension, OpenCode through its plugin.\n"
+        )
+        r = self._run_with({"docs/a.md": text})
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_one_host_or_hosts_in_separate_sentences_are_not_lists(self):
+        text = "Only pi has a TUI. Codex reads hooks.json.\n"
+        r = self._run_with({"docs/a.md": text})
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_code_is_not_prose(self):
+        # The fence body and the code span are each a two-host partial list
+        # (test_a_code_free_partial_list_is_a_problem shows the checker flags
+        # one), so this passes only because both are stripped.
+        text = (
+            "Run `Codex and pi` here.\n\n"
+            "```sh\nClaude Code and pi\n```\n"
+            "Set `SHARPEN_HOST=pi`, Codex reads it.\n"
+        )
+        r = self._run_with({"docs/a.md": text})
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_a_code_free_partial_list_is_a_problem(self):
+        checker = _load_checker()
+        native = checker._load_hosts().native_hosts()
+        self.assertTrue(checker.host_list_problems([(1, "Claude Code and pi")], native))
+        self.assertTrue(checker.host_list_problems([(1, "Codex and pi")], native))
+
+    def test_separator_and_name_forms(self):
+        checker = _load_checker()
+        native = checker._load_hosts().native_hosts()
+        cases = [
+            ("Claude Code/pi only.", True),
+            ("Codex, or pi.", True),
+            ("Codex's and pi's hooks.", True),
+            ("[Codex](url) and pi.", True),
+            ("On *Claude Code* and **pi**.", True),
+            ("Claude Code (and pi) record.", True),
+            ("Pi and Codex work.", True),
+            ("Codex CLI and Codex are the same.", False),
+            ("Only pi has a TUI. Codex reads hooks.json.", False),
+            ("<!-- Claude Code and pi -->", False),
+            ("# Codex and pi\nmore text.", True),
+            ("| Codex | pi |", False),
+            ("It runs on Claude Code, Codex, pi and OpenCode.", False),
+        ]
+        for text, is_problem in cases:
+            with self.subTest(text=text):
+                sentences = list(checker._prose_sentences(text))
+                problems = checker.host_list_problems(sentences, native)
+                self.assertEqual(bool(problems), is_problem, (sentences, problems))
+        # A heading is its own sentence, without its `#`s.
+        sentences = list(checker._prose_sentences("# Codex and pi\nmore text."))
+        self.assertEqual(sentences, [(1, "Codex and pi"), (2, "more text.")])
+
+    def test_what_hides_prose_is_reported(self):
+        checker = _load_checker()
+        fence = "unclosed code fence; nothing after it is checked"
+        tick = "unbalanced backtick; the paragraph is not checked"
+        cases = [
+            ("Intro.\n\n```sh\nx\n\nCodex and pi.\n", [(1, "Intro.")], [(3, fence)]),
+            ("~~~\n```\nCodex and pi.\n", [], [(1, fence)]),
+            ("Ok.\n\nA `b here.\n", [(1, "Ok."), (3, "A `b here.")], [(3, tick)]),
+        ]
+        for text, sentences, problems in cases:
+            with self.subTest(text=text):
+                found = []
+                got = list(checker._prose_sentences(text, found))
+                self.assertEqual((got, found), (sentences, problems))
+
+    def test_sentence_shapes_and_lines(self):
+        checker = _load_checker()
+        native = checker._load_hosts().native_hosts()
+        cases = [
+            ("| a | Claude Code and pi |", [(1, "a"), (1, "Claude Code and pi")], 1),
+            ("| Codex | pi |", [(1, "Codex"), (1, "pi")], 0),
+            ("|---|---|", [], 0),
+            (
+                "````md\n```sh\nCodex and pi\n```\n````\nTail: Codex and pi.\n",
+                [(6, "Tail: Codex and pi.")],
+                1,
+            ),
+            ("https://example.com/pi and Codex", None, 0),
+            ("Claude Code/pi only.", None, 1),
+            ("PI and Codex work.", None, 0),
+            ("Pi and Codex work.", None, 1),
+            ("> Codex and\n> pi.", [(1, "Codex and pi.")], 1),
+            (
+                "<!--\na\nb\n-->\nFirst.\n\nSecond.\n\nThird: Codex and pi.\n",
+                [(5, "First."), (7, "Second."), (9, "Third: Codex and pi.")],
+                1,
+            ),
+        ]
+        for text, sentences, n_problems in cases:
+            with self.subTest(text=text):
+                got = list(checker._prose_sentences(text))
+                if sentences is not None:
+                    self.assertEqual(got, sentences)
+                problems = checker.host_list_problems(got, native)
+                self.assertEqual(len(problems), n_problems, problems)
+                if problems and sentences:
+                    self.assertEqual(problems[0][:2], sentences[-1])
+
+    def test_history_and_generated_files_are_not_scanned(self):
+        bad = "Works on Claude Code and pi.\n"
+        r = self._run_with(
+            {
+                "plugins/sdlc/CHANGELOG.md": bad,
+                "plugins/sdlc/UPDATE.md": bad,
+                "plugins/sdlc/skills/x/SKILL.md": bad,
+                "plugins/sdlc/tests/fixture/README.md": bad,
+                "node_modules/x/README.md": bad,
+                "skills/x/SKILL.md": bad,
+            }
+        )
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_scripts_tests_is_scanned(self):
+        # Only tests/ under plugins/ is skipped.
+        r = self._run_with(
+            {"scripts/tests/x/README.md": "Works on Claude Code and pi.\n"}
+        )
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("scripts/tests/x/README.md:1: host list leaves out", out)
+
+    def test_an_allowlisted_subset_passes(self):
+        # The real docs/hosts.md names "pi and OpenCode" on purpose, and the
+        # real HOST_LIST_ALLOWLIST lets it.
+        r = self._run_with({})
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_the_allowlist_is_per_file(self):
+        # Verbatim from docs/hosts.md, whose copy the allowlist excuses: this
+        # also shows test_an_allowlisted_subset_passes passes only because of
+        # the allowlist, not because the sentence is clean.
+        text = "pi and OpenCode run the scripts through one runner.\n"
+        r = self._run_with({"docs/a.md": text})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("docs/a.md:1: host list leaves out Claude Code, Codex CLI", out)
+
+    def test_a_stale_allowlist_entry_is_an_error(self):
+        r = self._run_with({"docs/opencode.md": "Nothing about models here.\n"})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("HOST_LIST_ALLOWLIST: ('docs/opencode.md'", out)
+
+    def test_an_entry_whose_sentence_now_names_every_host_is_stale(self):
+        # The fragment is still there, but its sentence is no longer a problem.
+        text = "Models work as on Codex and pi, and on Claude Code and OpenCode.\n"
+        r = self._run_with({"docs/opencode.md": text})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "HOST_LIST_ALLOWLIST: ('docs/opencode.md', 'as on Codex and pi')", out
+        )
+        self.assertNotIn("docs/opencode.md:1: host list", out)
+
+    def test_every_allowlisted_path_exists_in_this_repo(self):
+        # The stale-entry check skips a path that isn't on disk (fixture repos
+        # lack them), so a renamed doc would leave its entry behind unnoticed.
+        spec = importlib.util.spec_from_file_location("checker", CHECKER)
+        checker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checker)
+        repo = os.path.join(HERE, "..", "..")
+        for path, _ in checker.HOST_LIST_ALLOWLIST:
+            self.assertTrue(os.path.isfile(os.path.join(repo, path)), path)
+
+    def test_hidden_dirs_are_skipped_and_bad_bytes_do_not_crash(self):
+        root_files = {
+            ".venv/lib/README.md": "Works on Claude Code and pi.\n",
+            "docs/latin1.md": "caf\xe9",
+        }
+        r = self._run_with(root_files, latin1={"docs/latin1.md"})
+        self.assertEqual(r.returncode, 0, r.stdout.decode() + r.stderr.decode())
+
+    def test_a_new_native_host_flags_the_old_lists(self):
+        # Adding a host to HOSTS is what makes every four-host list stale.
+        row = (
+            '    "zed": {"label": "Zed", "prose_names": ("Zed",), '
+            '"recording": "manual", "install": "x", "pr_block": "x", '
+            '"pre_push": "x", "auto_arm": "x", "recording_cell": "x", '
+            '"plugin_root": "x"},\n'
+        )
+        r = self._run_with(
+            {"docs/a.md": "It runs on Claude Code, Codex, pi and OpenCode.\n"},
+            hosts_patch=lambda t: t.replace("HOSTS = {\n", "HOSTS = {\n" + row, 1),
+        )
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("docs/a.md:1: host list leaves out Zed", out)
+
+    def test_a_native_host_without_prose_names_is_an_error(self):
+        r = self._run_with(
+            {},
+            hosts_patch=lambda t: t.replace('"prose_names": ("pi",),', "", 1),
+        )
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("HOSTS['pi'] needs prose_names", out)
+
+    def test_a_passing_run_prints_the_summary(self):
+        r = self._run_with({"docs/a.md": "Only pi has a TUI.\n"})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn("host lists: ", out)
+
+    def test_a_fragment_covering_two_sentences_is_an_error(self):
+        text = (
+            "Models work as on Codex and pi here.\n\n"
+            "Agents also work as on Codex and pi there.\n"
+        )
+        r = self._run_with({"docs/opencode.md": text})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("matches 2 sentences; make the fragment specific to one", out)
+
+    def test_an_unclosed_fence_fails_the_run(self):
+        r = self._run_with({"docs/a.md": "Intro.\n\n```sh\nCodex and pi.\n"})
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("docs/a.md:3: unclosed code fence", out)
+
+    def test_a_missing_hosts_py_is_an_error_when_the_page_exists(self):
+        root = make_marketplace({"sdlc": {}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        os.makedirs(os.path.join(root, "docs"))
+        with open(os.path.join(root, "docs", "hosts.md"), "w") as f:
+            f.write("# Hosts\n")
+        out = run(root).stdout.decode()
+        self.assertIn("plugins/sdlc/scripts/hosts.py: missing", out)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
+    def test_an_unreadable_doc_is_reported_not_raised(self):
+        r = self._run_with({}, dangling=["docs/gone.md"])
+        out, errout = r.stdout.decode(), r.stderr.decode()
+        self.assertEqual(r.returncode, 1, out + errout)
+        self.assertIn("ERROR: docs/gone.md: ", out)
+        self.assertNotIn("Traceback", errout)
+
+    def test_a_broken_hosts_py_is_reported_not_raised(self):
+        r = self._run_with({}, hosts_patch=lambda t: t + "\ndef (:\n")
+        out, errout = r.stdout.decode(), r.stderr.decode()
+        self.assertEqual(r.returncode, 1, out + errout)
+        self.assertIn("plugins/sdlc/scripts/hosts.py: SyntaxError", out)
+        self.assertNotIn("Traceback", errout)
 
 
 if __name__ == "__main__":

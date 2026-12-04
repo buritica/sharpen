@@ -10,7 +10,7 @@ what each host actually does, so nobody has to infer it from the code.
 | Host | Install | Blocks an ungated PR | git pre-push floor | Arms a cycle on first commit | Records gates 2-6 | Plugin root in skills |
 |---|---|---|---|---|---|---|
 | Claude Code | Plugin marketplace | PreToolUse hook on Bash, Monitor and MCP PR tools (every `pr_paths` path) | Installed by auto-init and `/sdlc:gate` | PostToolUse hook | Automatic: `Stop` hook sweeps receipts | `${CLAUDE_PLUGIN_ROOT}` filled in at load (braced only) |
-| Codex CLI | Reads the same `hooks/hooks.json` | PreToolUse hook on every `pr_paths` path; Bash verified live, MCP unverified | Installed by auto-init and `/sdlc:gate` | PostToolUse hook, verified live | `--verify` after each pass; `Stop` hook unverified | Substitution in skill text unverified |
+| Codex CLI | `codex plugin marketplace add`, then `/plugins`; hooks trusted with `/hooks`; unverified | PreToolUse hook on every `pr_paths` path; Bash verified live, MCP unverified | Installed by auto-init and `/sdlc:gate` | PostToolUse hook, verified live | `--verify` after each pass; `Stop` hook unverified | Substitution in skill text unverified |
 | pi | `pi install` (TS extensions) | `tool_call` on bash and MCP PR tools (every `pr_paths` path); a TUI human can override, headless fails closed | Installed by auto-init and `/sdlc:gate` | `tool_result` | Automatic: `agent_end` sweeps receipts | Each extension exports `<PLUGIN>_PLUGIN_ROOT` |
 | OpenCode (Ramp Inspect) | `install-opencode.py` writes `opencode.json` (TS plugins) | `tool.execute.before` on bash and MCP PR tools (every `pr_paths` path); fails closed, no override prompt | Installed by auto-init and `/sdlc:gate` | `tool.execute.after` | Automatic: `session.idle` sweeps receipts | Each plugin exports `<PLUGIN>_PLUGIN_ROOT` through `shell.env` |
 | Gemini CLI, Cursor, Copilot, `npx skills add` | Generated SKILL.md only | None | Only if the sdlc scripts are on the machine and a native host installed the shim in the repo | None | None (no scripts ship) | Unset; skills that run scripts can't |
@@ -47,9 +47,10 @@ On Claude Code, Codex, pi and OpenCode:
 - The first commit to a feature branch arms a gate cycle (`small-medium`, or
   `tiny` for a docs-only diff).
 - Gates 2 to 6 record from the receipt each grumpy pass leaves, through
-  `record-gate.py --verify <pass>`. On Claude Code and pi a host event also
-  sweeps receipts at the end of every turn, so recording is automatic. On
-  Codex, run `--verify` after each pass until its `Stop` hook is confirmed.
+  `record-gate.py --verify <pass>`. On Claude Code, pi and OpenCode a host
+  event (`Stop`, `agent_end`, `session.idle`) also sweeps receipts at the end
+  of every turn, so recording is automatic; on Codex, run `--verify` after
+  each pass until its `Stop` hook is confirmed.
 
 The tier alone decides which gates a cycle requires, on every host. A host
 that lacks grumpy still gets a `small-medium` cycle, and the arming message
@@ -148,8 +149,8 @@ value is treated as `unknown`. Don't use `claude`: it writes
 `capabilities.claude.json`, the pre-4.15 file name that Claude Code still
 reads as a fallback.
 
-One file per host means a Claude Code session and a pi or Codex session in
-the same repo no longer overwrite each other. Besides the v1 fields, the
+One file per host means sessions on two hosts in the same repo don't
+overwrite each other. Besides the v1 fields, the
 manifest records:
 
 - `x-recording`: `automatic` when a host event sweeps receipts, else `manual`.
@@ -206,7 +207,8 @@ hook runs, so nothing blocks an ungated PR, nothing arms a cycle, and nothing
 records a gate. `npx skills add` copies the SKILL.md files without the
 `scripts/` they call, so any step that runs a sharpen script fails there
 (sharpen#46). Treat these as a way to read the workflow, not to enforce it;
-enforcement needs the Claude Code or Codex plugin install, or `pi install`.
+enforcement needs a native host: the plugin install on Claude Code or Codex,
+`pi install` on pi, or `install-opencode.py` on OpenCode.
 
 ## Where sharpen writes
 
@@ -234,6 +236,8 @@ What is known about writing under `.claude/`, per host:
   unverified.
 - **Codex and pi:** no rule about `.claude/` was found in either; unverified.
   Check 5 below and the one under [Verifying pi](#verifying-pi) settle it.
+- **OpenCode:** nothing to check. Its plugin needs grumpy 2.21, and every
+  grumpy from 2.15 on writes under `.sharpen/`.
 
 ## Proving the chain
 
@@ -328,7 +332,7 @@ model still to run are pi, OpenCode and Codex.
 
 ## Verifying Codex
 
-Five Codex behaviours are marked unverified until someone runs them in a
+Six Codex behaviours are marked unverified until someone runs them in a
 throwaway repo, with sharpen installed in Codex.
 `scripts/prove-chain.py --host codex` exercises the gate chain behind check
 1, and the `env_names` key of its result answers check 3.
@@ -354,9 +358,24 @@ throwaway repo, with sharpen installed in Codex.
    afterwards. Nothing depends on it any more, but a failure would mean a
    Codex user on an older grumpy loses reports the same way headless Claude
    Code did.
+6. **Install path.** In a throwaway repo, run
+   `codex plugin marketplace add buritica/sharpen`, then open `/plugins` in a
+   Codex session. It passes if `sdlc` is listed and `/hooks` shows its hooks to
+   trust. On a pass, drop the "unverified" sentence from the Codex section of
+   `README.md` and from the install paragraph of `plugins/sdlc/README.md`. It
+   fails if Codex reports no marketplace or no plugins: Codex then reads its
+   own plugin manifest format, and the README's Codex steps need the manifest
+   the Codex plugins docs describe (look there rather than guessing a path).
+   Until it is run either way, those steps say "unverified", and so does the
+   Codex `install` cell in `hosts.py`.
 
-When one of the first three is confirmed, update `HOSTS` in `hosts.py` (and `detect_host()` for
-the third), regenerate this page, and the `unverified` marks go with it.
+When a check is confirmed, update `hosts.py` and the `unverified` marks go with
+it. Items 1-3: update `HOSTS` (and `detect_host()` for 3), then regenerate this
+page. Item 4: fix the ids in the `codex` column of grumpy's `models.yaml`.
+Item 5: nothing to update; it only says whether an older grumpy works. Item 6:
+as above, and take `unverified` off the Codex `install` cell in `HOSTS` (or, on a
+fail, put the real steps there), then regenerate this page. A `HOSTS` cell marked unverified without an item here (the MCP
+`pr_block`) needs its own check first.
 
 ## Verifying pi
 

@@ -1,8 +1,11 @@
-# sharpen plugin marketplace
+# sharpen
 
-This repo **is** the `sharpen` Claude Code plugin marketplace. It ships the SDLC tooling
-(`sdlc`, `grumpy`, `sdlc-guardrails`), so it must **dogfood its own tools**: changes here go
-through the same workflow the plugins enforce elsewhere. If a command is awkward to use on
+This repo **is** `sharpen`: the SDLC plugins (`sdlc`, `grumpy`, `sdlc-guardrails`) for four
+native hosts. Claude Code installs them from `.claude-plugin/marketplace.json`, Codex reads
+the same plugin layout and `hooks/hooks.json`, pi installs the `package.json` bundle, and
+OpenCode loads the files `install-opencode.py` lists (`docs/hosts.md` is the matrix). It
+must **dogfood its own tools**: changes here go through the same workflow the plugins
+enforce elsewhere. If a command is awkward to use on
 this repo, that is a bug report about the command, not a reason to skip it.
 
 ## Beyond the managed block
@@ -114,8 +117,8 @@ leaves one side reading a directory the other never wrote.
 ## Editing a command's frontmatter or body regenerates its SKILL.md
 
 Every `commands/<name>.md` has a generated `skills/<name>/SKILL.md` (the cross-host format
-Codex CLI, Gemini CLI, Cursor, and Copilot read — see `plugins/sdlc/README.md`, "Codex CLI
-support"). After editing a command's `description`/`name` frontmatter or its body, run
+Codex CLI, Gemini CLI, Cursor, and Copilot read — see `plugins/sdlc/README.md`, "SKILL.md
+for other hosts"). After editing a command's `description`/`name` frontmatter or its body, run
 `python3 scripts/generate-skill.py --write-all-in <plugin-dir>` before opening a PR.
 `scripts/check-marketplace.py` fails if any `skills/*/SKILL.md` is missing or stale, and
 this repo's own pre-merge hook (`scripts/pre-merge-check.sh`) blocks `gh pr create`/`gh pr
@@ -140,6 +143,22 @@ need one `--write-all-in` run the first time it rebases past this point.
   `scripts/check-marketplace.py` fails on anything else. See `docs/hosts.md`, which is also
   the host support matrix (regenerate its table with
   `python3 plugins/sdlc/scripts/hosts.py --write docs/hosts.md` after changing `HOSTS`).
+- A native host's `HOSTS` row also needs `prose_names`, the names the docs call it by.
+  `scripts/check-marketplace.py` uses them to fail a prose sentence in which two or more
+  native host names sit adjacent (joined by `,`, `and`, `or`, `/` or parentheses) but the
+  sentence leaves one out. It skips `CHANGELOG.md`, `UPDATE.md`, generated `skills/`
+  directories, `tests/` under `plugins/`, `node_modules` and hidden directories. A sentence
+  that names a subset on purpose goes in `HOST_LIST_ALLOWLIST` in that script as a
+  `(repo-relative path, fragment)` pair, the fragment copied from the sentence as the
+  checker prints it (code spans replaced by a space, link targets and emphasis stripped,
+  lines joined).
+- Adding a host to `HOSTS` means: give its row a `recording` key (`None` for an
+  instructions-only row; `native_hosts()` rejects a row without one) and, for a native host,
+  `prose_names`, regenerate the matrix with
+  `python3 plugins/sdlc/scripts/hosts.py --write docs/hosts.md`, update the host-key list in
+  `plugins/sdlc/tests/test_hosts.py`, and fix the hand-written counts like "four native
+  hosts" in `README.md`, `AGENTS.md`, `docs/portable-core.md` and `plugins/sdlc/UPDATE.md`,
+  which the checker cannot see because they name no host.
 
 ## pi (coding agent) support
 
@@ -230,7 +249,7 @@ fails a push), and `.claude/settings.json`, which runs `scripts/pre-merge-check.
 `gh pr create` / `gh pr merge` under Claude Code.
 
 <!-- sdlc:begin -->
-<!-- rendered by sdlc 4.31.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
+<!-- rendered by sdlc 4.32.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
 ## SDLC
 
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.
@@ -245,7 +264,7 @@ Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-runni
 - The `sdlc` hook arms a small-medium cycle on the first commit to a branch and blocks opening a PR (`gh pr create`, `gh api`, `glab`, `hub`, MCP PR tools) until every gate is recorded; `/sdlc:gate` also installs a git pre-push hook that warns when a pushed branch isn't ready. For docs-only or trivial changes run `/sdlc:gate --init tiny` **before** the first commit.
 - Gates 2–6 are `/grumpy:simplify`, then `/grumpy:review` → `/grumpy:fix` → `/grumpy:imagine` → `/grumpy:fix`. Run the skills; reviewing the diff in your head records nothing.
 - Never record a gate you did not run. Gates 2–6 can only be stamped by their skills.
-- Each pass leaves a receipt; `record-gate.py --verify <pass>` records the gate from it (the Claude Code and pi hooks also sweep receipts at turn end). Commit before the pass. The chain is done when every gate shows recorded (re-run tests after gate 6, whose fix clears it): don't re-run review to check gate 4/6's own fixes. A commit after the last review gate makes the chain stale and blocks the PR; `record-gate.py --carry` carries the gates over a clean rebase, release bookkeeping, whitespace, safe docs, or a small comment fix or mechanical conflict resolution with `--reason`, and anything else needs a reset.
+- Each pass leaves a receipt; `record-gate.py --verify <pass>` records the gate from it (on Claude Code, pi and OpenCode a turn-end hook also sweeps receipts; on Codex run it yourself). Commit before the pass. The chain is done when every gate shows recorded (re-run tests after gate 6, whose fix clears it): don't re-run review to check gate 4/6's own fixes. A commit after the last review gate makes the chain stale and blocks the PR; `record-gate.py --carry` carries the gates over a clean rebase, release bookkeeping, whitespace, safe docs, or a small comment fix or mechanical conflict resolution with `--reason`, and anything else needs a reset.
 
 ### Commands
 - test: `python3 scripts/run-tests.py`

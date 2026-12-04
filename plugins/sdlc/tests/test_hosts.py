@@ -90,10 +90,48 @@ class SupportMatrixTest(unittest.TestCase):
                     self.assertTrue(row.get(field))
                     self.assertNotIn("|", row[field])
 
+    def test_native_hosts_are_the_rows_with_an_adapter(self):
+        native = hosts.native_hosts()
+        self.assertEqual(list(native), ["claude-code", "codex", "pi", "opencode"])
+        # The first name is the one error messages print.
+        self.assertEqual(native["codex"][0], "Codex CLI")
+
+    def _patched_pi(self, **changes):
+        """Run with HOSTS["pi"] replaced; a key set to None is deleted."""
+        row = dict(hosts.HOSTS["pi"])
+        for key, value in changes.items():
+            if value is None:
+                del row[key]
+            else:
+                row[key] = value
+        self.addCleanup(hosts.HOSTS.__setitem__, "pi", hosts.HOSTS["pi"])
+        hosts.HOSTS["pi"] = row
+
+    def test_a_native_host_without_prose_names_is_an_error(self):
+        self._patched_pi(prose_names=None)
+        with self.assertRaises(ValueError):
+            hosts.native_hosts()
+
+    def test_a_bare_string_as_prose_names_is_an_error(self):
+        self._patched_pi(prose_names="pi")
+        with self.assertRaises(ValueError):
+            hosts.native_hosts()
+
+    def test_an_empty_prose_name_is_an_error(self):
+        self._patched_pi(prose_names=("pi", ""))
+        with self.assertRaises(ValueError):
+            hosts.native_hosts()
+
+    def test_a_row_without_a_recording_key_is_an_error(self):
+        self._patched_pi(recording=None)
+        with self.assertRaises(ValueError):
+            hosts.native_hosts()
+
     def test_codex_open_questions_are_marked_unverified(self):
         row = hosts.HOSTS["codex"]
         self.assertIn(hosts.UNVERIFIED, row["recording_cell"])
         self.assertIn(hosts.UNVERIFIED, row["plugin_root"])
+        self.assertIn(hosts.UNVERIFIED, row["install"])
 
     def test_committed_doc_matches_the_table(self):
         path = os.path.join(REPO_ROOT, "docs", "hosts.md")

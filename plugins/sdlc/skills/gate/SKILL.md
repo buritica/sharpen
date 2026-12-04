@@ -34,7 +34,7 @@ report edited after its receipt still records, with a warning naming it. A pass 
 before writing its receipt; the writer refuses a dirty tree or a missing report. That is what makes a gate mean "the
 pass ran on this code" rather than "the skill was loaded" (sharpen#52, #53).
 
-The recording path is the same on Claude Code, Codex, pi, fx or anything
+The recording path is the same on Claude Code, Codex, pi, OpenCode or anything
 else that can run a shell: **after each grumpy pass, run `--verify` for it.**
 
 ```bash

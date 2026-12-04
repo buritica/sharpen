@@ -121,13 +121,13 @@ rejects any plugin path that isn't spelled this way. See
 `${CLAUDE_CONFIG_DIR:-~/.claude}/sdlc-guardrails.json`, or `/guard on`). The pi
 extension shells out to the same `hooks/_block-main-commits.py`; a denied
 main-branch commit shows the interactive override (TUI) or fails closed
-(headless). `SDLC_ALLOW_MAIN=1` on the command itself still bypasses, exactly
-as in Claude.
+(headless). `SDLC_ALLOW_MAIN=1` on the command itself still bypasses, as on
+Claude Code.
 
 ## Testing
 
-`scripts/tests/pi/extensions.test.mjs` exercises the adapters the same way the
-Codex port was checked by hand: a real repo with an incomplete gate cycle, a
+`scripts/tests/pi/extensions.test.mjs` exercises the adapters against a real
+repo: an incomplete gate cycle, a
 `gh pr create` tool call (blocked headless; in the TUI the human can override
 or uphold), a hand-stamped skill gate (blocked), and a first commit (arms a
 cycle), plus the guardrails extension on protected and unprotected branches.
