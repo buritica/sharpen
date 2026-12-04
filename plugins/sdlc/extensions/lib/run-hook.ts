@@ -41,8 +41,6 @@ const SCRIPT_DIRS = ["scripts", "hooks"];
 export const DEFAULT_TIMEOUT_S = 10;
 
 export interface HookResult {
-  /** Process exit code; null when the script never ran or was killed. */
-  exitCode: number | null;
   stdout: string;
   stderr: string;
   /** Exit 2, the scripts' deny contract. Only this blocks a call. */
@@ -62,6 +60,11 @@ export interface HookResult {
 
 let timeouts: Map<string, number> | undefined;
 
+/** The parts of `hooks/hooks.json` the timeouts come from. */
+interface HooksJson {
+  hooks?: Record<string, { hooks?: { command?: string; timeout?: number }[] }[]>;
+}
+
 /**
  * The timeout, in seconds, hooks.json gives `script` (a bare filename). The
  * longest one wins when a script appears under several events.
@@ -70,8 +73,8 @@ export function timeoutFor(script: string): number {
   if (!timeouts) {
     timeouts = new Map();
     try {
-      const cfg = JSON.parse(readFileSync(join(PLUGIN_ROOT, "hooks", "hooks.json"), "utf8"));
-      for (const groups of Object.values(cfg.hooks ?? {}) as any[]) {
+      const cfg: HooksJson = JSON.parse(readFileSync(join(PLUGIN_ROOT, "hooks", "hooks.json"), "utf8"));
+      for (const groups of Object.values(cfg.hooks ?? {})) {
         for (const group of groups ?? []) {
           for (const hook of group.hooks ?? []) {
             const name = /([\w-]+\.py)/.exec(String(hook.command ?? ""))?.[1];
@@ -88,9 +91,18 @@ export function timeoutFor(script: string): number {
   return timeouts.get(script) ?? DEFAULT_TIMEOUT_S;
 }
 
-/** Text for a call a hook could not check, for the user or the model to read. */
-export function notChecked(script: string, r: HookResult): string {
-  return `${script} could not run (${r.failure}), so this call was not checked.`;
+/**
+ * Text for a hook that could not run, for the user or the model to read.
+ * `outcome` says what went unchecked or undone.
+ */
+export function notChecked(script: string, r: HookResult, outcome = "this call was not checked"): string {
+  return `${script} could not run (${r.failure}), so ${outcome}.`;
+}
+
+/** A pi tool_result patch: `content` with `[sharpen]` notes appended, for the model to read. */
+export function withNotes(content: readonly object[] | undefined, notes: string[]) {
+  const text = notes.map((n) => `[sharpen] ${n}`).join("\n\n");
+  return { content: [...(content ?? []), { type: "text", text }] };
 }
 
 /**
@@ -138,7 +150,6 @@ export function runHook(
   // `python3 missing.py` exits 2, which would read as a denial: catch it here.
   if (!path) {
     return Promise.resolve({
-      exitCode: null,
       stdout: "",
       stderr: "",
       denied: false,
@@ -163,20 +174,20 @@ export function runHook(
     // (git, say) can hold the pipes open after it dies.
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      finish({ exitCode: null, denied: false, failure: `timed out after ${limitMs / 1000}s` });
+      finish({ denied: false, failure: `timed out after ${limitMs / 1000}s` });
     }, limitMs);
 
     child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
     child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-    child.on("error", (err) => finish({ exitCode: null, denied: false, failure: String(err) }));
+    child.on("error", (err) => finish({ denied: false, failure: String(err) }));
     child.on("close", (code, signal) => {
       if (code === 0 || code === 2) {
-        finish({ exitCode: code, denied: code === 2, systemMessage: parseSystemMessage(stdout) });
+        finish({ denied: code === 2, systemMessage: parseSystemMessage(stdout) });
         return;
       }
       const why = code === null ? `killed by ${signal}` : `exit ${code}`;
       const tail = stderr.trim().split("\n").at(-1);
-      finish({ exitCode: code, denied: false, failure: tail ? `${why}: ${tail}` : why });
+      finish({ denied: false, failure: tail ? `${why}: ${tail}` : why });
     });
     child.stdin.on("error", () => {
       /* the child may close stdin early */

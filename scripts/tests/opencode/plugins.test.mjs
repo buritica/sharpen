@@ -254,6 +254,17 @@ test("sdlc: a gate script that can't run lets bash through, and says so", async 
   assert.match(out.output, /^ok\n\n\[sharpen\] enforce-sdlc-gates\.py could not run \(Error: spawn python3 ENOENT\), so this call was not checked\.$/);
 });
 
+test("sdlc: a record-gate call neither gate script could check says so twice", async () => {
+  const h = await hooks("sdlc", makeRepo("feature/nopy2"));
+  const command = `python3 ${RECORD} --record grumpy-review`;
+  const out = { title: "", output: "ok", metadata: { exit: 0 } };
+  await withoutPython(async () => {
+    await h["tool.execute.before"](call("bash", "c10"), bashArgs(command));
+  });
+  await h["tool.execute.after"]({ ...call("bash", "c10"), args: { command } }, out);
+  assert.match(out.output, /enforce-sdlc-gates\.py could not run .*\n\n\[sharpen\] block-direct-gate-record\.py could not run/s);
+});
+
 // --- guardrails --------------------------------------------------------------
 
 test("guardrails: commit on a protected default branch throws", async () => {

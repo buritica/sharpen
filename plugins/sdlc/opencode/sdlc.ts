@@ -125,7 +125,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
           },
           directory,
         );
-        if (out.failure) notes.push(`auto-init-gate-cycle.py could not run (${out.failure}), so no gate cycle was armed.`);
+        if (out.failure) notes.push(notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed"));
         else if (out.stderr.trim()) notes.push(out.stderr.trim());
       }
 

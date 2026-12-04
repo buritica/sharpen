@@ -36,7 +36,7 @@ import type {
   ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_ROOT, denyReason, notChecked, runHook } from "./lib/run-hook";
+import { PLUGIN_ROOT, denyReason, notChecked, runHook, withNotes } from "./lib/run-hook";
 
 process.env.GUARDRAILS_PLUGIN_ROOT = PLUGIN_ROOT;
 
@@ -89,6 +89,6 @@ export default function (pi: ExtensionAPI) {
     const note = unchecked.get(event.toolCallId);
     if (!note) return;
     unchecked.delete(event.toolCallId);
-    return { content: [...(event.content ?? []), { type: "text", text: `[sharpen] ${note}` }] };
+    return withNotes(event.content, [note]);
   });
 }

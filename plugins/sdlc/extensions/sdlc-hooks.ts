@@ -53,7 +53,7 @@ import type {
   ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { isBashToolResult, isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_ROOT, notChecked, runHook } from "./lib/run-hook";
+import { PLUGIN_ROOT, notChecked, runHook, withNotes } from "./lib/run-hook";
 
 // Let SKILL.md `${SDLC_PLUGIN_ROOT:-...}/scripts/...` references run under
 // pi's bash tool (its spawned shells inherit process.env), and declare the host.
@@ -88,12 +88,6 @@ async function gateConfirmation(
 
 // Same suffix rule as pr_paths._MCP_PR_TOOL (python stays the source of truth).
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
-
-/** Append `[sharpen]` notes to a tool result's content, for the model to read. */
-function withNotes(content: unknown, notes: string[]) {
-  const text = notes.map((n) => `[sharpen] ${n}`).join("\n\n");
-  return { content: [...(Array.isArray(content) ? content : []), { type: "text", text }] };
-}
 
 export default function (pi: ExtensionAPI) {
   // Not-checked notices waiting for their call's tool_result, by toolCallId.
@@ -196,7 +190,7 @@ export default function (pi: ExtensionAPI) {
       ctx.cwd,
     );
     if (out.failure) {
-      const note = `auto-init-gate-cycle.py could not run (${out.failure}), so no gate cycle was armed.`;
+      const note = notChecked("auto-init-gate-cycle.py", out, "no gate cycle was armed");
       ctx.ui.notify(note, "warning");
       notes.push(note);
     } else if (out.stderr.trim()) {

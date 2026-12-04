@@ -13,7 +13,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -212,6 +212,45 @@ test("run-hook: timeouts come from each plugin's hooks.json", () => {
   assert.equal(hook.timeoutFor("not-in-hooks-json.py"), hook.DEFAULT_TIMEOUT_S);
 });
 
+test("run-hook: the guardrails copy keeps the same contract", async () => {
+  const cwd = tmp("pi-rh-");
+  const run = (body, ms) =>
+    withFakePython(body, () => guardHook.runHook("_block-main-commits.py", {}, cwd, ms));
+  const deny = await run("echo nope >&2; exit 2");
+  assert.equal(deny.denied, true);
+  assert.equal(guardHook.denyReason(deny), "nope");
+  assert.equal((await run("exit 1")).failure, "exit 1");
+  assert.equal((await run("exec sleep 30", 300)).failure, "timed out after 0.3s");
+  assert.equal((await guardHook.runHook("no-such-hook.py", {}, cwd)).failure, "script not found");
+});
+
+test("run-hook: a script that exits without reading its payload still gives its verdict", async () => {
+  const cwd = tmp("pi-rh-");
+  const dir = tmp("pi-fakepy-");
+  writeFileSync(join(dir, "python3"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${dir}:${path}`;
+  try {
+    // Bigger than a pipe buffer, so the write hits a closed stdin (EPIPE).
+    const big = { blob: "x".repeat(4 << 20) };
+    for (const h of [hook, guardHook]) {
+      const r = await h.runHook(h === hook ? "enforce-sdlc-gates.py" : "_block-main-commits.py", big, cwd);
+      assert.equal(r.denied, false);
+      assert.equal(r.failure, undefined);
+    }
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("run-hook: with no readable hooks.json every script gets the default timeout", async () => {
+  const lib = join(tmp("pi-rh-plugin-"), "extensions", "lib");
+  mkdirSync(lib, { recursive: true });
+  writeFileSync(join(lib, "run-hook.ts"), readFileSync(RUN_HOOK, "utf8"));
+  const bare = await import(pathToFileURL(join(lib, "run-hook.ts")).href);
+  assert.equal(bare.timeoutFor("enforce-sdlc-gates.py"), bare.DEFAULT_TIMEOUT_S);
+});
+
 // --- sdlc-hooks.ts ----------------------------------------------------------
 
 test("sdlc: registers the four events and exports its own plugin root", () => {
@@ -289,6 +328,27 @@ test("sdlc: a gate script that can't run lets the call through, and says so", as
     );
     assert.match(resultText(patch), /^ok\n\[sharpen\] enforce-sdlc-gates\.py could not run/, label);
   }
+});
+
+test("sdlc: both gate scripts failing on a record-gate call leave two notices", async () => {
+  const c = ctx(makeRepo("feature/nopy2"));
+  const r = await withFakePython("exit 1", () =>
+    sdlc.handlers.get("tool_call")(bash(`python3 ${RECORD} --record grumpy-review`, "t12"), c),
+  );
+  assert.equal(r, undefined);
+  assert.deepEqual(
+    c.notes.map((n) => n.msg.split(" ")[0]),
+    ["enforce-sdlc-gates.py", "block-direct-gate-record.py"],
+  );
+});
+
+test("sdlc: a commit whose auto-init can't run says no cycle was armed", async () => {
+  const c = ctx(makeRepo("feature/nopy3"));
+  const patch = await withoutPython(() =>
+    sdlc.handlers.get("tool_result")({ ...bash("git commit -m work", "t13"), isError: false }, c),
+  );
+  assert.match(c.notes[0]?.msg ?? "", /auto-init-gate-cycle\.py could not run .* so no gate cycle was armed\.$/);
+  assert.match(resultText(patch), /^\[sharpen\] auto-init-gate-cycle\.py could not run/);
 });
 
 test("sdlc: a result with nothing held is left alone", async () => {
