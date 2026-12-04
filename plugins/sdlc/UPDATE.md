@@ -1,9 +1,22 @@
-# sdlc UPDATE — v4.32.0
+# sdlc UPDATE — v4.32.1
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
+
+## Fixed in 4.32.1 — the OpenCode installer keeps the guard
+
+Bugs the review benchmark found, none of which asks anything of a repo:
+
+- `install-opencode.py` run again without `--guardrails` (after a `git pull`, say) no
+  longer drops sdlc-guardrails: a file that lists it keeps it. `--uninstall` still takes
+  it out.
+- On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
+  `--check` says what to look for, instead of both telling you to add entries.
+- `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
+  the edit counting toward the 30 lines, as `record-gate.py` already treats it.
+- `docs/opencode.md`'s Inspect open question no longer points at a deleted "option 1".
 
 ## New in 4.32.0 — the docs describe all four hosts as they are today
 

@@ -15,18 +15,22 @@ Targets (pick one; `--global` is the default):
     --config PATH     any other file
 
 Options:
-    --guardrails      also add sdlc-guardrails (the opt-in main-branch guard)
+    --guardrails      also add sdlc-guardrails (the opt-in main-branch guard);
+                      a later run keeps it while the file lists it
     --uninstall       remove every sharpen entry instead
     --check           change nothing; exit 0 when the file lists this
                       checkout's plugins and they exist, else 1
 
 Exit 2 means the file can't be read as plain JSON or can't be written; the
-script then prints the entries to add by hand.
+script then prints the entries to add, remove or look for by hand (by mode).
 
 Entries from another sharpen checkout are replaced, so running it again after
-moving the clone leaves one set. Other plugin entries and keys are kept. A
-file that isn't plain JSON (an `opencode.jsonc` with comments, say) is never
-rewritten: the script exits 2 and prints the entries to add by hand.
+moving the clone leaves one set, and sdlc-guardrails stays when the file
+already lists it, so a plain rerun after a `git pull` doesn't drop the guard
+(`--uninstall` then a fresh install takes it out). Other plugin entries and
+keys are kept. A file that isn't plain JSON (an `opencode.jsonc` with
+comments, say) is never rewritten: the script exits 2 and prints what to do
+by hand.
 
 Stdlib only.
 """
@@ -85,6 +89,16 @@ def _entry_path(entry):
 def is_sharpen(entry):
     path = _entry_path(entry)
     return bool(path) and bool(SHARPEN_ENTRY.search(path.replace("\\", "/")))
+
+
+def lists_guardrails(config):
+    """Whether `config` already lists sdlc-guardrails, from any checkout."""
+    plugins = config.get("plugin")
+    return isinstance(plugins, list) and any(
+        is_sharpen(e)
+        and "/plugins/sdlc-guardrails/" in _entry_path(e).replace("\\", "/")
+        for e in plugins
+    )
 
 
 def merged(config, paths):
@@ -152,12 +166,23 @@ def write_config(path, config):
             os.remove(tmp)
 
 
-def refuse(why, paths):
+REFUSAL_ADVICE = {
+    "install": "Add these to its `plugin` array by hand",
+    "uninstall": "Remove sharpen's entries (paths ending in "
+    "plugins/<plugin>/opencode/<name>.ts) from its `plugin` array by hand",
+    "check": "Look for these in its `plugin` array by hand",
+}
+
+
+def refuse(why, paths, mode="install"):
     """Exit 2, the code for every file this script won't or can't rewrite,
-    with the entries to add by hand."""
+    with what to do by hand in this `mode` (install, uninstall or check)."""
+    listed = (
+        "" if mode == "uninstall" else "".join(f"  {json.dumps(x)}\n" for x in paths)
+    )
     sys.stderr.write(
-        f"install-opencode: {why}. Add these to its `plugin` array by hand:\n"
-        + "".join(f"  {json.dumps(x)}\n" for x in paths)
+        f"install-opencode: {why}. {REFUSAL_ADVICE[mode]}"
+        + (":\n" + listed if listed else ".\n")
     )
     return 2
 
@@ -177,11 +202,12 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     path = target_path(args)
-    paths = plugin_paths(args.guardrails)
+    mode = "uninstall" if args.uninstall else "check" if args.check else "install"
     config, problem = read_config(path)
     if problem or path.endswith(".jsonc"):
         why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
-        return refuse(why, paths)
+        return refuse(why, plugin_paths(args.guardrails), mode)
+    paths = plugin_paths(args.guardrails or lists_guardrails(config))
 
     if args.check:
         problems = check(config, paths)
@@ -198,7 +224,7 @@ def main(argv=None):
     try:
         write_config(path, new)
     except OSError as e:
-        return refuse(f"can't write {path} ({e})", paths)
+        return refuse(f"can't write {path} ({e})", paths, mode)
     verb = "removed sharpen from" if args.uninstall else "wrote sharpen's plugins to"
     print(f"install-opencode: {verb} {path}")
     if not args.uninstall:

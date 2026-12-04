@@ -35,11 +35,11 @@ gets sharpen. Other targets and options:
 |---|---|
 | `--project DIR` | Write `DIR/opencode.json` instead, to commit with the repo |
 | `--config PATH` | Write any other file |
-| `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard |
+| `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard. A later run keeps it while the file lists it; `--uninstall` takes it out |
 | `--uninstall` | Take every sharpen entry out |
 | `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1 |
 
-Any mode exits 2, and prints the entries to add by hand, when the file can't be read as plain JSON or can't be written.
+Any mode exits 2 when the file can't be read as plain JSON or can't be written, and says what to do by hand: the entries to add, to look for (`--check`), or which entries to remove (`--uninstall`).
 
 The result is a `plugin` array of absolute paths:
 
@@ -211,8 +211,8 @@ sharpen at that path.
 Open questions that need an Inspect account to answer:
 
 - **Setup.** Can a repo run its own setup step (like Open-Inspect's
-  `.openinspect/setup.sh`), or change the image? If it can't, option 1 has
-  nowhere to clone sharpen.
+  `.openinspect/setup.sh`), or change the image? If it can't, there is
+  nowhere to clone sharpen and run the installer.
 - **Config.** Does Inspect read the repo's `opencode.json`, or replace it with
   its own? Does it set `OPENCODE_DISABLE_PROJECT_CONFIG` or
   `OPENCODE_DISABLE_CLAUDE_CODE`?

@@ -813,6 +813,13 @@ def _passes(arg):
     return list(PASSES) if arg == "all" else [arg]
 
 
+def cmd_binary(cmd):
+    """The program a --cmd template runs. Its first token may be the {python}
+    placeholder the help advertises: look up what it will run, not the
+    placeholder."""
+    return shlex.split(cmd)[0].replace("{python}", sys.executable)
+
+
 def _selected_cases(arg):
     available = list_cases()
     if not arg:
@@ -1010,7 +1017,7 @@ def cmd_run(args):
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    binary = shlex.split(args.cmd)[0] if args.cmd else profile["binary"]
+    binary = cmd_binary(args.cmd) if args.cmd else profile["binary"]
     if not shutil.which(binary):
         print(f"error: {binary} is not on PATH", file=sys.stderr)
         return 2

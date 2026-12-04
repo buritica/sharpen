@@ -101,6 +101,36 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertEqual(self.run_cli("--config", path, "--uninstall").returncode, 0)
         self.assertEqual(self.read(path), {"model": "m"})
 
+    def test_a_plain_rerun_keeps_guardrails_from_any_checkout(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.assertEqual(self.run_cli("--config", path, "--guardrails").returncode, 0)
+        self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY, GUARD]})
+        self.assertIn("already up to date", self.run_cli("--config", path).stdout)
+        self.write(
+            path,
+            {"plugin": ["/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"]},
+        )
+        self.assertEqual(self.run_cli("--config", path).returncode, 0)
+        self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY, GUARD]})
+        self.assertEqual(self.run_cli("--config", path, "--check").returncode, 0)
+        self.assertEqual(self.run_cli("--config", path, "--uninstall").returncode, 0)
+        self.assertEqual(self.read(path), {})
+
+    def test_a_refusal_says_what_to_do_in_each_mode(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, '{\n  // a comment\n  "plugin": []\n}\n')
+        install = self.run_cli("--config", path)
+        self.assertIn("Add these", install.stderr)
+        uninstall = self.run_cli("--config", path, "--uninstall")
+        self.assertEqual(uninstall.returncode, 2)
+        self.assertIn("Remove sharpen's entries", uninstall.stderr)
+        self.assertNotIn("Add these", uninstall.stderr)
+        self.assertNotIn(json.dumps(SDLC), uninstall.stderr)
+        check = self.run_cli("--config", path, "--check")
+        self.assertEqual(check.returncode, 2)
+        self.assertIn("Look for these", check.stderr)
+        self.assertIn(json.dumps(SDLC), check.stderr)
+
     def test_check_names_what_is_missing(self):
         path = os.path.join(self.dir, "opencode.json")
         self.write(path, {"plugin": [SDLC]})
