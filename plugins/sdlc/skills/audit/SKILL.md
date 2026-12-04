@@ -287,7 +287,7 @@ Severity is `FAIL`, `WARN`, `PASS`, `SKIP` (the check says SKIP), `N/A` (P8-A
 to P8-E when pattern 8 doesn't apply) or `INFO` (P9-B, which is reported, not
 graded). Include every check exactly once, PASS ones too, so a reader can tell
 a pass from a check that never ran; the script refuses a report that leaves one
-out, or that grades P8-A to P8-E when P8 is N/A. Leave out `repo` when there is
+out, or that grades P8-A to P8-E when P8 is N/A or FAIL. Leave out `repo` when there is
 no GitHub remote.
 
 Render it with the script, which checks the ids and severities, sorts by
@@ -301,6 +301,7 @@ JSON
 
 Exit 2 means the JSON is malformed; stderr says which entry. Fix it and run it
 again rather than writing the table by hand.
+<!-- ponytail: --json has no stated output when the script never exits 0; define an error document when a tool (fleet) starts parsing --json instead of halting -->
 
 With `--json`, run the same command with `--format json` instead and print its
 output as your whole answer. It has this shape, which other tools rely on:

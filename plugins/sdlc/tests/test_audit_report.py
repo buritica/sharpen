@@ -86,6 +86,15 @@ class ValidateTest(unittest.TestCase):
         doc = audit_report.validate(full(*na))
         self.assertEqual(doc["summary"]["N/A"], 6)
 
+    def test_p8_fail_with_every_subcheck_na_is_accepted(self):
+        subs = [
+            {"check": c, "severity": "N/A", "finding": "no deploy workflow to grade"}
+            for c in audit_report.P8_SUBCHECKS
+        ]
+        p8 = {"check": "P8", "severity": "FAIL", "finding": "Dockerfile, no deploy"}
+        doc = audit_report.validate(full(p8, *subs))
+        self.assertEqual((doc["summary"]["FAIL"], doc["summary"]["N/A"]), (1, 5))
+
     def test_rejects_malformed_input(self):
         ok = {"check": "P4", "severity": "PASS", "finding": "x"}
         complete = full()["findings"]
@@ -102,6 +111,7 @@ class ValidateTest(unittest.TestCase):
             "empty": {"findings": []},
             "missing a check": {"findings": complete[:-1]},
             "graded sub-check under N/A P8": full(p8_na),
+            "graded sub-check under FAIL P8": full(dict(p8_na, severity="FAIL")),
         }
         for name, data in cases.items():
             with self.subTest(name), self.assertRaises(ValueError):

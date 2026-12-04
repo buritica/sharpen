@@ -18,12 +18,13 @@ the `**P…:**` checks in commands/audit.md (a test keeps the two in step).
     audit_report.py [FILE] --format json|markdown
 
 Every check in CHECKS must be reported exactly once, so a reader can tell a
-pass from a check that never ran. When P8 is N/A (no deploy pipeline), P8-A to
-P8-E must be N/A too.
+pass from a check that never ran. When P8 is N/A (no runtime) or FAIL (a
+runtime with no deploy workflow), there is nothing to grade, so P8-A to P8-E
+must be N/A too.
 
 Exit 0 with the rendered output, 2 with a reason on stderr when the input is
 malformed: an unknown check, a bad severity, a check reported twice or not at
-all, or a graded P8 sub-check under an N/A P8.
+all, or a graded P8 sub-check under an N/A or FAIL P8.
 """
 
 import argparse
@@ -113,10 +114,12 @@ def validate(data):
     if missing:
         raise ValueError(f"findings: missing checks {', '.join(missing)}")
     by_check = {f["check"]: f["severity"] for f in out}
-    if by_check["P8"] == "N/A":
+    if by_check["P8"] in ("N/A", "FAIL"):
         graded = [c for c in P8_SUBCHECKS if by_check[c] != "N/A"]
         if graded:
-            raise ValueError(f"P8 is N/A, so {', '.join(graded)} must be N/A too")
+            raise ValueError(
+                f"P8 is {by_check['P8']}, so {', '.join(graded)} must be N/A too"
+            )
 
     out.sort(key=lambda f: (_ORDER[f["severity"]], _CHECK_ORDER[f["check"]]))
     summary = {s: 0 for s in SEVERITIES}
