@@ -112,7 +112,8 @@ Each dimension's instructions:
 Build each dimension's prompt from: the persona line for the chosen level, the
 literal `$WT` path (resolved, with `--scope` applied) in place of `[WT_PATH]`,
 the Phase 1 repo map, the dimension file's text, and the finding contract
-below. A separate subagent does not inherit this session's shell variables, so
+below. Each aspect (or angle) the file lists runs as its own pass, so findings
+from one don't colour how the next is judged. A separate subagent does not inherit this session's shell variables, so
 check each built prompt for a literal `[WT_PATH]` before it runs.
 
 **If your harness supports spawning independent subagents** (a task/agent
@@ -137,6 +138,7 @@ survey composable and the downstream plan executable:
 - **severity** — 🚨 Critical / ⚠️ Serious / 🤔 Questionable.
 - **fact vs judgment** — label which. "No error handling: client.ts:142" is a
   fact; "this module's responsibilities feel unclear" is a judgment.
+- **aspect** — which of the dimension's aspects (or angles) found it.
 
 A dimension's sub-agent that errors or returns nothing is **not silently
 dropped**. Record its status (ok / failed / skipped) — a failed dimension lowers

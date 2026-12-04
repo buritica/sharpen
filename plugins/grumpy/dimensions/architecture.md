@@ -1,12 +1,7 @@
 # Survey dimension: architecture
 
-`/grumpy:survey` reads this file in Phase 2. It is not a command. The survey
-gives you the persona for its `--level`, the path to explore (`[WT_PATH]`,
-narrowed by `--scope`) and its Phase 1 repo map. Run each aspect below as its
-own pass over that path, so findings from one aspect don't colour how you judge
-the next, and return every finding in the survey's finding contract (what,
-where, why, severity 🚨/⚠️/🤔, fact or judgment), tagged with its aspect. If the
-survey asked for some aspects only, run those.
+`/grumpy:survey` reads this file in Phase 2; it is not a command. Run each
+aspect below as its own pass over `[WT_PATH]`.
 
 ## structure
 

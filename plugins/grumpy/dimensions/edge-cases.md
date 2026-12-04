@@ -1,12 +1,7 @@
 # Survey dimension: edge-cases
 
-`/grumpy:survey` reads this file in Phase 2. It is not a command. The survey
-gives you the persona for its `--level`, the path to explore (`[WT_PATH]`,
-narrowed by `--scope`) and its Phase 1 repo map. Run each angle below as its
-own pass over that path, so findings from one angle don't colour how you judge
-the next, and return every finding in the survey's finding contract (what,
-where, why, severity 🚨/⚠️/🤔, fact or judgment), tagged with its angle. If the
-survey asked for some angles only, run those.
+`/grumpy:survey` reads this file in Phase 2; it is not a command. Run each
+angle below as its own pass over `[WT_PATH]`.
 
 This is a whole-project pass, so you cannot read every line. Start at the
 boundaries, where the real world gets in: entry points, request handlers,
