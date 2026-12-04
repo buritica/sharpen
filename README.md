@@ -70,6 +70,8 @@ CI does a different job. `/sdlc:init` scaffolds your pipeline with one required 
 
 [`templates/spec.md`](plugins/sdlc/templates/spec.md) says what a pipeline must do, never how to lint Python or where to deploy. Each command reads your repo and derives the answer, researching the toolchain when it doesn't recognize your stack. The files under `templates/examples/` are one worked instance, not something to copy — template-shaped tooling has to name something concrete, so it only ever fits repos shaped like the author's.
 
+`/sdlc:secrets` is the deliberate exception. It is opinionated: 1Password is its one backend, with a vault and a read-only service account per tier, because "whatever fits your repo" is how a token ends up in a chat log. It opens with the rules it enforces (only references in the repo, chat and logs; one read-only credential per tier; a token is stored the moment it prints; tokens expire), and it carries no one person's setup: the account comes from whoever runs it, and the vault names and paths are defaults.
+
 ## Cross-host, not just Claude Code
 
 `sdlc` and `grumpy`'s commands are written host-neutral on purpose — "spawn a subagent if your harness supports it," never a hardcoded Claude tool call. Every command also ships a generated `SKILL.md`, the shared format Codex CLI, Gemini CLI, Cursor, and Copilot all read.

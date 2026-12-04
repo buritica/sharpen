@@ -135,7 +135,7 @@ Breaking changes: append `!` after type/scope or add `BREAKING CHANGE:` footer.
 ## CI
 
 Pull-request CI runs on GitHub Actions. See `.github/workflows/ci.yml`.
-Secrets are injected via 1Password Environments — see `.env.op` for the template.
+Secrets are injected from 1Password (one vault per tier); see `.env.op` for the template.
 
 ## Deployment
 
@@ -215,7 +215,7 @@ cat "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/templates/env.op.example"
 Write `.env.op` adapting the template for this repo. The key convention is:
 
 ```
-# 1Password Environments — one file, all tiers.
+# 1Password references, one file for all tiers. References only, never values.
 # Inject: APP_ENV=<repo-name>-ci op inject -i .env.op -o .env
 # See /sdlc:secrets for full setup.
 
@@ -234,8 +234,8 @@ specific vars (e.g. for `fly`: `FLY_API_TOKEN=op://$APP_ENV/fly/api-token`; for
 `VERCEL_TOKEN=op://$APP_ENV/vercel/token`).
 
 All secrets use the `op://$APP_ENV/...` reference pattern — never plaintext values.
-Remind the user to run `/sdlc:secrets` to create the matching 1Password Environments
-and service accounts.
+Remind the user to run `/sdlc:secrets` to create the matching 1Password vaults
+and read-only service accounts.
 
 ---
 
@@ -313,7 +313,7 @@ Print a table of every file created, skipped, or delegated:
 Then print the **next steps** checklist:
 
 1. Fill in the `<!-- … -->` placeholders in `README.md`.
-2. Run `/sdlc:secrets` to create 1Password Environments + service accounts and
+2. Run `/sdlc:secrets` to create the 1Password vaults and read-only service accounts and
    populate `.env.op` with real item references.
 3. Push a branch and open a PR — the new `ci.yml` runs on it.
 4. Enable required checks in repo settings (Settings → Branches → protection rule).

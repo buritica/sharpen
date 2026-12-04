@@ -1,39 +1,36 @@
-# sdlc UPDATE — v4.27.0
+# sdlc UPDATE — v4.28.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.27.0 — a hook that can't run never blocks, on any host
+## New in 4.28.0 — `/sdlc:secrets` states its rules and carries no one setup
 
-pi and OpenCode now follow Claude Code's contract for the hook scripts: only exit 2 is a
-denial. If `python3` is missing, a script crashes, or it runs past its timeout, the call
-goes ahead with a `[sharpen]` notice that it was not checked. Before this, pi blocked on any
-non-zero exit, so one broken script stopped every shell call in the session.
+`/sdlc:secrets` stays opinionated (1Password, a vault and a read-only service account per
+tier) and now says so up front. It opens with the four rules it enforces: only `op://`
+references in the repo, the chat and logs; one read-only credential per tier; a token is
+stored the moment it prints; tokens expire.
 
-- **Timeouts on pi and OpenCode.** Each script gets the timeout `hooks/hooks.json` gives
-  Claude Code, read from that file, and is killed when it runs over, together with any
-  `git` it started. Before, a hung script hung the call. The verdict comes from the
-  script's exit, so a child it leaves running can't turn a deny into a timeout.
-- **On pi the notice reaches the model too**, appended to the tool result, as well as the
-  user through `ctx.ui.notify`, so a headless session sees it. The tool's own
-  `structuredContent` (an MCP PR tool's URL and number) is kept.
-- **Session start and the end-of-turn receipt sweep say when they can't run**: through
-  `ctx.ui.notify` on pi, and as a `[sharpen]` stderr line on OpenCode.
-- **Auto-init's messages follow Claude Code's PostToolUse rules.** Its exit-2 notice (the
-  cycle-armed message, or a commit that left the branch ungated) is appended to the tool
-  result on pi, where a headless model used to miss it, and to the output on OpenCode. Its
-  exit-0 stderr, which Claude Code keeps in the debug log, is no longer shown.
-- **Failing open is a trade-off.** A bug that makes `enforce-sdlc-gates.py` throw turns PR
-  gating off on every host, with the notice as its only trace. Where that matters, set
-  `git config sharpen.prePush block`: the pre-push hook only warns by default.
-- **sdlc-guardrails 1.6.0** carries the same runner. Nothing to do on any host.
-  `docs/hosts.md`, "When a hook can't run", has the table.
+- **The 1Password account comes from whoever runs it.** `--account`, or the signed-in `op`
+  session (`op account list`); with several accounts it asks. The prod bootstrap template
+  has a fourth placeholder, `{{account}}` (or `BOOTSTRAP_OP_ACCOUNT` at run time), and refuses to run
+  until it is filled. It no longer assumes `my.1password.com`, which only fits an individual
+  or family account.
+- **The dev vault and token path are defaults.** `dev` and `~/.config/op/dev-token` are
+  stated as defaults; the template reads `DEV_TOKEN_PATH`.
+- **The dev service account is read-only by default.** Granting it `write_items` is now a
+  stated exception, not the default.
+- **Neutral examples**, and the "1Password Environments" wording is gone from the README,
+  `/sdlc:init`, `/sdlc:new` and the pipeline spec: the scoping unit has always been a vault.
+- **If you scaffolded `bootstrap-<repo>-prod-tier.sh` before,** nothing breaks: your copy
+  keeps its hardcoded account. To pick up the new guard, add
+  `ACCOUNT="${BOOTSTRAP_OP_ACCOUNT:-"<your sign-in address>"}"` and `ACCOUNT` to the placeholder loop,
+  or regenerate it with `--scaffold-prod`.
 
 ## Coming from 4.13 or earlier
 
-Fourteen releases (4.14 to 4.27) ship together. In upgrade order, what each one asks of an existing repo
+Fifteen releases (4.14 to 4.28) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -62,9 +59,10 @@ Fourteen releases (4.14 to 4.27) ship together. In upgrade order, what each one 
   Nothing to do.
 - **4.25 — OpenCode support.** Nothing to do outside OpenCode.
 - **4.26 — `install-opencode.py`.** Nothing to do outside OpenCode.
-- **4.27 — a hook that can't run never blocks** (above). Nothing to do.
+- **4.27 — a hook that can't run never blocks**. Nothing to do.
+- **4.28 — `/sdlc:secrets` leads with its rules** (above). Nothing to do; see the note on a scaffolded prod script.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.27 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.28 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

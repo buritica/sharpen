@@ -265,17 +265,17 @@ secrets in a file.
 
 Two surfaces this repo likely needs:
 
-- **Dev workstation** — for `mise run setup` / `workon <repo>`. Single shared
-  `dev` vault, one item per repo (`op://dev/<repo>/<field>`), kebab-case
-  fields, resolved via `~/.config/op/dev-token` (placed by whatever provisions
-  your workstations). If the repo doesn't already have a `mise.toml` with a
-  `setup` task, the dev-tier section of `/sdlc:secrets` shows the canonical
-  shape.
-- **CI** — Environment `<repo>-ci`, read-only SA, GitHub secret
+- **Dev workstation** — for the repo's setup entrypoint. One shared dev vault
+  (default name `dev`), one item per repo (`op://dev/<repo>/<field>`),
+  kebab-case fields, resolved with a read-only dev token file (default
+  `~/.config/op/dev-token`, placed by whatever provisions your
+  workstations). If the repo has no setup entrypoint yet, the dev-tier section
+  of `/sdlc:secrets` shows the shape to port.
+- **CI** — vault `<repo>-ci`, read-only SA, GitHub secret
   `OP_SERVICE_ACCOUNT_TOKEN`, injected via `1password/load-secrets-action`.
 
 See the **Naming convention** table at the top of `/sdlc:secrets` — same shape
-across all tiers (env → vault/Environment, repo → item, secret → field; env
+across all tiers (env → vault, repo → item, secret → field; env
 never in the field name).
 
 ## 9. Deploy workflow (pattern 8 — only if the repo ships something)

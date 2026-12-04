@@ -209,7 +209,7 @@ dependency PRs (e.g. `npm`, `pip`, `gomod`, `cargo`).
 
 ## 7. Secrets (universal)
 
-Handled by `/sdlc:secrets` — 1Password Environments, one read-only service
+Handled by `/sdlc:secrets`: 1Password, one vault and one read-only service
 account per tier. Independent of language.
 
 ## 8. Deploy (only when the repo ships something)
@@ -281,7 +281,7 @@ the documented path.
    re-verify *also* fails, emit an explicit error annotation demanding a human.
    That is the one state where someone must be woken up.
 5. **Prod-tier secrets, never the CI tier.** The deploy job reads the prod
-   Environment's read-only service account (pattern 7) — never the token CI uses.
+   tier's read-only service account (pattern 7) — never the token CI uses.
    On a platform-managed runtime this requires the job to **name the environment**
    (`environment: production`); without that key the job silently resolves the
    *repo-scoped CI token* of the same name instead, the deploy appears to work,
