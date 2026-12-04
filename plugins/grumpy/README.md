@@ -417,6 +417,10 @@ examples, simplify's policy tables, fix's deferral, issue-filing and failed-fix
 procedures) in hand-written `skills/<name>/references/<topic>.md` files, which the
 command body points to with `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/<name>/references/…`
 and reads on demand. Generation writes only `SKILL.md`; edit a reference file directly.
+A skill installed on its own (copied into another host's skills folder, say) needs its
+`references/` folder next to `SKILL.md`. Without it the skill still runs, in the reduced
+mode its body describes (`fix`, for example, then defers nothing, files nothing and
+retries no failed finding), and names the file it could not read.
 
 ### pi (coding agent)
 

@@ -18,7 +18,8 @@ Checks, per plugin listed in .claude-plugin/marketplace.json:
     same-directory sibling — this repo's hook scripts are pure stdlib by
     convention, so anything else means a script survived a sibling's deletion)
 
-  - every plugin path in commands/*.md and skills/*/SKILL.md is spelled
+  - every plugin path in commands/*.md, skills/*/SKILL.md and
+    skills/*/references/*.md is spelled
     `${<PLUGIN>_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` with the plugin's own
     prefix: never a bare or unbraced `$CLAUDE_PLUGIN_ROOT` (empty in Claude
     Code's agent shell) and never another plugin's variable (see
@@ -286,6 +287,24 @@ def plugin_root_problems(text, name):
     return sorted(set(problems))
 
 
+def _skill_reference_files(skills_dir):
+    """Every hand-written skills/<name>/references/*.md under `skills_dir`.
+    Unlike SKILL.md these are not generated, so the checks that skip generated
+    files must still read them."""
+    paths = []
+    if not os.path.isdir(skills_dir):
+        return paths
+    for skill in sorted(os.listdir(skills_dir)):
+        refs = os.path.join(skills_dir, skill, "references")
+        if os.path.isdir(refs):
+            paths.extend(
+                os.path.join(refs, fn)
+                for fn in sorted(os.listdir(refs))
+                if fn.endswith(".md") and os.path.isfile(os.path.join(refs, fn))
+            )
+    return paths
+
+
 def check_plugin_roots(plugin_dir, name):
     paths = []
     for sub_dir, pattern in (("commands", None), ("skills", "SKILL.md")):
@@ -296,6 +315,7 @@ def check_plugin_roots(plugin_dir, name):
             for fn in sorted(files):
                 if (pattern and fn == pattern) or (not pattern and fn.endswith(".md")):
                     paths.append(os.path.join(dirpath, fn))
+    paths.extend(_skill_reference_files(os.path.join(plugin_dir, "skills")))
     for path in sorted(paths):
         try:
             with open(path, encoding="utf-8") as f:
@@ -389,7 +409,8 @@ def check_hosts_matrix():
 # normalized sentence (code spans cut to a space, link text only, emphasis
 # stripped, whitespace collapsed): copy it from the error message, not the
 # Markdown source. Not scanned: history (CHANGELOG.md,
-# UPDATE.md), any `skills/` directory (generated SKILL.md files), `tests/`
+# UPDATE.md), any `skills/` directory (generated SKILL.md files) apart from
+# its hand-written `skills/<name>/references/*.md`, which are scanned, `tests/`
 # under plugins/ (bench fixtures), and hidden directories (.git, .sharpen,
 # .claude, a .venv). scripts/tests/ is scanned.
 # ponytail: fragments kept here, far from the docs, fail CI twice on a copy edit; move to an inline <!-- host-subset --> marker beside the sentence if this list passes 15 entries or a docs PR fails on a stale fragment twice
@@ -575,10 +596,20 @@ def host_list_problems(sentences, native):
 
 def _doc_files():
     """([(repo-relative path, text)], directories skipped) for the Markdown
-    files the host-list check scans: skips history, generated SKILL.md files,
-    plugin tests and hidden directories. Undecodable bytes are replaced, not
-    raised, so a stray non-UTF-8 file can't crash the whole check."""
+    files the host-list check scans: skips history, generated SKILL.md files
+    (but reads each skill's hand-written references/*.md), plugin tests and
+    hidden directories. Undecodable bytes are replaced, not raised, so a
+    stray non-UTF-8 file can't crash the whole check."""
     files, skipped = [], 0
+
+    def read(path):
+        rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                files.append((rel, f.read()))
+        except OSError as e:
+            err("{}: {}".format(rel, e))
+
     for dirpath, dirnames, filenames in os.walk(ROOT):
         rel_dir = os.path.relpath(dirpath, ROOT).replace(os.sep, "/")
         in_plugins = rel_dir.startswith("plugins")
@@ -590,16 +621,13 @@ def _doc_files():
             and not (d == "tests" and in_plugins)
         )
         skipped += len(dirnames) - len(kept)
+        if "skills" in dirnames and "skills" not in kept:
+            for path in _skill_reference_files(os.path.join(dirpath, "skills")):
+                read(path)
         dirnames[:] = kept
         for fn in sorted(filenames):
             if fn.endswith(".md") and fn not in HOST_LIST_SKIP_FILES:
-                path = os.path.join(dirpath, fn)
-                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-                try:
-                    with open(path, encoding="utf-8", errors="replace") as f:
-                        files.append((rel, f.read()))
-                except OSError as e:
-                    err("{}: {}".format(rel, e))
+                read(os.path.join(dirpath, fn))
     return files, skipped
 
 

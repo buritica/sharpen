@@ -17,7 +17,9 @@ read, never fill it in from memory. The persona, level table, finding contract, 
 receipt steps, gate decisions and everything every run executes stay in the body, and
 nothing `oneshot_prompts.py` extracts moved, so the no-agent prompts are unchanged.
 `scripts/check-marketplace.py` now fails when a command cites a
-`skills/<name>/references/<file>.md` that doesn't exist.
+`skills/<name>/references/<file>.md` that doesn't exist, and its plugin-root spelling and
+host-list checks now read `skills/*/references/*.md` too (they skipped all of `skills/`
+before, on the assumption that everything there was generated).
 
 | Command | Reference file | What moved there |
 |---|---|---|
