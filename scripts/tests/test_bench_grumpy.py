@@ -1096,9 +1096,38 @@ class FixtureTest(unittest.TestCase):
             {"acceptable": [{"id": "a"}]},
             {"acceptable": [{"id": "b", "max_severity": "HIGH"}]},
             {"passes": ["reveiw"]},
+            {"holdout": "yes"},
         ):
             with self.assertRaises(ValueError, msg=change):
                 bench.validate_key(dict(good, **change))
+
+    def test_found_by_must_be_bench(self):
+        good = {"acceptable": [], "expect_absent": [], "passes": ["review"]}
+        bench.validate_key(
+            dict(good, planted=[{"id": "a", "severity": "WARN", "found_by": "bench"}])
+        )
+        for value in ("Bench", "bnech", True, None):
+            planted = [{"id": "a", "severity": "WARN", "found_by": value}]
+            with self.subTest(value), self.assertRaises(ValueError) as cm:
+                bench.validate_key(dict(good, planted=planted))
+            self.assertIn(f"a found_by {value!r}", str(cm.exception))
+        with self.assertRaises(ValueError):
+            bench.validate_key(
+                dict(good, planted=[], acceptable=[{"id": "b", "found_by": "me"}])
+            )
+
+    def test_keys_changed_during_a_run_are_named_and_rehashed(self):
+        with tempfile.TemporaryDirectory() as d:
+            for case in ("a", "b"):
+                os.makedirs(os.path.join(d, case))
+                with open(os.path.join(d, case, "key.json"), "w") as f:
+                    f.write("{}")
+            meta = {"key_hashes": {c: bench.key_hash(c, d) for c in ("a", "b")}}
+            self.assertEqual(bench._keys_changed(dict(meta), d), [])
+            with open(os.path.join(d, "b", "key.json"), "w") as f:
+                f.write('{"planted": []}')
+            self.assertEqual(bench._keys_changed(meta, d), ["b"])
+            self.assertEqual(meta["key_hashes"]["b"], bench.key_hash("b", d))
 
     def test_cli_version_of_a_missing_binary_is_none(self):
         self.assertIsNone(bench.cli_version("definitely-not-a-binary-xyz"))
@@ -1202,6 +1231,9 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(code, 0, stdout)
         run_dir, results = self.results(out)
         self.assertEqual(results["host"], "codex")
+        self.assertEqual(results["cases"], "billing-planted")
+        self.assertIsNone(results["split"])
+        self.assertNotIn("keys_changed_during_run", results)
         self.assertFalse(results["flags_verified"])
         self.assertEqual(len(results["runs"]), 2)
         self.assertEqual(results["runs"][0]["score"]["hits"], ["undefined-formatter"])
@@ -1985,6 +2017,21 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(
             bench._run_id(args, None, stamp), "S-claude-opus+sonnet-inline"
         )
+
+    def test_run_id_names_a_split(self):
+        ns = argparse.Namespace
+        for cases, suffix in (
+            ("climb", "-climb"),
+            ("holdout", "-holdout"),
+            ("billing-planted", ""),
+            (None, ""),
+        ):
+            args = ns(host="claude", model=None, mode=None, cases=cases)
+            with self.subTest(cases):
+                self.assertEqual(
+                    bench._run_id(args, None, "S"), "S-claude-default" + suffix
+                )
+                self.assertEqual(bench._named_split(args), suffix[1:] or None)
 
     def test_variants_that_share_a_log_name_are_refused(self):
         for model in ("claude-opus,claude_opus", "Opus,opus", "x/y,x_y"):
