@@ -145,6 +145,12 @@ interactive gate-confirmation replication, and the pi-only gaps (no `Skill` tool
 gates record from grumpy receipts via `--verify` and the `agent_end` sweep; flat skill names →
 the sdlc/grumpy `audit` collision).
 
+Every adapter runs the scripts through `extensions/lib/run-hook.ts`, one file copied into sdlc
+and sdlc-guardrails (`scripts/tests/pi/extensions.test.mjs` fails when the copies differ). It
+owns the contract every host shares: only exit 2 denies, and a script that can't run, crashes
+or passes its `hooks/hooks.json` timeout lets the call through with a notice (`docs/hosts.md`,
+"When a hook can't run").
+
 When a hook script changes, the pi extension needs no change (it only names the script); when a
 plugin's version bumps, its `package.json` must bump too, and the top-level bundle `package.json`
 carries sdlc's version, so it moves whenever sdlc does. `scripts/check-marketplace.py` enforces

@@ -6,9 +6,9 @@
  * itself honors). This plugin runs it from `tool.execute.before` on bash and
  * throws on a deny (exit 2), which skips the call and gives the model the
  * reason. There is no interactive override, as with sdlc's OpenCode gate: a
- * background agent has nobody to ask. A guard that can't run (no `python3`)
- * doesn't block, as on Claude Code: `tool.execute.after` appends a notice that
- * the commit was not checked.
+ * background agent has nobody to ask. A guard that can't give a verdict (no
+ * `python3`, a crash, a timeout) doesn't block, on any host:
+ * `tool.execute.after` appends a notice that the command was not checked.
  *
  * Exports `GUARDRAILS_PLUGIN_ROOT` to the bash tool so the guard skill's
  * `_guardrails_config.py` calls resolve, and registers the `guard` skill and
@@ -18,10 +18,18 @@
  */
 
 import type { Plugin } from "@opencode-ai/plugin";
-import { PLUGIN_ROOT, runGuard } from "../extensions/lib/run-hook";
+import { PLUGIN_ROOT, denyReason, notChecked, runHook } from "../extensions/lib/run-hook";
 import { registerSkills } from "./lib/skills";
 
 process.env.GUARDRAILS_PLUGIN_ROOT = PLUGIN_ROOT;
+
+const GUARD = "_block-main-commits.py";
+const guardPayload = (command: string, cwd: string) => ({
+  hook_event_name: "PreToolUse",
+  tool_name: "Bash",
+  tool_input: { command },
+  cwd,
+});
 
 export const SharpenGuardrails: Plugin = async ({ directory }) => {
   // Calls the guard could not check, keyed by callID, with why.
@@ -37,15 +45,15 @@ export const SharpenGuardrails: Plugin = async ({ directory }) => {
       const command = String(output.args?.command ?? "");
       // Only git commit/push can touch a protected branch; over-matching costs a spawn.
       if (!/\bgit\b/.test(command) || !/(commit|push)\b/.test(command)) return;
-      const { exitCode, reason } = await runGuard(command, directory);
-      if (exitCode === 2) throw new Error(reason.trim() || "Protected-branch commit blocked.");
-      if (exitCode !== 0) unchecked.set(input.callID, `exit ${exitCode}: ${reason.trim() || "no output"}`);
+      const r = await runHook(GUARD, guardPayload(command, directory), directory);
+      if (r.denied) throw new Error(denyReason(r) || "Protected-branch commit blocked.");
+      if (r.failure) unchecked.set(input.callID, notChecked(GUARD, r));
     },
     "tool.execute.after": async (input, output) => {
-      const why = unchecked.get(input.callID);
-      if (!why) return;
+      const note = unchecked.get(input.callID);
+      if (!note) return;
       unchecked.delete(input.callID);
-      output.output = `${output.output ?? ""}\n\n[sharpen] the main-branch guard could not run (${why}), so this command was not checked.`;
+      output.output = `${output.output ?? ""}\n\n[sharpen] ${note}`;
     },
   };
 };

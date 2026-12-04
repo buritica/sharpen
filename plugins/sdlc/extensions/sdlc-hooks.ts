@@ -22,6 +22,13 @@
  *                        and the agent_end sweep records any receipt on HEAD
  *                        or an ancestor of it.
  *
+ * Only exit 2 denies. A script that can't give a verdict (no `python3`, a
+ * crash, a timeout) lets the call through with a notice that it was not
+ * checked, the same on every host; `runHook` owns that contract and the
+ * timeouts (docs/hosts.md, "When a hook can't run"). The notice goes to the
+ * user through `ctx.ui.notify` and to the model on the tool's result, since a
+ * headless session has no user to show it to.
+ *
  * The gate confirmation: when a PreToolUse hook denies, Claude shows an
  * interactive modal with the reason and lets a human confirm. pi replicates
  * this with `ctx.ui.confirm`. Only an interactive human in the TUI can
@@ -46,7 +53,7 @@ import type {
   ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { isBashToolResult, isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_ROOT, runHook } from "./lib/run-hook";
+import { PLUGIN_ROOT, notChecked, runHook } from "./lib/run-hook";
 
 // Let SKILL.md `${SDLC_PLUGIN_ROOT:-...}/scripts/...` references run under
 // pi's bash tool (its spawned shells inherit process.env), and declare the host.
@@ -82,7 +89,17 @@ async function gateConfirmation(
 // Same suffix rule as pr_paths._MCP_PR_TOOL (python stays the source of truth).
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
+/** Append `[sharpen]` notes to a tool result's content, for the model to read. */
+function withNotes(content: unknown, notes: string[]) {
+  const text = notes.map((n) => `[sharpen] ${n}`).join("\n\n");
+  return { content: [...(Array.isArray(content) ? content : []), { type: "text", text }] };
+}
+
 export default function (pi: ExtensionAPI) {
+  // Not-checked notices waiting for their call's tool_result, by toolCallId.
+  // ponytail: an entry leaks when a later extension blocks the call, so tool_result never fires; bound the map if one session's blocked calls reach the thousands
+  const held = new Map<string, string[]>();
+
   // SessionStart: write the capability manifest the gate store reads.
   pi.on("session_start", async (_event, ctx) => {
     await runHook("session-start.py", {}, ctx.cwd);
@@ -108,9 +125,10 @@ export default function (pi: ExtensionAPI) {
       cwd: ctx.cwd,
     };
 
+    const notes: string[] = [];
     // enforce-sdlc-gates.py: block an ungated PR on any path.
     const enforce = await runHook("enforce-sdlc-gates.py", payload, ctx.cwd);
-    if (enforce.exitCode !== 0) {
+    if (enforce.denied) {
       return gateConfirmation(
         enforce.stderr,
         "SDLC gate incomplete — block PR?",
@@ -118,12 +136,13 @@ export default function (pi: ExtensionAPI) {
         ctx,
       );
     }
+    if (enforce.failure) notes.push(notChecked("enforce-sdlc-gates.py", enforce));
 
     // block-direct-gate-record.py: block manual stamping of skill-gated gates.
     // Mirror its own cheap pre-filter so we don't spawn python on every Bash call.
     if (bash && /record-gate|auto-record-skill-gate/.test(bash.input.command)) {
       const direct = await runHook("block-direct-gate-record.py", payload, ctx.cwd);
-      if (direct.exitCode !== 0) {
+      if (direct.denied) {
         return gateConfirmation(
           direct.stderr,
           "Direct gate recording blocked",
@@ -131,8 +150,11 @@ export default function (pi: ExtensionAPI) {
           ctx,
         );
       }
+      if (direct.failure) notes.push(notChecked("block-direct-gate-record.py", direct));
     }
 
+    for (const n of notes) ctx.ui.notify(n, "warning");
+    if (notes.length) held.set(event.toolCallId, notes);
     if (enforce.systemMessage) ctx.ui.notify(enforce.systemMessage, "info");
     return;
   });
@@ -150,14 +172,18 @@ export default function (pi: ExtensionAPI) {
   });
 
   // PostToolUse Bash: auto-init a gate cycle on the first commit to a branch.
+  // Also hands the model the not-checked notices tool_call held for this call.
   pi.on("tool_result", async (event, ctx) => {
-    if (!isBashToolResult(event)) return;
+    const notes = held.get(event.toolCallId) ?? [];
+    held.delete(event.toolCallId);
+    const done = () => (notes.length ? withNotes(event.content, notes) : undefined);
+    if (!isBashToolResult(event)) return done();
     const command = event.input.command as string;
     // Conservative pre-filter: never skip a real commit. `git -C <wt> commit`,
     // `git commit`, aliases (`ci`), all match; over-matching only costs a
     // wasted python spawn on a near-commit, under-matching would ship an
     // ungated branch.
-    if (!/\bgit\b/.test(command) || !/commit|\bci\b/.test(command)) return;
+    if (!/\bgit\b/.test(command) || !/commit|\bci\b/.test(command)) return done();
     const out = await runHook(
       "auto-init-gate-cycle.py",
       {
@@ -169,6 +195,13 @@ export default function (pi: ExtensionAPI) {
       },
       ctx.cwd,
     );
-    if (out.stderr.trim()) ctx.ui.notify(out.stderr.trim(), "warning");
+    if (out.failure) {
+      const note = `auto-init-gate-cycle.py could not run (${out.failure}), so no gate cycle was armed.`;
+      ctx.ui.notify(note, "warning");
+      notes.push(note);
+    } else if (out.stderr.trim()) {
+      ctx.ui.notify(out.stderr.trim(), "warning");
+    }
+    return done();
   });
 }

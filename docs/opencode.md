@@ -88,10 +88,12 @@ hooks can't ask for one, and a background agent like Inspect's has nobody to
 ask. A person who wants to skip the gate runs the command themselves.
 
 **A script that can't run doesn't block.** Only exit 2 is a denial, the same
-contract as on Claude Code. If `python3` is missing or a script crashes, the
-call goes ahead and its output gets a `[sharpen]` notice that it was not
-checked. The gate runs on every bash call, so treating a crash as a denial
-would stop the session's shell entirely.
+contract as on Claude Code. If `python3` is missing, or a script crashes or
+runs past its timeout (the one `hooks/hooks.json` gives it), the call goes
+ahead and its output gets a `[sharpen]` notice that it was not checked. The
+gate runs on every bash call, so treating a crash as a denial would stop the
+session's shell entirely. See
+[When a hook can't run](hosts.md#when-a-hook-cant-run).
 
 **Notices go into the tool output.** Claude Code shows a hook's allow-time
 caveat or the "gate cycle armed" notice to the user. A headless OpenCode

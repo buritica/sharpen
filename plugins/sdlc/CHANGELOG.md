@@ -5,6 +5,27 @@ only the latest version (`/sdlc:init` reads it as step 0); an entry moves here o
 release supersedes it. Nothing reads this file programmatically — it exists so past behavior
 changes stay discoverable without bloating either the README or `UPDATE.md`.
 
+## 4.26.0 — an installer for OpenCode and Ramp Inspect
+
+`scripts/install-opencode.py` writes the absolute paths of sharpen's OpenCode plugins
+(4.25.0) into an `opencode.json`, so installing on OpenCode is one command, and a sandbox
+image or setup step, such as Ramp Inspect's, can run it:
+
+```sh
+git clone https://github.com/buritica/sharpen /opt/sharpen && git -C /opt/sharpen checkout <commit>
+python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py
+git config --global sharpen.prePush block
+```
+
+- **Targets:** the user's global config by default, `--project DIR` to commit one with a
+  repo, `--config PATH` for anything else. `--guardrails` adds sdlc-guardrails,
+  `--uninstall` takes sharpen out, `--check` verifies without writing.
+- **Safe to re-run.** Other keys and plugins are kept, entries from another sharpen checkout
+  are replaced, and a file that isn't plain JSON (an `opencode.jsonc` with comments) is
+  never rewritten.
+- **Nothing to do on other hosts.** `docs/opencode.md` has the Inspect recipe and the open
+  questions about Inspect itself. The grumpy benchmark also gains `--host opencode`.
+
 ## 4.25.0 — OpenCode support, for Ramp Inspect
 
 sdlc ships an OpenCode plugin, `opencode/sdlc.ts`. OpenCode is the agent Ramp's Inspect

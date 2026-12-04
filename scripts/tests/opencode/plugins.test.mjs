@@ -251,7 +251,7 @@ test("sdlc: a gate script that can't run lets bash through, and says so", async 
     await h["tool.execute.before"](call("bash", "c9"), bashArgs("gh pr create --fill"));
     await h["tool.execute.after"]({ ...call("bash", "c9"), args: { command: "gh pr create --fill" } }, out);
   });
-  assert.match(out.output, /^ok\n\n\[sharpen\] enforce-sdlc-gates\.py could not run \(exit 1\), so this call was not checked/);
+  assert.match(out.output, /^ok\n\n\[sharpen\] enforce-sdlc-gates\.py could not run \(Error: spawn python3 ENOENT\), so this call was not checked\.$/);
 });
 
 // --- guardrails --------------------------------------------------------------
@@ -273,7 +273,7 @@ test("guardrails: a guard that can't run lets the commit through, and says so", 
     await h["tool.execute.before"](call("bash", "c8"), bashArgs(command));
   });
   await h["tool.execute.after"]({ ...call("bash", "c8"), args: { command } }, out);
-  assert.match(out.output, /^ok\n\n\[sharpen\] the main-branch guard could not run \(exit 1: .*\), so this command was not checked\.$/s);
+  assert.match(out.output, /^ok\n\n\[sharpen\] _block-main-commits\.py could not run \(Error: spawn python3 ENOENT\), so this call was not checked\.$/);
 });
 
 test("guardrails: commit on a feature branch, or an unprotected repo, is allowed", async () => {

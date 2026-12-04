@@ -1,34 +1,28 @@
-# sdlc UPDATE — v4.26.0
+# sdlc UPDATE — v4.27.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## New in 4.26.0 — an installer for OpenCode and Ramp Inspect
+## New in 4.27.0 — a hook that can't run never blocks, on any host
 
-`scripts/install-opencode.py` writes the absolute paths of sharpen's OpenCode plugins
-(4.25.0) into an `opencode.json`, so installing on OpenCode is one command, and a sandbox
-image or setup step, such as Ramp Inspect's, can run it:
+pi and OpenCode now follow Claude Code's contract for the hook scripts: only exit 2 is a
+denial. If `python3` is missing, a script crashes, or it runs past its timeout, the call
+goes ahead with a `[sharpen]` notice that it was not checked. Before this, pi blocked on any
+non-zero exit, so one broken script stopped every shell call in the session.
 
-```sh
-git clone https://github.com/buritica/sharpen /opt/sharpen && git -C /opt/sharpen checkout <commit>
-python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py
-git config --global sharpen.prePush block
-```
-
-- **Targets:** the user's global config by default, `--project DIR` to commit one with a
-  repo, `--config PATH` for anything else. `--guardrails` adds sdlc-guardrails,
-  `--uninstall` takes sharpen out, `--check` verifies without writing.
-- **Safe to re-run.** Other keys and plugins are kept, entries from another sharpen checkout
-  are replaced, and a file that isn't plain JSON (an `opencode.jsonc` with comments) is
-  never rewritten.
-- **Nothing to do on other hosts.** `docs/opencode.md` has the Inspect recipe and the open
-  questions about Inspect itself. The grumpy benchmark also gains `--host opencode`.
+- **Timeouts on pi and OpenCode.** Each script gets the timeout `hooks/hooks.json` gives
+  Claude Code, read from that file, and is killed when it runs over. Before, a hung script
+  hung the call.
+- **On pi the notice reaches the model too**, appended to the tool result, as well as the
+  user through `ctx.ui.notify`, so a headless session sees it.
+- **sdlc-guardrails 1.6.0** carries the same runner. Nothing to do on any host.
+  `docs/hosts.md`, "When a hook can't run", has the table.
 
 ## Coming from 4.13 or earlier
 
-Thirteen releases (4.14 to 4.26) ship together. In upgrade order, what each one asks of an existing repo
+Fourteen releases (4.14 to 4.27) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -56,9 +50,10 @@ Thirteen releases (4.14 to 4.26) ship together. In upgrade order, what each one 
 - **4.24 — a restack that resolved a conflict can carry** with `--carry --reason`.
   Nothing to do.
 - **4.25 — OpenCode support.** Nothing to do outside OpenCode.
-- **4.26 — `install-opencode.py`** (above). Nothing to do outside OpenCode.
+- **4.26 — `install-opencode.py`.** Nothing to do outside OpenCode.
+- **4.27 — a hook that can't run never blocks** (above). Nothing to do.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.26 with an older grumpy still records
+Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.27 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

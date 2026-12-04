@@ -13,7 +13,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +21,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const SDLC_EXT = join(ROOT, "plugins", "sdlc", "extensions", "sdlc-hooks.ts");
 const GUARD_EXT = join(ROOT, "plugins", "sdlc-guardrails", "extensions", "guardrails-hooks.ts");
+const RUN_HOOK = join(ROOT, "plugins", "sdlc", "extensions", "lib", "run-hook.ts");
+const GUARD_RUN_HOOK = join(ROOT, "plugins", "sdlc-guardrails", "extensions", "lib", "run-hook.ts");
 const RECORD = join(ROOT, "plugins", "sdlc", "scripts", "record-gate.py");
 const GUARD_CONFIG = join(ROOT, "plugins", "sdlc-guardrails", "hooks", "_guardrails_config.py");
 const MAIN = "ma" + "in"; // split so the guardrails hook never sees a literal
@@ -78,10 +80,42 @@ function ctx(cwd, { ui = false, confirm = false } = {}) {
   };
 }
 
-const bash = (command) => ({ toolName: "bash", input: { command } });
+const bash = (command, toolCallId = "t1") => ({ toolName: "bash", toolCallId, input: { command } });
+
+/**
+ * Run `fn` with a fake `python3` first on PATH: it reads stdin, then runs
+ * `body` (shell). Every hook the extensions spawn gets it instead.
+ */
+async function withFakePython(body, fn) {
+  const dir = tmp("pi-fakepy-");
+  writeFileSync(join(dir, "python3"), `#!/bin/sh\ncat >/dev/null\n${body}\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${dir}:${path}`;
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+/** Run `fn` with no `python3` on PATH, so every hook spawn fails. */
+async function withoutPython(fn) {
+  const path = process.env.PATH;
+  process.env.PATH = tmp("pi-nopy-");
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = path;
+  }
+}
+
+/** The text a tool_result patch hands the model. */
+const resultText = (patch) => (patch?.content ?? []).map((c) => c.text).join("\n");
 
 let sdlc;
 let guard;
+let hook; // plugins/sdlc/extensions/lib/run-hook.ts
+let guardHook; // the sdlc-guardrails copy
 // One gate store for the whole file, and the store is keyed by branch name
 // only, not by repo. Every test that touches it uses its own feature/<letter>
 // branch so one test's cycle can't leak into another's decision.
@@ -103,10 +137,79 @@ before(async () => {
   (await import(pathToFileURL(SDLC_EXT).href)).default(sdlc);
   guard = fakePi();
   (await import(pathToFileURL(GUARD_EXT).href)).default(guard);
+  hook = await import(pathToFileURL(RUN_HOOK).href);
+  guardHook = await import(pathToFileURL(GUARD_RUN_HOOK).href);
 });
 
 after(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+
+// --- run-hook.ts: the contract every adapter shares ---------------------------
+
+test("run-hook: the runner is the same file in every plugin that has one", () => {
+  assert.equal(readFileSync(GUARD_RUN_HOOK, "utf8"), readFileSync(RUN_HOOK, "utf8"));
+});
+
+test("run-hook: only exit 2 denies", async () => {
+  const cwd = tmp("pi-rh-");
+  const deny = await withFakePython("echo nope >&2; exit 2", () =>
+    hook.runHook("enforce-sdlc-gates.py", {}, cwd),
+  );
+  assert.equal(deny.denied, true);
+  assert.equal(deny.failure, undefined);
+  assert.equal(hook.denyReason(deny), "nope");
+
+  const allow = await withFakePython("exit 0", () => hook.runHook("enforce-sdlc-gates.py", {}, cwd));
+  assert.equal(allow.denied, false);
+  assert.equal(allow.failure, undefined);
+
+  const crash = await withFakePython("echo Traceback >&2; echo 'boom' >&2; exit 1", () =>
+    hook.runHook("enforce-sdlc-gates.py", {}, cwd),
+  );
+  assert.equal(crash.denied, false);
+  assert.equal(crash.failure, "exit 1: boom");
+  assert.equal(
+    hook.notChecked("enforce-sdlc-gates.py", crash),
+    "enforce-sdlc-gates.py could not run (exit 1: boom), so this call was not checked.",
+  );
+});
+
+test("run-hook: no python3 and a missing script allow, with a reason", async () => {
+  const cwd = tmp("pi-rh-");
+  const nopy = await withoutPython(() => hook.runHook("enforce-sdlc-gates.py", {}, cwd));
+  assert.equal(nopy.denied, false);
+  assert.match(nopy.failure, /ENOENT/);
+  // `python3 missing.py` exits 2 on its own, which must not read as a denial.
+  const missing = await hook.runHook("no-such-hook.py", {}, cwd);
+  assert.equal(missing.denied, false);
+  assert.equal(missing.failure, "script not found");
+});
+
+test("run-hook: a hung script is killed at its timeout and allows", async () => {
+  const cwd = tmp("pi-rh-");
+  const started = Date.now();
+  const r = await withFakePython("exec sleep 30", () =>
+    hook.runHook("enforce-sdlc-gates.py", {}, cwd, 300),
+  );
+  assert.ok(Date.now() - started < 5000, "runHook waited past its timeout");
+  assert.equal(r.denied, false);
+  assert.equal(r.failure, "timed out after 0.3s");
+});
+
+test("run-hook: timeouts come from each plugin's hooks.json", () => {
+  const timeouts = (root) => {
+    const out = {};
+    for (const groups of Object.values(JSON.parse(readFileSync(join(root, "hooks", "hooks.json"), "utf8")).hooks)) {
+      for (const g of groups) for (const h of g.hooks) out[/([\w-]+\.py)/.exec(h.command)[1]] = h.timeout;
+    }
+    return out;
+  };
+  const sdlcTimeouts = timeouts(join(ROOT, "plugins", "sdlc"));
+  assert.ok(Object.keys(sdlcTimeouts).length >= 5);
+  for (const [script, secs] of Object.entries(sdlcTimeouts)) assert.equal(hook.timeoutFor(script), secs, script);
+  assert.equal(guardHook.timeoutFor("_block-main-commits.py"), 5);
+  assert.equal(hook.timeoutFor("not-in-hooks-json.py"), hook.DEFAULT_TIMEOUT_S);
 });
 
 // --- sdlc-hooks.ts ----------------------------------------------------------
@@ -168,6 +271,35 @@ test("sdlc: in the TUI a human can override or uphold the block", async () => {
   assert.equal(r?.block, true);
 });
 
+test("sdlc: a gate script that can't run lets the call through, and says so", async () => {
+  const repo = makeRepo("feature/nopy");
+  execFileSync("python3", [RECORD, "--init", "tiny"], { cwd: repo, env: process.env });
+  for (const [label, run] of [
+    ["no python3", withoutPython],
+    ["a crash", (fn) => withFakePython("exit 1", fn)],
+  ]) {
+    const c = ctx(repo);
+    const r = await run(() => sdlc.handlers.get("tool_call")(bash("gh pr create --fill", "t9"), c));
+    assert.equal(r, undefined, `${label} blocked the call`);
+    assert.match(c.notes[0]?.msg ?? "", /enforce-sdlc-gates\.py could not run .* not checked/, label);
+    assert.equal(c.notes[0].level, "warning");
+    const patch = await sdlc.handlers.get("tool_result")(
+      { toolName: "gh", toolCallId: "t9", input: {}, content: [{ type: "text", text: "ok" }] },
+      c,
+    );
+    assert.match(resultText(patch), /^ok\n\[sharpen\] enforce-sdlc-gates\.py could not run/, label);
+  }
+});
+
+test("sdlc: a result with nothing held is left alone", async () => {
+  const c = ctx(makeRepo("feature/quiet"));
+  const r = await sdlc.handlers.get("tool_result")(
+    { toolName: "read", toolCallId: "t10", input: {}, content: [{ type: "text", text: "ok" }] },
+    c,
+  );
+  assert.equal(r, undefined);
+});
+
 test("sdlc: stamping a skill gate by hand is blocked", async () => {
   const repo = makeRepo("feature/e");
   const r = await sdlc.handlers.get("tool_call")(
@@ -201,8 +333,8 @@ test("sdlc: non-commit bash results never spawn the auto-init hook", async () =>
 
 // --- guardrails-hooks.ts ----------------------------------------------------
 
-test("guardrails: registers tool_call only and exports its own plugin root", () => {
-  assert.deepEqual([...guard.handlers.keys()], ["tool_call"]);
+test("guardrails: registers tool_call and tool_result, and exports its own plugin root", () => {
+  assert.deepEqual([...guard.handlers.keys()], ["tool_call", "tool_result"]);
   assert.equal(process.env.GUARDRAILS_PLUGIN_ROOT, join(ROOT, "plugins", "sdlc-guardrails"));
 });
 
@@ -225,4 +357,20 @@ test("guardrails: commit on an unprotected default branch is allowed", async () 
   const repo = makeRepo(null);
   const r = await guard.handlers.get("tool_call")(bash(`git -C ${repo} commit -m wip`), ctx(repo));
   assert.equal(r, undefined);
+});
+
+test("guardrails: a guard that can't run lets the commit through, and says so", async () => {
+  const repo = makeRepo(null);
+  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
+  const c = ctx(repo);
+  const r = await withoutPython(() =>
+    guard.handlers.get("tool_call")(bash(`git -C ${repo} commit -m wip`, "t11"), c),
+  );
+  assert.equal(r, undefined);
+  assert.match(c.notes[0]?.msg ?? "", /_block-main-commits\.py could not run .* not checked/);
+  const patch = await guard.handlers.get("tool_result")(
+    { toolName: "bash", toolCallId: "t11", input: {}, content: [{ type: "text", text: "ok" }] },
+    c,
+  );
+  assert.match(resultText(patch), /\[sharpen\] _block-main-commits\.py could not run/);
 });

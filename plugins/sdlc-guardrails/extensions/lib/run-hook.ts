@@ -1,70 +1,187 @@
 /**
- * Run a sdlc-guardrails hook script under pi.
+ * Run one of this plugin's hook scripts the way Claude Code would, for the
+ * pi extensions and the OpenCode plugins.
  *
- * pi has no Claude `PreToolUse` event; the guard logic lives entirely in the
- * pure-stdlib `_block-main-commits.py` script (single source of truth). This
- * adapter feeds it the Claude PreToolUse payload on stdin, runs it, and turns
- * its exit code / stderr back into a pi decision. Denial = exit 2 + a
- * `{"decision":"deny","reason":...}` envelope on stderr; anything else allows.
+ * Neither pi nor OpenCode has Claude Code's hook events. All gate logic stays
+ * in the stdlib python scripts; an adapter only turns a host event into the
+ * Claude hook payload the script reads on stdin, runs it here, and turns the
+ * result back into a host decision.
+ *
+ * One contract, the same on every host (docs/hosts.md, "When a hook can't
+ * run"):
+ *   - exit 2 is a denial, and nothing else is;
+ *   - exit 0 allows;
+ *   - anything else (python3 missing, the script missing, a crash, a timeout)
+ *     allows the call with a notice that it was not checked, as Claude Code
+ *     does for a hook that errors or times out. Blocking there would stop
+ *     every shell call in the session, since the gate runs on all of them.
+ *
+ * Timeouts are the ones `hooks/hooks.json` gives Claude Code, read from that
+ * file, so a hook gets the same time on every host.
+ *
+ * This file is copied into every plugin that runs hook scripts (sdlc,
+ * sdlc-guardrails): a plugin can't import another's directory.
+ * scripts/tests/pi/extensions.test.mjs fails when the copies differ.
  *
  * Node stdlib only — the repo's "pure stdlib" constraint, in TS.
  */
 
 import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-/** `plugins/sdlc-guardrails` — the plugin root, from this file at extensions/lib/. */
+/** `plugins/<name>` — the plugin root, from this file at extensions/lib/. */
 export const PLUGIN_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-/** The guard script lives directly under the plugin's `hooks/` dir. */
-export const HOOKS_DIR = join(PLUGIN_ROOT, "hooks");
+/** Where a plugin keeps its hook scripts: sdlc in scripts/, guardrails in hooks/. */
+const SCRIPT_DIRS = ["scripts", "hooks"];
 
-export interface GuardResult {
-  /** 2 = denied (exit 2 is the deny contract); 0 = allow. */
-  exitCode: number;
-  reason: string;
+/** Used when hooks.json names no timeout for a script (Claude Code's own default is longer). */
+export const DEFAULT_TIMEOUT_S = 10;
+
+export interface HookResult {
+  /** Process exit code; null when the script never ran or was killed. */
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  /** Exit 2, the scripts' deny contract. Only this blocks a call. */
+  denied: boolean;
+  /**
+   * Set when the script gave no verdict: it could not start, was missing,
+   * exited with something other than 0 or 2, or timed out. The call goes
+   * ahead; the adapter shows this, via `notChecked`.
+   */
+  failure?: string;
+  /**
+   * The `systemMessage` from a Claude hook `warn` envelope on stdout — an
+   * allow-time caveat meant for the user. Undefined when stdout is not one.
+   */
+  systemMessage?: string;
 }
 
-/** Extract the `reason` from the deny envelope, falling back to raw stderr. */
-function parseReason(stderr: string): string {
-  const trimmed = stderr.trim();
-  if (!trimmed) return trimmed;
+let timeouts: Map<string, number> | undefined;
+
+/**
+ * The timeout, in seconds, hooks.json gives `script` (a bare filename). The
+ * longest one wins when a script appears under several events.
+ */
+export function timeoutFor(script: string): number {
+  if (!timeouts) {
+    timeouts = new Map();
+    try {
+      const cfg = JSON.parse(readFileSync(join(PLUGIN_ROOT, "hooks", "hooks.json"), "utf8"));
+      for (const groups of Object.values(cfg.hooks ?? {}) as any[]) {
+        for (const group of groups ?? []) {
+          for (const hook of group.hooks ?? []) {
+            const name = /([\w-]+\.py)/.exec(String(hook.command ?? ""))?.[1];
+            if (name && typeof hook.timeout === "number") {
+              timeouts.set(name, Math.max(timeouts.get(name) ?? 0, hook.timeout));
+            }
+          }
+        }
+      }
+    } catch {
+      /* no readable hooks.json: every script gets the default */
+    }
+  }
+  return timeouts.get(script) ?? DEFAULT_TIMEOUT_S;
+}
+
+/** Text for a call a hook could not check, for the user or the model to read. */
+export function notChecked(script: string, r: HookResult): string {
+  return `${script} could not run (${r.failure}), so this call was not checked.`;
+}
+
+/**
+ * The reason a denying script gave: the `reason` of a JSON deny envelope on
+ * stderr when that is all stderr holds, else stderr as written.
+ */
+export function denyReason(r: HookResult): string {
+  const text = r.stderr.trim();
   try {
-    const parsed = JSON.parse(trimmed);
+    const parsed = JSON.parse(text);
     if (parsed && typeof parsed.reason === "string") return parsed.reason;
   } catch {
-    /* not the JSON envelope — use raw stderr */
+    /* plain text */
   }
-  return trimmed;
+  return text;
 }
 
-/** Run `_block-main-commits.py` with a PreToolUse payload on stdin. */
-export function runGuard(command: string, cwd: string): Promise<GuardResult> {
-  return new Promise((resolve) => {
-    const child = spawn("python3", [join(HOOKS_DIR, "_block-main-commits.py")], {
-      cwd,
-      env: process.env,
+function parseSystemMessage(stdout: string): string | undefined {
+  try {
+    const parsed = JSON.parse(stdout);
+    if (parsed && typeof parsed.systemMessage === "string") return parsed.systemMessage;
+  } catch {
+    /* stdout is not the warn envelope */
+  }
+  return undefined;
+}
+
+/**
+ * Run one hook script, feeding it the Claude hook payload on stdin.
+ *
+ * @param script a bare filename in this plugin's scripts/ or hooks/ (never a path)
+ * @param payload the Claude hook JSON payload (tool_name, tool_input, cwd, ...)
+ * @param cwd session working directory for the child
+ * @param timeoutMs overrides the hooks.json timeout (tests use it)
+ */
+export function runHook(
+  script: string,
+  payload: Record<string, unknown>,
+  cwd: string,
+  timeoutMs?: number,
+): Promise<HookResult> {
+  const path = SCRIPT_DIRS.map((d) => join(PLUGIN_ROOT, d, basename(script))).find((p) =>
+    existsSync(p),
+  );
+  // `python3 missing.py` exits 2, which would read as a denial: catch it here.
+  if (!path) {
+    return Promise.resolve({
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      denied: false,
+      failure: "script not found",
     });
+  }
+  const limitMs = timeoutMs ?? timeoutFor(basename(script)) * 1000;
+
+  return new Promise((resolve) => {
+    let stdout = "";
     let stderr = "";
+    let settled = false;
+    const finish = (r: Omit<HookResult, "stdout" | "stderr">) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ stdout, stderr, ...r });
+    };
+
+    const child = spawn("python3", [path], { cwd, env: process.env });
+    // Resolve on the timer, not on `close`: a killed script's own children
+    // (git, say) can hold the pipes open after it dies.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ exitCode: null, denied: false, failure: `timed out after ${limitMs / 1000}s` });
+    }, limitMs);
+
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
     child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-    child.on("error", (err) =>
-      resolve({ exitCode: 1, reason: String(err) }),
-    );
-    child.on("close", (code) => {
-      resolve({ exitCode: code ?? 0, reason: parseReason(stderr) });
+    child.on("error", (err) => finish({ exitCode: null, denied: false, failure: String(err) }));
+    child.on("close", (code, signal) => {
+      if (code === 0 || code === 2) {
+        finish({ exitCode: code, denied: code === 2, systemMessage: parseSystemMessage(stdout) });
+        return;
+      }
+      const why = code === null ? `killed by ${signal}` : `exit ${code}`;
+      const tail = stderr.trim().split("\n").at(-1);
+      finish({ exitCode: code, denied: false, failure: tail ? `${why}: ${tail}` : why });
     });
     child.stdin.on("error", () => {
-      /* ignore */
+      /* the child may close stdin early */
     });
-    child.stdin.write(
-      JSON.stringify({
-        hook_event_name: "PreToolUse",
-        tool_name: "Bash",
-        tool_input: { command },
-        cwd,
-      }),
-    );
+    child.stdin.write(JSON.stringify(payload));
     child.stdin.end();
   });
 }

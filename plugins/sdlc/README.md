@@ -294,7 +294,7 @@ existing script, and maps its exit code / stderr back to a pi decision:
 | Claude hook | pi event | adapter action |
 |---|---|---|
 | `SessionStart` | `session_start` | run `session-start.py` (the extension exports `SHARPEN_HOST=pi` first) |
-| `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; block on non-zero exit |
+| `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; block on exit 2 |
 | `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; surface its notice |
 | `Stop` | `agent_end` | run `sweep-skill-receipts.py`; surface its notice |
 | `PostToolUse` Skill | — | not needed: skill gates record from receipts |
@@ -304,6 +304,11 @@ ungated `gh pr create`), pi shows an interactive confirmation with the reason
 and only an interactive human in the TUI can override. Headless (print/rpc/json)
 mode has no human to ask, so it **fails closed** — the tool call is blocked with
 `terminate: true`, and the model can never self-bypass.
+
+**A hook that can't run doesn't block.** Only exit 2 denies. No `python3`, a
+crash, or a script past its `hooks.json` timeout lets the call through with a
+notice that it was not checked, as on every host
+([`docs/hosts.md`](../../docs/hosts.md#when-a-hook-cant-run)).
 
 `SDLC_PLUGIN_ROOT` and `SHARPEN_HOST=pi` are exported into `process.env` at
 extension load; pi's bash tool spawns shells inheriting `process.env`, so the
