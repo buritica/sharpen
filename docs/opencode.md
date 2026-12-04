@@ -144,7 +144,8 @@ tool calls. In a throwaway repo, with the three plugins listed in
 Not verified yet:
 
 - A real model following `/sdlc:gate` and the grumpy passes end to end.
-  The mock only proves the plumbing.
+  The mock only proves the plumbing. `scripts/prove-chain.py --host opencode`
+  runs that check; see [Proving the chain](hosts.md#proving-the-chain).
 - An MCP PR tool's name in a live session. The test assumes OpenCode's
   `<server>_<tool>` naming.
 - OpenCode versions other than 1.19.6, and its newer plugin API

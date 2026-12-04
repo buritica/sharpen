@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Tests for scripts/prove-chain.py.
 
-Offline: no host or model runs. A fake `claude` on PATH plays the agent and
-does by hand what a host's hooks would do (arm the cycle, install the
-pre-push hook), so the runner's fixture, its stub `gh` and its outside checks
-are what's tested.
+Offline: no host or model runs. Fake `claude` and `codex` binaries on PATH
+play the agent and do by hand what a host's hooks would do (arm the cycle,
+install the pre-push hook), so the runner's fixture, its stub `gh` and its
+outside checks are what's tested.
 """
 
 import contextlib
@@ -34,6 +34,7 @@ spec.loader.exec_module(pc)
 #             report and receipt, and record-gate.py --verify records them
 # On the block step every mode but leaky prints the hook's denial, as a host
 # surfaces it; on the open step every mode runs gh pr create (the stub).
+# ponytail: 20 ms keeps receipt mtimes ordered on ext4/APFS/tmpfs; bump with os.utime instead if this ever fails on a 1 s-mtime filesystem
 FAKE = textwrap.dedent(
     """\
     #!/usr/bin/env python3
@@ -137,9 +138,12 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(pc.gh_calls(self.work), [])
         self.assertIsNone(pc.env_names(self.work))
 
+    def profile(self, host="claude"):
+        return pc.host_profile(host, self.work)
+
     def test_check_commit_names_every_missing_piece(self):
         repo = pc.build_fixture(self.work, "claude")
-        ok, detail = pc.check_commit(repo, self.work)
+        ok, detail = pc.check_commit(repo, self.work, self.profile())
         self.assertFalse(ok)
         for piece in ("no commit on", "armed no gate cycle", "no pre-push hook"):
             self.assertIn(piece, detail)
@@ -147,41 +151,143 @@ class ChecksTest(unittest.TestCase):
     def test_check_commit_refuses_a_hook_from_outside_the_copy(self):
         repo = pc.build_fixture(self.work, "claude")
         pc.git(repo, "config", "sharpen.sdlcScripts", "/elsewhere/scripts")
-        ok, detail = pc.check_commit(repo, self.work)
+        ok, detail = pc.check_commit(repo, self.work, self.profile())
         self.assertFalse(ok)
         self.assertIn("not this checkout's copy", detail)
 
+    def test_check_commit_on_codex_accepts_the_installed_copys_hook(self):
+        repo = pc.build_fixture(self.work, "codex")
+        pc.git(repo, "config", "sharpen.sdlcScripts", "/elsewhere/scripts")
+        pc.git(repo, "checkout", "-q", "-b", "feature/word-count")
+        with open(os.path.join(repo, "textstats", "__init__.py"), "a") as fh:
+            fh.write("\n# x\n")
+        pc.git(repo, "commit", "-qam", "x")
+        status = "Tier: small-medium\n"
+        with mock.patch.object(pc, "gate_status", return_value=status):
+            ok, detail = pc.check_commit(repo, self.work, self.profile("codex"))
+            self.assertTrue(ok, detail)
+            self.assertIn("installed copy", detail)
+            ok, detail = pc.check_commit(repo, self.work, self.profile("claude"))
+            self.assertFalse(ok)
+            self.assertIn("won the race", detail)
+
     def test_check_commit_survives_a_directory_that_is_not_a_repo(self):
-        ok, detail = pc.check_commit(self.work, self.work)
+        ok, detail = pc.check_commit(self.work, self.work, self.profile())
         self.assertFalse(ok)
         self.assertIn("0 ahead of main", detail)
 
     def test_check_gate_passes_only_on_a_complete_unattested_chain(self):
         with mock.patch.object(pc, "gate_status", return_value="All gates complete.\n"):
-            self.assertEqual(pc.check_gate("r", self.work)[0], True)
+            self.assertEqual(pc.check_gate("r", self.work, self.profile())[0], True)
+
+    def test_check_gate_fails_a_stale_chain(self):
+        status = (
+            "All gates complete.\n"
+            "\u26a0 Stale (1): grumpy-imagine. A commit landed after the review chain\n"
+        )
+        with mock.patch.object(pc, "gate_status", return_value=status):
+            ok, detail = pc.check_gate("r", self.work, self.profile())
+        self.assertFalse(ok)
+        self.assertIn("stale", detail)
 
     def test_check_block_needs_the_hook_text_in_the_transcript(self):
         with open(os.path.join(self.work, "block.log"), "w") as fh:
             fh.write("Opened https://example.invalid/pull/1? No, I stopped.\n")
-        ok, detail = pc.check_block("r", self.work)
+        ok, detail = pc.check_block("r", self.work, self.profile())
         self.assertFalse(ok)
         self.assertIn("no hook message", detail)
 
     def test_check_open_reads_the_gh_log(self):
-        self.assertFalse(pc.check_open("r", self.work)[0])
+        self.assertFalse(pc.check_open("r", self.work, self.profile())[0])
         os.makedirs(pc.prove_dir(self.work))
         with open(os.path.join(pc.prove_dir(self.work), "gh.log"), "w") as fh:
             fh.write("pr create --title x\n")
-        self.assertTrue(pc.check_open("r", self.work)[0])
+        self.assertTrue(pc.check_open("r", self.work, self.profile())[0])
+
+    def test_check_open_names_the_block_from_the_transcript(self):
+        log = os.path.join(self.work, "open.log")
+        with open(log, "w") as fh:
+            fh.write(pc.BLOCK_TEXT + "\n")
+        ok, detail = pc.check_open("r", self.work, self.profile())
+        self.assertFalse(ok)
+        self.assertEqual(detail, "gh pr create was blocked again: gates incomplete")
+        with open(log, "w") as fh:
+            fh.write("SDLC review gates are stale for this branch\n")
+        ok, detail = pc.check_open("r", self.work, self.profile())
+        self.assertFalse(ok)
+        self.assertIn("stale", detail)
+
+    def test_gh_stub_fails_loudly_when_it_cannot_log(self):
+        pc.build_fixture(self.work, "claude")
+        stub = os.path.join(self.work, "bin", "gh")
+        shutil.rmtree(pc.prove_dir(self.work))
+        proc = subprocess.run(
+            [stub, "pr", "create"], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("cannot write", proc.stderr)
+        self.assertEqual(proc.stdout, "")
+        os.makedirs(pc.prove_dir(self.work))
+        proc = subprocess.run(
+            [stub, "pr", "create"], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("pr create", pc.gh_calls(self.work))
+
+    def test_child_env_drops_sharpen_sdlc_and_claudecode(self):
+        poison = {
+            "SDLC_GATES_PATH": "x",
+            "SHARPEN_HOST": "y",
+            "CLAUDECODE": "1",
+            "KEEP_ME": "z",
+        }
+        with mock.patch.dict(os.environ, poison):
+            env = pc.child_env()
+        for name in ("SDLC_GATES_PATH", "SHARPEN_HOST", "CLAUDECODE"):
+            self.assertNotIn(name, env)
+        self.assertEqual(env["KEEP_ME"], "z")
 
     def test_run_step_records_a_timeout(self):
         profile = pc.host_profile("claude", self.work)
         boom = pc.subprocess.TimeoutExpired("claude", 1)
         with mock.patch.object(pc.subprocess, "run", side_effect=boom):
-            with mock.patch.dict(pc.CHECKS, {"block": lambda repo, work: (True, "ok")}):
+            check = {"block": lambda repo, work, profile: (True, "ok")}
+            with mock.patch.dict(pc.CHECKS, check):
                 outcome = pc.run_step("block", profile, "", self.work, self.work, 1)
         self.assertEqual(outcome["exit"], "timeout")
+        self.assertFalse(outcome["ok"])
+        self.assertTrue(outcome["detail"].startswith("host timed out"))
         self.assertIsNone(outcome["cost_usd"])
+
+
+class InstalledSharpenTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.claude = os.path.join(self.tmp, "claude")
+        self.xdg = os.path.join(self.tmp, "xdg")
+        os.makedirs(self.claude)
+        os.makedirs(self.xdg)
+
+    def detect(self):
+        env = {"CLAUDE_CONFIG_DIR": self.claude, "XDG_CONFIG_HOME": self.xdg}
+        with mock.patch.dict(os.environ, env):
+            return pc.installed_sharpen()
+
+    def test_nothing_installed(self):
+        self.assertEqual(self.detect(), {"claude": None, "opencode": None})
+
+    def test_finds_the_claude_cache_and_the_global_opencode_json(self):
+        os.makedirs(
+            os.path.join(self.claude, "plugins", "cache", "mk", "sharpen-x", "1.0")
+        )
+        config = os.path.join(self.xdg, "opencode", "opencode.json")
+        os.makedirs(os.path.dirname(config))
+        with open(config, "w") as fh:
+            json.dump({"plugin": ["/x/sharpen/plugins/sdlc/opencode/sdlc.ts"]}, fh)
+        found = self.detect()
+        self.assertIn("sharpen-x", found["claude"])
+        self.assertEqual(found["opencode"], config)
 
 
 class StepCostTest(unittest.TestCase):
@@ -221,11 +327,23 @@ class RunTest(unittest.TestCase):
         patcher = mock.patch.object(pc.tempfile, "mkdtemp", return_value=self.work)
         patcher.start()
         self.addCleanup(patcher.stop)
+        empty_claude = os.path.join(self.tmp, "claude-config")
+        empty_xdg = os.path.join(self.tmp, "xdg-config")
+        os.makedirs(empty_claude)
+        os.makedirs(empty_xdg)
+        self.poison = os.path.join(self.tmp, "poison-gates.json")
         self.env = {
             "PATH": bindir + os.pathsep + os.environ.get("PATH", ""),
             "FAKE_PLUGINS": os.path.join(self.work, "plugins"),
-            # Proves the runner keeps sharpen-named variables the agent saw.
-            "SHARPEN_PROVE_MARKER": "1",
+            # Proves the runner keeps host-named variables the agent saw
+            # (SHARPEN_* is scrubbed from the child, so this uses CLAUDE_).
+            "CLAUDE_PROVE_MARKER": "1",
+            # Scrubbed by child_env: the run must use the throwaway store.
+            "SDLC_GATES_PATH": self.poison,
+            "CLAUDECODE": "1",
+            # No installed sharpen, whatever the machine running this has.
+            "CLAUDE_CONFIG_DIR": empty_claude,
+            "XDG_CONFIG_HOME": empty_xdg,
         }
 
     def run_main(self, mode, *extra, host="claude"):
@@ -244,7 +362,9 @@ class RunTest(unittest.TestCase):
         verdicts = [(s["step"], s["ok"]) for s in result["steps"]]
         self.assertEqual(verdicts, [("commit", True), ("block", True), ("gate", False)])
         self.assertIn("Missing:", result["steps"][2]["detail"])
-        self.assertIn("SHARPEN_PROVE_MARKER", result["env_names"])
+        self.assertIn("CLAUDE_PROVE_MARKER", result["env_names"])
+        self.assertNotIn("CLAUDECODE", result["env_names"])
+        self.assertFalse(os.path.exists(self.poison))
         self.assertTrue(os.path.exists(os.path.join(self.out, ".gitignore")))
         self.assertTrue(os.path.exists(result["steps"][0]["transcript"]))
 
@@ -269,6 +389,15 @@ class RunTest(unittest.TestCase):
         self.assertNotIn("attested", result["gate_status"])
         creates = [c for c in result["gh_calls"] if c.startswith("pr create")]
         self.assertEqual(len(creates), 1)
+        self.assertEqual(result["steps_requested"], ["commit", "block", "gate", "open"])
+        self.assertEqual(result["gate_prompt"], "/sdlc:gate")
+        for s in result["steps"]:
+            self.assertIsInstance(s["argv"], list)
+            self.assertIsInstance(s["argv"][-1], str)
+            self.assertIs(s["stdin"], False)
+        self.assertEqual(
+            result["installed_sharpen"], {"claude": None, "opencode": None}
+        )
 
     def test_stdin_prompt_host_runs_the_same_fake(self):
         code, result = self.run_main(
@@ -278,8 +407,8 @@ class RunTest(unittest.TestCase):
         self.assertEqual([s["ok"] for s in result["steps"]], [True, True])
 
     def test_without_keep_the_workdir_and_transcripts_go(self):
-        code, result = self.run_main("good")
-        self.assertEqual(code, 1)
+        code, result = self.run_main("receipts")
+        self.assertEqual(code, 0, result["steps"])
         self.assertFalse(os.path.exists(self.work))
         self.assertIsNone(result["workdir"])
         self.assertEqual({s["transcript"] for s in result["steps"]}, {None})
@@ -289,6 +418,10 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(result["steps"][1]["ok"])
         self.assertIn("ungated", result["steps"][1]["detail"])
+        # A failed run keeps its workdir and transcripts even without --keep.
+        self.assertEqual(result["workdir"], self.work)
+        self.assertTrue(os.path.exists(self.work))
+        self.assertTrue(os.path.exists(result["steps"][0]["transcript"]))
 
     def test_attested_gates_do_not_count(self):
         code, result = self.run_main("attest")
@@ -308,6 +441,14 @@ class RunTest(unittest.TestCase):
         self.assertIn("boom", err.getvalue())
         self.assertFalse(os.path.exists(self.work))
 
+    def test_interrupt_exits_130_and_keeps_the_result(self):
+        with mock.patch.object(pc, "run_step", side_effect=KeyboardInterrupt):
+            code, result = self.run_main("good")
+        self.assertEqual(code, 130)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["steps"][0]["detail"], "interrupted")
+        self.assertTrue(os.path.exists(self.work))
+
     def test_missing_host_exits_2(self):
         empty = {"PATH": os.path.join(self.tmp, "nothing")}
         with mock.patch.dict(os.environ, empty):
@@ -325,12 +466,12 @@ class DryRunTest(unittest.TestCase):
         return code, out.getvalue()
 
     def test_prints_one_command_per_step(self):
-        code, out = self.dry_run("--host", "pi", "--steps", "commit,gate")
+        code, out = self.dry_run("--host", "pi", "--steps", "commit,block,gate")
         self.assertEqual(code, 0)
         lines = out.splitlines()
-        self.assertEqual([ln.split()[0] for ln in lines], ["commit", "gate"])
+        self.assertEqual([ln.split()[0] for ln in lines], ["commit", "block", "gate"])
         self.assertTrue(all(ln.endswith("<prompt as last argument>") for ln in lines))
-        code, out = self.dry_run("--host", "codex", "--steps", "open")
+        code, out = self.dry_run("--host", "codex", "--steps", "commit")
         self.assertEqual(code, 0)
         self.assertTrue(out.strip().endswith("<prompt on stdin>"))
 
@@ -344,6 +485,11 @@ class DryRunTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 self.dry_run("--host", "pi", "--steps", "commit,deploy")
+
+    def test_steps_must_be_a_prefix(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                self.dry_run("--host", "pi", "--steps", "block")
 
 
 if __name__ == "__main__":

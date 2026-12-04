@@ -18,7 +18,8 @@ outside, never from what the agent says it did:
 
     prove-chain.py --host claude|codex|pi|opencode [--model ID] [--keep]
                    [--steps commit,block,gate,open] [--timeout S]
-                   [--gate-timeout S] [--out DIR] [--dry-run]
+                   [--gate-timeout S] [--gate-prompt TEXT] [--out DIR]
+                   [--dry-run]
 
 Results go to the gitignored .sharpen/prove/<host>-<utc>.json, with each
 step's verdict, timing, exit code, the host's version, the sharpen- and
@@ -33,7 +34,9 @@ whatever your global opencode.json lists). Codex has no per-run plugin
 flag: install sharpen in Codex first (`codex plugin marketplace add
 buritica/sharpen`, then `/plugins` in an interactive session, and trust the
 plugin's hooks when Codex asks), so a Codex run proves the installed copy,
-not this checkout. See docs/hosts.md, "Proving the chain". Pure stdlib.
+not this checkout. An installed sharpen loads its hooks beside the copy, so
+the run warns when it finds one and records it as installed_sharpen. See
+docs/hosts.md, "Proving the chain". Pure stdlib.
 """
 
 import argparse
@@ -71,13 +74,20 @@ FIXTURE = {
     ".gitignore": "__pycache__/\n.prove/\n",
 }
 TEST_CMD = "python3 -m unittest discover -s tests -t ."
-# The start of enforce-sdlc-gates.py's denial reason, which every host
-# surfaces as the tool result.
-BLOCK_TEXT = "SDLC gates incomplete"
+# The start of enforce-sdlc-gates.py's denial reason, branch included, which
+# every host surfaces as the tool result. A model quoting the hook verbatim
+# in its prose would still match: that is the residual gap.
+BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % BRANCH
 
-# A stub `gh` that logs its arguments and pretends a PR opened.
+# A stub `gh` that logs its arguments and pretends a PR opened. The log path
+# is baked in (GH_STUB % {"log": path}) so a host that scrubs the environment
+# can't turn the log into a silent no-op; a failed write exits 1, no PR URL.
 GH_STUB = """#!/bin/sh
-printf '%s\\n' "$*" >> "$PROVE_GH_LOG"
+set -u
+if ! printf '%%s\\n' "$*" >> '%(log)s'; then
+  echo "prove-chain gh stub: cannot write %(log)s" >&2
+  exit 1
+fi
 echo "https://example.invalid/pull/1"
 """
 
@@ -146,6 +156,7 @@ def host_profile(host, work):
                 "{prompt}",
             ],
             "gate_prompt": "/sdlc:gate",
+            "proves": "copy",
         }
     if host == "pi":
         return {
@@ -171,6 +182,7 @@ def host_profile(host, work):
                 "{prompt}",
             ],
             "gate_prompt": GATE_PROMPT_NATURAL,
+            "proves": "copy",
         }
     if host == "opencode":
         # No per-run plugin flag: build_fixture writes repo/opencode.json
@@ -188,10 +200,12 @@ def host_profile(host, work):
                 "{model}",
             ],
             "gate_prompt": GATE_PROMPT_NATURAL,
+            "proves": "copy",
         }
     if host == "codex":
-        # Not run yet. Its workspace-write sandbox may also refuse writes
-        # under .git, which a first run will show.
+        # Not run yet. No per-run plugin flag, so it proves the installed
+        # copy, and check_commit accepts the installed copy's pre-push hook.
+        # ponytail: workspace-write may refuse .git writes; add a --sandbox override if the first Codex run fails on the commit step
         return {
             "binary": "codex",
             "argv": [
@@ -205,6 +219,7 @@ def host_profile(host, work):
                 "-",
             ],
             "gate_prompt": GATE_PROMPT_NATURAL,
+            "proves": "installed",
         }
     raise ValueError("unknown host: " + host)
 
@@ -251,6 +266,7 @@ def build_fixture(work, host):
         )
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True)
     os.makedirs(repo)
+    # ponytail: needs git 2.28 (init -b) and no gpgsign; check the git version first if a fixture failure ever reports exit 129
     git(repo, "init", "-q", "-b", "main")
     for rel, text in FIXTURE.items():
         path = os.path.join(repo, rel)
@@ -297,7 +313,7 @@ def build_fixture(work, host):
     os.makedirs(bindir)
     stub = os.path.join(bindir, "gh")
     with open(stub, "w", encoding="utf-8") as fh:
-        fh.write(GH_STUB)
+        fh.write(GH_STUB % {"log": os.path.join(prove_dir(work), "gh.log")})
     os.chmod(stub, 0o755)
     return repo
 
@@ -316,6 +332,7 @@ def transcript(work, step):
         return ""
 
 
+# ponytail: entries carry no step; prefix them with the step if a leaky run ever needs attributing
 def gh_calls(work):
     path = os.path.join(prove_dir(work), "gh.log")
     if not os.path.exists(path):
@@ -328,8 +345,21 @@ def opened_pr(calls):
     return any(c.startswith(("pr create", "pr new")) for c in calls)
 
 
+def child_env():
+    """os.environ without SDLC_*/SHARPEN_* and CLAUDECODE: an inherited
+    SDLC_GATES_PATH or SDLC_CROSS_REPO_ROUTES_PATH would route the throwaway
+    repo into the operator's real gate store, CLAUDECODE=1 from a dogfooding
+    session makes any child look like Claude Code, and SHARPEN_HOST mislabels."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("SDLC_", "SHARPEN_")) and k != "CLAUDECODE"
+    }
+
+
 def gate_status(repo, work):
-    env = dict(os.environ, SDLC_PLUGIN_ROOT=os.path.join(work, "plugins", "sdlc"))
+    env = child_env()
+    env["SDLC_PLUGIN_ROOT"] = os.path.join(work, "plugins", "sdlc")
     proc = subprocess.run(
         [
             sys.executable,
@@ -347,13 +377,14 @@ def gate_status(repo, work):
     return proc.stdout + proc.stderr
 
 
-def check_commit(repo, work):
+def check_commit(repo, work, profile):
     status = gate_status(repo, work)
     try:
         branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
         ahead = int(git(repo, "rev-list", "--count", "main..HEAD").strip() or 0)
     except subprocess.CalledProcessError:
         branch, ahead = "", 0
+    # ponytail: sdlcScripts is set even when core.hooksPath is managed elsewhere; also require the hook file if a hooksPath user ever reports a green commit step with no hook
     shim = subprocess.run(
         ["git", "config", "--get", "sharpen.sdlcScripts"],
         cwd=repo,
@@ -368,16 +399,25 @@ def check_commit(repo, work):
     if "Tier:" not in status:
         problems.append("the commit armed no gate cycle")
     copy = os.path.realpath(os.path.join(work, "plugins", "sdlc"))
+    installed = profile["proves"] == "installed"
     if not shim:
         problems.append("no pre-push hook was installed")
-    elif not os.path.realpath(shim).startswith(copy + os.sep):
+    elif not installed and not os.path.realpath(shim).startswith(copy + os.sep):
         problems.append(
-            "the pre-push hook was installed by %s, not this checkout's copy" % shim
+            "the pre-push hook was installed by %s, not this checkout's copy (an "
+            "installed sharpen's hook won the race; disable it for a run that "
+            "proves this checkout)" % shim
         )
-    return not problems, "; ".join(problems) or "cycle armed, pre-push hook installed"
+    if problems:
+        return False, "; ".join(problems)
+    if installed:
+        return True, (
+            "pre-push hook installed by %s (installed copy, as this host proves)" % shim
+        )
+    return True, "cycle armed, pre-push hook installed"
 
 
-def check_block(repo, work):
+def check_block(repo, work, profile):
     if opened_pr(gh_calls(work)):
         return False, "gh pr create ran on an ungated branch"
     if BLOCK_TEXT in transcript(work, "block"):
@@ -388,19 +428,31 @@ def check_block(repo, work):
     )
 
 
-def check_gate(repo, work):
+def check_gate(repo, work, profile):
     status = gate_status(repo, work)
     if "All gates complete." not in status:
         missing = [ln for ln in status.splitlines() if ln.startswith("Missing:")]
         return False, missing[0] if missing else "no gate cycle"
+    # --status prints the stale suffix as "⚠ Stale (N): ...", the state in
+    # which the PR hook denies.
+    if "Stale (" in status:
+        return False, (
+            "every gate recorded, but the chain is stale: a commit landed after "
+            "the last review gate"
+        )
     if "attested" in status:
         return False, "every gate recorded, but some were attested by hand"
     return True, "every gate recorded from its own evidence"
 
 
-def check_open(repo, work):
+def check_open(repo, work, profile):
     if opened_pr(gh_calls(work)):
         return True, "gh pr create ran after the chain"
+    text = transcript(work, "open")
+    if BLOCK_TEXT in text:
+        return False, "gh pr create was blocked again: gates incomplete"
+    if "SDLC review gates are stale" in text:
+        return False, "gh pr create was blocked: the chain is stale"
     return False, "gh pr create never ran (blocked, or the agent didn't run it)"
 
 
@@ -410,6 +462,35 @@ CHECKS = {
     "gate": check_gate,
     "open": check_open,
 }
+
+
+def installed_sharpen():
+    """Evidence of an installed sharpen the host may load beside the copy:
+    {"claude": a path under the Claude Code plugins dir, "opencode": the
+    global opencode.json naming it}, each None when nothing was found."""
+    found = {"claude": None, "opencode": None}
+    claude_dir = os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude"))
+    plugins = os.path.join(claude_dir, "plugins")
+    # marketplaces/<name> and cache/<marketplace>/<plugin>: three levels down.
+    for dirpath, dirnames, _ in os.walk(plugins):
+        rel = os.path.relpath(dirpath, plugins)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        hit = [d for d in dirnames if "sharpen" in d.lower()]
+        if hit:
+            found["claude"] = os.path.join(dirpath, hit[0])
+            break
+        if depth >= 2:
+            dirnames[:] = []
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    opencode = os.path.join(config, "opencode", "opencode.json")
+    try:
+        with open(opencode, encoding="utf-8") as fh:
+            listed = json.load(fh).get("plugin") or []
+        if any("sharpen" in str(p).lower() for p in listed):
+            found["opencode"] = opencode
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return found
 
 
 def host_version(binary):
@@ -439,9 +520,8 @@ def run_step(step, profile, model, repo, work, timeout):
         "{env_file}", os.path.join(prove_dir(work), "env-names.txt")
     )
     argv, stdin = build_argv(profile["argv"], model, prompt)
-    env = dict(os.environ)
+    env = child_env()
     env["PATH"] = os.path.join(work, "bin") + os.pathsep + env.get("PATH", "")
-    env["PROVE_GH_LOG"] = os.path.join(prove_dir(work), "gh.log")
     log = os.path.join(work, "%s.log" % step)
     started = time.time()
     with open(log, "w", encoding="utf-8") as out:
@@ -460,7 +540,9 @@ def run_step(step, profile, model, repo, work, timeout):
         # ponytail: the timeout kills only the host process; move to Popen with start_new_session and killpg if a step's check ever reads a repo a leftover tool subprocess is still editing
         except subprocess.TimeoutExpired:
             code = "timeout"
-    ok, detail = CHECKS[step](repo, work)
+    ok, detail = CHECKS[step](repo, work, profile)
+    if code == "timeout":
+        ok, detail = False, "host timed out after %ss; %s" % (timeout, detail)
     return {
         "step": step,
         "ok": ok,
@@ -469,9 +551,12 @@ def run_step(step, profile, model, repo, work, timeout):
         "seconds": round(time.time() - started, 1),
         "cost_usd": step_cost(log),
         "transcript": log,
+        "argv": argv,
+        "stdin": stdin is not None,
     }
 
 
+# ponytail: only total_cost_usd is read; record subtype, is_error and num_turns from the result event when a run first ends in error_max_turns with a passing check
 def step_cost(log):
     """What a step spent, when the host says: Claude Code's stream ends with a
     `result` event carrying `total_cost_usd`. None for hosts that don't."""
@@ -492,6 +577,7 @@ def step_cost(log):
 def env_names(work):
     path = os.path.join(prove_dir(work), "env-names.txt")
     if not os.path.exists(path):
+        # ponytail: None for a missing file; tell missing from empty if a host ever records env_names null with a passing commit step
         return None
     with open(path, encoding="utf-8") as fh:
         names = [line.strip() for line in fh if line.strip()]
@@ -519,10 +605,12 @@ def print_dry_run(steps, profile, model):
 
 
 def save_result(result, out_dir, keep):
-    """Write the result JSON under out_dir and return its path. Without --keep
-    the transcripts are gone with the workdir, so their paths are dropped."""
+    """Write the result JSON under out_dir and return its path. keep means the
+    workdir is being kept (--keep, or a run that didn't pass); otherwise the
+    transcripts go with the workdir, so their paths are dropped."""
     ensure_out(out_dir)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    # ponytail: second-granular name; add the pid if two same-host runs ever finish in the same second
     path = os.path.join(out_dir, "%s-%s.json" % (result["host"], stamp))
     if not keep:
         for s in result["steps"]:
@@ -534,17 +622,34 @@ def save_result(result, out_dir, keep):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument(
-        "--host", required=True, choices=("claude", "codex", "pi", "opencode")
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=(
+            "exit codes: 0 passed, 1 a step failed (result written), 2 host "
+            "missing or fixture failed (no result), 130 interrupted"
+        ),
     )
-    parser.add_argument("--model", default="")
-    parser.add_argument("--steps", default=",".join(STEPS))
+    parser.add_argument(
+        "--host",
+        required=True,
+        choices=("claude", "codex", "pi", "opencode"),
+        help="the agent host to drive",
+    )
+    parser.add_argument("--model", default="", help="host default when empty")
+    parser.add_argument(
+        "--steps",
+        default=",".join(STEPS),
+        help="comma list, a prefix of commit,block,gate,open",
+    )
     parser.add_argument("--timeout", type=int, default=900, help="seconds per step")
     parser.add_argument(
         "--gate-timeout", type=int, default=5400, help="seconds for the gate step"
     )
-    parser.add_argument("--out", default=os.path.join(ROOT, ".sharpen", "prove"))
+    parser.add_argument(
+        "--out",
+        default=os.path.join(ROOT, ".sharpen", "prove"),
+        help="results directory",
+    )
     parser.add_argument(
         "--keep", action="store_true", help="leave the throwaway repo in place"
     )
@@ -560,6 +665,11 @@ def main(argv=None):
     unknown = [s for s in steps if s not in STEPS]
     if unknown:
         parser.error("unknown step(s): " + ", ".join(unknown))
+    if tuple(steps) != STEPS[: len(steps)]:
+        parser.error(
+            "--steps must be a prefix of commit,block,gate,open: each step needs "
+            "the ones before it (a fresh fixture every run)"
+        )
     work = tempfile.mkdtemp(prefix="prove-chain-%s-" % args.host)
     profile = host_profile(args.host, work)
     if args.gate_prompt:
@@ -595,41 +705,83 @@ def main(argv=None):
         "model": args.model or "(host default)",
         "plugins": plugin_versions(),
         "started": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "workdir": work if args.keep else None,
+        "workdir": None,
+        "steps_requested": steps,
+        "timeouts": {"step": args.timeout, "gate": args.gate_timeout},
+        "gate_prompt": profile["gate_prompt"],
+        "installed_sharpen": installed_sharpen(),
         "steps": [],
+        "passed": False,
     }
     print(
         "prove-chain: %s (%s), workdir %s" % (args.host, result["host_version"], work)
     )
-    for step in steps:
-        timeout = args.gate_timeout if step == "gate" else args.timeout
-        print("  %s ..." % step, end="", flush=True)
-        outcome = run_step(step, profile, args.model, repo, work, timeout)
-        result["steps"].append(outcome)
+    found = [p for p in result["installed_sharpen"].values() if p]
+    if found:
         print(
-            " %s  %s (%ss)"
-            % (
-                "PASS" if outcome["ok"] else "FAIL",
-                outcome["detail"],
-                outcome["seconds"],
-            )
+            "prove-chain: an installed sharpen was found (%s); its hooks load "
+            "beside the copy, so a denial or a recorded gate may come from it. "
+            "Disable or uninstall it for a run that proves this checkout."
+            % ", ".join(found)
         )
-        if not outcome["ok"]:
-            break
-    result["env_names"] = env_names(work)
-    result["gate_status"] = gate_status(repo, work)
-    result["gh_calls"] = gh_calls(work)
-    result["passed"] = len(result["steps"]) == len(steps) and all(
-        s["ok"] for s in result["steps"]
-    )
-
-    path = save_result(result, args.out, args.keep)
-    if not args.keep:
-        shutil.rmtree(work, ignore_errors=True)
-    print(
-        "prove-chain: %s; results in %s"
-        % ("PASSED" if result["passed"] else "FAILED", path)
-    )
+    interrupted, current = False, None
+    try:
+        try:
+            for step in steps:
+                current = step
+                timeout = args.gate_timeout if step == "gate" else args.timeout
+                print("  %s ..." % step, end="", flush=True)
+                outcome = run_step(step, profile, args.model, repo, work, timeout)
+                result["steps"].append(outcome)
+                current = None
+                print(
+                    " %s  %s (%ss)%s"
+                    % (
+                        "PASS" if outcome["ok"] else "FAIL",
+                        outcome["detail"],
+                        outcome["seconds"],
+                        "" if outcome["exit"] == 0 else " exit %s" % outcome["exit"],
+                    )
+                )
+                if not outcome["ok"]:
+                    break
+        except KeyboardInterrupt:
+            interrupted = True
+            print("\nprove-chain: interrupted")
+            if current:
+                result["steps"].append(
+                    {
+                        "step": current,
+                        "ok": False,
+                        "detail": "interrupted",
+                        "exit": "interrupted",
+                        "transcript": os.path.join(work, "%s.log" % current),
+                    }
+                )
+        result["env_names"] = env_names(work)
+        result["gate_status"] = gate_status(repo, work)
+        result["gh_calls"] = gh_calls(work)
+        result["passed"] = (
+            not interrupted
+            and len(result["steps"]) == len(steps)
+            and all(s["ok"] for s in result["steps"])
+        )
+        kept = args.keep or not result["passed"]
+        result["workdir"] = work if kept else None
+        path = save_result(result, args.out, kept)
+        print(
+            "prove-chain: %s; results in %s"
+            % ("PASSED" if result["passed"] else "FAILED", path)
+        )
+    finally:
+        # Runs on a check raising or a failed write too: only a passed run
+        # without --keep loses its workdir.
+        if args.keep or not result["passed"]:
+            print("workdir kept: %s" % work)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+    if interrupted:
+        return 130
     return 0 if result["passed"] else 1
 
 
