@@ -56,7 +56,8 @@ python3 scripts/bench-grumpy.py compare <baseline results.json> <new results.jso
 A change meant to make grumpy cheaper or faster runs it too: each run records cost, tokens,
 time and whether the passes ran in one session, one subagent or several, `--pass review
 --model a,b --mode inline,single,fanout` runs every combination in one go (`single` is review
-only, so drop it for other passes), and `compare` flags a cost rise as it does a recall drop.
+only, so drop it for other passes; `inline` on Claude Code is the path review 2.24.0 forbids,
+kept as a baseline), and `compare` flags a cost rise as it does a recall drop.
 
 It runs the real pass headlessly on Claude Code, Codex, pi, OpenCode or the no-agent `oneshot` path
 (`--host oneshot`, which also needs a run after a change to `scripts/oneshot.py` or

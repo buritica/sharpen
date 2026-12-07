@@ -113,7 +113,7 @@ changes', or 'HEAD~1'). These will be passed directly to agents — a separate
 subagent process, if you launch one for a review pass, does not inherit this
 command's shell variables (`$WT`, `$BASE`), so it cannot re-run
 `git -C "$WT" diff` itself; the
-diff must be inlined into each agent's prompt (or, if you're running each
+diff must be inlined into each agent's prompt (or, with no subagent primitive, when you run each
 review pass yourself in one session — see Step 3 — into your own working
 notes for that pass, so you don't re-derive it per aspect).
 
@@ -154,14 +154,22 @@ roughly 1,500 diff lines) runs **single**: every aspect in one agent, one
 after another. A larger diff runs **fanout**: one agent per aspect. `--single`
 or `--fanout` overrides the rule. Most of a pass's cost is the agent reading
 the repository around the diff, not the diff itself; one agent reads it once, fanout
-once per aspect. In four real-size replays (CHANGELOG 2.22.0, 2026-12-04), single,
-with the "how to look" list in the template below, found 64% of planted issues at
-$0.81 a run with 3.8 false blockers; fanout, measured on the 2.21.0 prompt, found 68%
-at $1.96 with 6.8. Say which mode ran, and why, in the report's `_Model:_` line.
+once per aspect. On seven real-size replays (CHANGELOG 2.24.0, 2026-12-04, which names
+where the cases live), single found 68% of planted issues on the cases it was tuned on
+and 67% on two held-out ones, at about $0.80 a run with one to three false blockers;
+fanout, measured on the 2.22.0 prompt, found 78% on the tuned cases but 48% on the
+held-out ones, at $1.70 to $1.80 a run with two to five. Say which mode ran, and why, in
+the report's `_Model:_` line.
 
-<!-- ponytail: fanout with the "how to look" list is unmeasured (every fanout agent now reads changed files and their consumers); bench it with --cmd '/grumpy:review --fanout' before trusting fanout's numbers or if large reviews start going partial on rate limits -->
+<!-- ponytail: this paragraph, the single bullet's last sentence and the "or you run the passes yourself" sentence under Model state one rule three times; fold them into this paragraph on the next change to this prompt that gets a bench run -->
 **If your harness supports spawning independent subagents** (a task/agent
-dispatch primitive that runs separately from this conversation):
+dispatch primitive that runs separately from this conversation; on Claude Code,
+the Agent tool), you must launch them. Running the passes yourself on such a
+host is not a mode: it puts the review on this session's model instead of
+`analysis`, whatever the diff's size or how small the change looks. Make the
+agent call before you read any changed file to judge it yourself; Step 1's git
+commands, Step 2's applicability check and the `models.yaml` override read under
+**Model** below come first and are not that.
 
 - **single**: launch **one** subagent on the `analysis` role (below). Its
   prompt is the template below with `[DIFF_CONTENT]` inlined once, `[ASPECT]`

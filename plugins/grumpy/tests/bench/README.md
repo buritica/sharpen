@@ -84,7 +84,10 @@ fan-out cost 4 to 11 times as much in the runs that prompted this (2026-11-23). 
 picks `single` or `fanout` by diff size when it has subagents, so which path an `auto` run
 takes is up to the host and command. `--mode` asks for one: `inline`, `single` or `fanout` appends a line
 saying so to Claude Code's system prompt, and `auto` (the default) leaves it to the
-host. The line is a request, not a guarantee, so the summary notes runs whose
+host. Since grumpy 2.24.0 review on a host with subagents must launch its agent, so on
+Claude Code `inline` asks for the path the command forbids: the hint says it is a
+measurement run, and the row is a baseline for what in-session review costs and finds,
+not a mode a session takes on its own. The line is a request, not a guarantee, so the summary notes runs whose
 `observed_mode` differs from the mode they asked for; their row's label is wrong for
 them. On Claude Code `observed_mode` comes from `subagent_stats.spawned` in the JSON
 result and nothing else; a run that recorded usage without that key gets a note, and
@@ -217,7 +220,8 @@ Before you run it:
   compare only runs made on the same machine with the same installs.
 - `--invoke native` exists only for Claude Code; Codex, pi and OpenCode always run inline.
 - **On Claude Code, `--model` is the model review's passes run on, in every mode.**
-  Inline, the session runs the passes itself, so they run on `--model`. Fanned out,
+  Inline (a bench-only path on Claude Code since review 2.24.0), the session runs the
+  passes itself, so they run on `--model`. Fanned out,
   review dispatches them on `models.yaml`'s `analysis` role, so when `--model` is a
   Claude Code alias (`haiku`, `sonnet`, `opus`, `fable`) the bench pins `analysis` to it too, and
   `@sonnet/fanout` means sonnet passes. With a full model id nothing is pinned and
