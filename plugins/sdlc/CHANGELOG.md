@@ -9,7 +9,6 @@ longer carries.
 
 ## 4.33.0 — Codex's tool working directory is the one the hooks judge
 
-<!-- ponytail: the re-trust step lives only here, which only /sdlc:init step 0 reads; say it in a Codex SessionStart notice if a Codex user ever reports an ungated PR after an update -->
 Nothing to do in the repo. On Codex, after the plugin updates its hooks show "Failed" until
 they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Codex"); until
 then the hooks below do not run. Codex runs a shell call in the directory it passes beside the command

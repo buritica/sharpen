@@ -16,8 +16,9 @@ can't fail (a loose matcher such as `expect.anything()` or `toBeTruthy` as the o
 among them), tests with no assertion or only a snapshot, a mock that replaces the thing the
 test says it tests, a skip with no linked issue, state or a resource a test leaves behind,
 copy-pasted tests that should be parameterized, and a vague title. A test that can't fail,
-a test with no assertion and a skip with no linked issue are WARN, matching test-critique's
-HIGH. A gap is NOTE unless it leaves a bug the review found untested, and so is a test setup
+a test with no assertion, a mock replacing the thing under test and a skip with no linked
+issue are WARN, matching test-critique's HIGH; leftover state, copy-paste and a vague title
+are NOTE. A gap is NOTE unless it leaves a bug the review found untested, and so is a test setup
 problem the diff didn't touch: a first cut that made a confirmed gap WARN raised blocking
 noise on the bench (untested code and an uncollectable fixture suite showed up as blockers
 on clean and planted cases alike), and a gap was advisory in test-gaps too.
