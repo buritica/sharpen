@@ -18,13 +18,14 @@ test says it tests, a skip with no linked issue, state or a resource a test leav
 copy-pasted tests that should be parameterized, and a vague title. A test that can't fail,
 a test with no assertion, a mock replacing the thing under test and a skip with no linked
 issue are WARN, matching test-critique's HIGH; leftover state, copy-paste and a vague title
-are NOTE. A gap is NOTE unless it leaves a bug the review found untested, and so is a test setup
-problem the diff didn't touch: a first cut that made a confirmed gap WARN raised blocking
+are NOTE. A gap is NOTE, or WARN when it leaves a bug the review found untested, and a test setup
+problem the diff didn't touch is NOTE: a first cut that made a confirmed gap WARN raised blocking
 noise on the bench (untested code and an uncollectable fixture suite showed up as blockers
 on clean and planted cases alike), and a gap was advisory in test-gaps too.
 test-critique's "several unrelated checks in one test" was dropped.
 The finding format and the other aspects are unchanged. A whole-suite audit, the old
-`/sdlc:test-critique --scope all`, is `/grumpy:survey --dimensions review`.
+`/sdlc:test-critique --scope all`, is `/grumpy:survey --dimensions review`, which reports gaps
+as one NOTE listing the untested files and a test setup problem as WARN.
 
 ## 2.24.0 — review always launches its agent
 

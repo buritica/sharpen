@@ -115,7 +115,10 @@ Each dimension's instructions:
   aspect's "Only if … added/modified" or "Only if docs changed" gate is about
   a diff and does not apply: over a scope, run `types` when the scope has type
   definitions and `docs` when it has docs or user-facing behavior. Read
-  "the diff adds or changes" in the `tests` aspect as the scope's files.
+  "the diff adds or changes" in the `tests` aspect as the scope's files, but
+  report its gaps as one NOTE listing the untested files, not one per file,
+  and a test setup problem (a suite that can't be collected, a missing config)
+  as WARN: over a scope it is in scope.
 - every other dimension — `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/dimensions/<name>.md`.
 
 If the path is still empty (a host that does not fill in the braced name),

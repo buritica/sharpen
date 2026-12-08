@@ -10,7 +10,7 @@ longer carries.
 ## 4.33.0 — Codex's tool working directory is the one the hooks judge
 
 Nothing to do in the repo. On Codex, after the plugin updates its hooks show "Failed" until
-they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Codex"); until
+they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex"); until
 then the hooks below do not run. Codex runs a shell call in the directory it passes beside the command
 (`workdir`), with no `cd` in the command text. The hooks judged their own working directory
 instead, so on Codex a commit in a `/sdlc:plan` worktree armed no gate cycle and installed no
