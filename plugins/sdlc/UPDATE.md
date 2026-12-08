@@ -15,7 +15,7 @@ gate 3 on every `small-medium` and `significant` cycle, so these checks now run 
 anyone remembering to ask for them. `/sdlc:test-flake` stays: rerunning a suite N times
 is something a review can't do.
 
-What changes for users: the checklist needs grumpy **2.24**. With grumpy 2.17 to 2.23 the
+What changes for users: the checklist needs grumpy **2.25**. With grumpy 2.17 to 2.24 the
 gates still record, but only review's old one-line `tests` aspect runs. A repo without grumpy
 loses these checks; `gate.md`'s gate 1 note points a self-review at the checklist, but
 nothing runs or records it. Review only looks at the diff, so for a whole-suite audit (the old
