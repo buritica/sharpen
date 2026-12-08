@@ -15,11 +15,13 @@ files the diff adds or changes (test-critique's default `--scope changed`): asse
 can't fail (a loose matcher such as `expect.anything()` or `toBeTruthy` as the only check
 among them), tests with no assertion or only a snapshot, a mock that replaces the thing the
 test says it tests, a skip with no linked issue, state or a resource a test leaves behind,
-copy-pasted tests that should be parameterized, and a vague title. A gap confirmed by a
-search, a test that can't fail, a test with no assertion and a skip with no linked issue
-are WARN, matching test-critique's HIGH; a gap the reviewer couldn't search for (the
-no-agent oneshot path has no tools) and the rest are NOTE. test-critique's "several
-unrelated checks in one test" was dropped.
+copy-pasted tests that should be parameterized, and a vague title. A test that can't fail,
+a test with no assertion and a skip with no linked issue are WARN, matching test-critique's
+HIGH. A gap is NOTE unless it leaves a bug the review found untested, and so is a test setup
+problem the diff didn't touch: a first cut that made a confirmed gap WARN raised blocking
+noise on the bench (untested code and an uncollectable fixture suite showed up as blockers
+on clean and planted cases alike), and a gap was advisory in test-gaps too.
+test-critique's "several unrelated checks in one test" was dropped.
 The finding format and the other aspects are unchanged. A whole-suite audit, the old
 `/sdlc:test-critique --scope all`, is `/grumpy:survey --dimensions review`.
 

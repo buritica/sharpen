@@ -136,8 +136,9 @@ Based on the changed files, determine which review aspects apply:
   empty result from code that may never have run), a test with no assertion or only a snapshot, a
   mock replacing what the test's name says it tests, a skip or xfail with no linked issue, state or
   a resource (server, temp file) a test leaves behind, copy-paste that should be parameterized, a
-  vague title. A gap your search confirmed, a test that can't fail, a test with no assertion and an
-  unlinked skip are WARN; an unsearched gap and the rest are NOTE unless they hide a bug.
+  vague title. A test that can't fail, a test with no assertion and an unlinked skip are WARN. A gap
+  is NOTE, searched or not, unless it leaves a bug you found untested; so is a test setup problem
+  the diff didn't touch (a suite that can't be collected, a missing config).
 - **types** - Type design: invariants, encapsulation, type safety. Only if types
   added/modified.
 - **comments** - Comment accuracy: rot, lies, misleading docs.
