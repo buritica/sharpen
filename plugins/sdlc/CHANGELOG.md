@@ -15,8 +15,7 @@ Codex, pi and OpenCode), with Claude Code as one of them, and the sdlc docs name
 wherever a host list left it out. One grumpy sentence (`/grumpy:audit`, on choosing a model
 per subagent) still names only Codex and pi and sits on the checker's allowlist until
 grumpy's own docs change. `/sdlc:gate` no longer names a host called fx. The README's account of how
-Codex support was found moved to the "History" section at the bottom of
-[`CHANGELOG.md`](CHANGELOG.md).
+Codex support was found moved to the "History" section at the bottom of this file.
 
 `scripts/check-marketplace.py` in the sharpen repo now fails when a prose sentence lists two
 or more native hosts without naming every one in `HOSTS` (`hosts.py`), so the next host

@@ -818,6 +818,14 @@ def _passes(arg):
     return list(PASSES) if arg == "all" else [arg]
 
 
+def cmd_binary(cmd):
+    """The program a --cmd template runs. Its first token may start with the
+    {python} or {grumpy} placeholder the help advertises: resolve them as
+    build_command does and look up what it will run, not the placeholder."""
+    first = shlex.split(cmd)[0]
+    return first.replace("{grumpy}", GRUMPY).replace("{python}", sys.executable)
+
+
 def _split(key):
     """`climb` is every case a prompt change may be tuned against; `holdout`
     (`"holdout": true` in the key) checks that a gain holds on diffs nobody tuned for."""
@@ -1034,7 +1042,7 @@ def cmd_run(args):
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    binary = shlex.split(args.cmd)[0] if args.cmd else profile["binary"]
+    binary = cmd_binary(args.cmd) if args.cmd else profile["binary"]
     if not shutil.which(binary):
         print(f"error: {binary} is not on PATH", file=sys.stderr)
         return 2
