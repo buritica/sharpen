@@ -29,9 +29,31 @@ at `/grumpy:review`, or at that survey for a whole-suite pass.
 A repo that installed the SKILL.md copies (with `npx skills add`, say) should delete its
 `test-gaps` and `test-critique` skill folders; an update doesn't remove them.
 
+## Fixed in 4.33.1 — the OpenCode installer keeps the guard
+
+Bugs the review benchmark found, none of which asks anything of a repo:
+
+- `install-opencode.py` run again without `--guardrails` (after a `git pull`, say) no
+  longer drops sdlc-guardrails: a file that lists it keeps it, and the success line names
+  the plugins it wrote. `--uninstall` still takes it out.
+- `--check` without `--guardrails` now fails when the file lists a guard from another
+  checkout but not this one's, where 4.33.0 passed: a listed guard counts as one of this
+  checkout's plugins. A setup step whose `--check` turns red after upgrading is seeing a
+  stale guard path, and the check says so; run the installer once to replace it.
+- On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
+  `--check` says what to look for, instead of both telling you to add entries, and a
+  guard the file names is in the list even when the file can't be parsed. A
+  commented-out guard in a `.jsonc` doesn't count as named, and when the file can't be
+  read at all the guard is listed with a note that whether the file names it is unknown.
+- `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
+  the edit counting toward the 30 lines, as `record-gate.py` already treats it, and the
+  text says what the tooling checks (the reason, the cap, new and binary files) and what
+  it can't: whether the edit is code.
+- `docs/opencode.md`'s Inspect open question no longer points at a deleted "option 1".
+
 ## Coming from 4.13 or earlier
 
-Twenty-one releases (4.14 to 4.34) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-two releases (4.14 to 4.34) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -68,7 +90,7 @@ Twenty-one releases (4.14 to 4.34) ship together. In upgrade order, what each on
 - **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 - **4.33 — Codex's tool working directory is judged** ([CHANGELOG](CHANGELOG.md)). On Codex,
   re-trust the hooks in `/plugins` after the update; nothing to do in the repo.
-- **4.33.1 — the OpenCode installer keeps the guard** ([CHANGELOG](CHANGELOG.md)). Nothing to do.
+- **4.33.1 — the OpenCode installer keeps the guard** (above). Nothing to do.
 - **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
