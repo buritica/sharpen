@@ -305,6 +305,16 @@ installed cache, and says so when an installed hook won. The result's
 the host under test loads it (Claude Code's cache on Claude Code, a global
 `opencode.json` on OpenCode), since that copy's hooks may be the ones that
 denied or recorded.
+Each step also runs with `SHARPEN_HOOK_DUMP` pointing into the workdir's
+`hook-payloads/`, so each of sdlc's three shell-tool hooks (`auto-init`,
+`enforce` and `block-direct`) the host runs appends the payload it was handed;
+the SessionStart, Skill and Stop hooks record nothing. Each step's
+`hook_payloads` in the result names the file and lists the event, tool name
+and `tool_input` keys each hook saw, with a count of lines too damaged to
+read. That is the record of what a host really sends, and the place to look
+when a step's hook ran but did nothing. `hook_payloads: null` means the file
+was never written: either none of those hooks ran, or the host did not pass
+`SHARPEN_HOOK_DUMP` through to them, and the result can't tell which.
 Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust
@@ -335,7 +345,7 @@ What has been proven, per host:
 | Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
 | pi | 1.5.0 | local `severo/deepseek-v4-flash` | Passed all four steps on 2026-12-04 with main 40a2c44's plugins: every gate from its own evidence, none attested, about 12 minutes, no cost reported (local model). Earlier, 1.8.0 was checked with a scripted mock ([details](pi.md#checked-live-on-pi-180)) |
 | OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
-| Codex | 0.174.0 | its default | Stopped at `commit` twice: under `workspace-write`, `.git` is read-only. Hooks ran (SessionStart, PreToolUse, PostToolUse, Stop) once re-trusted after a plugin update. With `--codex-sandbox danger-full-access` the agent committed in a `/sdlc:plan` worktree but no cycle was armed: Codex passes the shell's directory as `workdir`, and the hooks judged their own. sdlc 4.33.0 reads that directory from the hook payload (`tool_input.workdir` or `cwd`, per Codex's docs; no recorded payload yet); a re-run on 4.33.0 is what confirms it |
+| Codex | 0.174.0 | its default | Stopped at `commit` twice: under `workspace-write`, `.git` is read-only. Hooks ran (SessionStart, PreToolUse, PostToolUse, Stop) once re-trusted after a plugin update. With `--codex-sandbox danger-full-access` the agent committed in a `/sdlc:plan` worktree but no cycle was armed: Codex passes the shell's directory as `workdir`, and the hooks judged their own. sdlc 4.33.0 reads that directory from the hook payload. Re-run on 4.33.1 (2026-12-09): the agent committed in the worktree, prove-chain found it, and once the updated plugin's hooks were re-trusted the PostToolUse hook ran on the commit, but armed nothing: Codex's payload is not the shape 4.33.0 reads. sdlc 4.34.1 reads more shapes and records each payload (`SHARPEN_HOOK_DUMP`); the next run captures what Codex sends |
 
 A host's row moves to proven only from a `prove-chain.py` run on that host;
 the scripted-mock rows stay as plumbing checks until then. Hosts with a real

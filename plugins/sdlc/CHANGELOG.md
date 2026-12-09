@@ -7,6 +7,27 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.34.0 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into review
+
+Both commands are gone. `/grumpy:review`'s `tests` aspect (grumpy 2.25.0) now carries
+the checks worth keeping from them: changed source with no covering test, assertions
+that can't fail, tests with no assertion, mocks that replace the thing under test,
+skips with no linked issue, shared state left behind, and vague titles. Review runs as
+gate 3 on every `small-medium` and `significant` cycle, so these checks now run without
+anyone remembering to ask for them. `/sdlc:test-flake` stays: rerunning a suite N times
+is something a review can't do.
+
+What changes for users: the checklist needs grumpy **2.25**. With grumpy 2.17 to 2.24 the
+gates still record, but only review's old one-line `tests` aspect runs. A repo without grumpy
+loses these checks; `gate.md`'s gate 1 note points a self-review at the checklist, but
+nothing runs or records it. Review only looks at the diff, so for a whole-suite audit (the old
+`/sdlc:test-critique --scope all`) run `/grumpy:survey --dimensions review`, which applies
+review's aspect list, `tests` included, to the whole project (`--scope <path>` narrows it). If
+a repo's own docs tell people to run `/sdlc:test-gaps` or `/sdlc:test-critique`, point them
+at `/grumpy:review`, or at that survey for a whole-suite pass.
+A repo that installed the SKILL.md copies (with `npx skills add`, say) should delete its
+`test-gaps` and `test-critique` skill folders; an update doesn't remove them.
+
 ## 4.33.1 — the OpenCode installer keeps the guard
 
 Bugs the review benchmark found, none of which asks anything of a repo:

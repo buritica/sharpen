@@ -62,6 +62,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from prove_chain_hosts import host_profile  # noqa: E402
+from prove_chain_payloads import hook_payload_summary  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(ROOT, "plugins")
@@ -567,6 +568,13 @@ def run_step(step, profile, model, repo, work, timeout):
     argv, stdin = build_argv(profile["argv"], model, prompt)
     env = child_env()
     env["PATH"] = os.path.join(work, "bin") + os.pathsep + env.get("PATH", "")
+    # Every hook the host runs appends the payload it was handed: the only
+    # record of what a host really sends (Codex logs none of it), and what a
+    # commit step that armed nothing is read against.
+    # ponytail: a passing run without --keep deletes the workdir, so hook_payloads.path then names a gone file; copy the dump beside the result if anyone ever needs a passing run's raw payloads
+    dump = os.path.join(work, "hook-payloads", "%s.jsonl" % step)
+    os.makedirs(os.path.dirname(dump), exist_ok=True)
+    env["SHARPEN_HOOK_DUMP"] = dump
     log = os.path.join(work, "%s.log" % step)
     started = time.time()
     with open(log, "w", encoding="utf-8") as out:
@@ -608,6 +616,7 @@ def run_step(step, profile, model, repo, work, timeout):
         cwd=cwd,
         # ponytail: the prompt text is not stored for stdin hosts; store it if PROMPTS ever changes between compared runs
         stdin=stdin is not None,
+        hook_payloads=hook_payload_summary(dump),
     )
 
 
@@ -626,6 +635,7 @@ def step_record(step, work, started, ok, detail, code, **extra):
         "cwd": None,
         "stdin": None,
         "traceback": None,
+        "hook_payloads": None,
     }
     record.update(extra)
     return record

@@ -32,8 +32,12 @@ that mapping end to end.
 ## Adding a recorded payload
 
 <!-- ponytail: the scenarios below carry no tool_input.workdir; add a "commit in a /sdlc:plan worktree with workdir set" capture when the next Codex payloads are recorded, since that is what settles shell_parse.py's workdir-vs-cwd question -->
-1. Capture the hook's stdin in a live session (for example, a hook command
-   that runs `tee /tmp/payload.json | python3 <the real hook>`), doing one of
+1. Capture the hook's stdin in a live session: run the host with
+   `SHARPEN_HOOK_DUMP=/tmp/payloads.jsonl` set, and each of sdlc's shell-tool
+   hooks (auto-init, enforce, block-direct) appends the raw payload it was
+   handed (`scripts/prove-chain.py` sets it for each step, under its
+   workdir's `hook-payloads/`). The file holds command output too, so the
+   hooks create it readable by you only; delete it when done. Do one of
    the transcribed scenarios: `gh pr create`, a hand-stamped skill gate, or a
    `git commit`.
 2. Replace the repo path in it with `__REPO__`, and drop anything private

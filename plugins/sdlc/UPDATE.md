@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.34.0
+# sdlc UPDATE — v4.34.1
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,30 +8,27 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## New in 4.34.0 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into review
+## Fixed in 4.34.1 — hooks read Codex's shell payload, and can record what a host sends
 
-Both commands are gone. `/grumpy:review`'s `tests` aspect (grumpy 2.25.0) now carries
-the checks worth keeping from them: changed source with no covering test, assertions
-that can't fail, tests with no assertion, mocks that replace the thing under test,
-skips with no linked issue, shared state left behind, and vague titles. Review runs as
-gate 3 on every `small-medium` and `significant` cycle, so these checks now run without
-anyone remembering to ask for them. `/sdlc:test-flake` stays: rerunning a suite N times
-is something a review can't do.
-
-What changes for users: the checklist needs grumpy **2.25**. With grumpy 2.17 to 2.24 the
-gates still record, but only review's old one-line `tests` aspect runs. A repo without grumpy
-loses these checks; `gate.md`'s gate 1 note points a self-review at the checklist, but
-nothing runs or records it. Review only looks at the diff, so for a whole-suite audit (the old
-`/sdlc:test-critique --scope all`) run `/grumpy:survey --dimensions review`, which applies
-review's aspect list, `tests` included, to the whole project (`--scope <path>` narrows it). If
-a repo's own docs tell people to run `/sdlc:test-gaps` or `/sdlc:test-critique`, point them
-at `/grumpy:review`, or at that survey for a whole-suite pass.
-A repo that installed the SKILL.md copies (with `npx skills add`, say) should delete its
-`test-gaps` and `test-critique` skill folders; an update doesn't remove them.
+Nothing to do. The live Codex run on 4.33.1 committed in a `/sdlc:plan` worktree and
+the hooks, though trusted and run, armed nothing and said nothing: 4.33.0's workdir fix
+reads `tool_name` `Bash` with `tool_input.command` a string, and Codex's commit did not match
+that shape. `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py` and
+`block-direct-gate-record.py` now also accept Codex's `cmd` argument and a command given as
+an argv list (`["/bin/zsh", "-lc", "<script>"]`), and read Codex's own shell-tool names
+(`exec_command`, `shell`, `local_shell`, `unified_exec`) as `Bash`. The hooks are still
+registered on the `Bash` matcher, so another name reaches them only if Codex matches its
+shell to `Bash` while sending that name. Which of these Codex 0.174 sends is still unseen, so
+those three hooks can now record their input: set `SHARPEN_HOOK_DUMP=<absolute path>` (a
+relative one is ignored, so it can't land in the repo under review) and each
+appends the raw payload it was handed to that file, one JSON line per call (the
+SessionStart, Skill and Stop hooks record nothing). A PostToolUse payload carries the
+command's output, so the file is created readable by you only; delete it after the capture.
+`scripts/prove-chain.py` sets it for every step and summarizes the shapes it saw in the result.
 
 ## Coming from 4.13 or earlier
 
-Twenty-two releases (4.14 to 4.34) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-three releases (4.14 to 4.34.1) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -69,7 +66,8 @@ Twenty-two releases (4.14 to 4.34) ship together. In upgrade order, what each on
 - **4.33 — Codex's tool working directory is judged** ([CHANGELOG](CHANGELOG.md)). On Codex,
   re-trust the hooks in `/plugins` after the update; nothing to do in the repo.
 - **4.33.1 — the OpenCode installer keeps the guard** ([CHANGELOG](CHANGELOG.md)). Nothing to do.
-- **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
+- **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** ([CHANGELOG](CHANGELOG.md)). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
+- **4.34.1 — hooks read Codex's shell payload** (above). Nothing to do; on Codex, trust the hooks again.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
 for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records

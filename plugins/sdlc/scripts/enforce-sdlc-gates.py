@@ -242,7 +242,7 @@ def _cwd_name():
 
 def main():
     try:
-        data = json.load(sys.stdin)
+        data = sp.normalize_shell_payload(ho.read_payload())
     except Exception:
         return fail_open("could not parse hook stdin — not enforcing this call.")
     # ponytail: runs before the tool-name check, so an MCP PR tool whose input carries cwd/workdir would move this process too; gate it behind the shell tools if one ever does

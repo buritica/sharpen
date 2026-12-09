@@ -43,7 +43,45 @@ Pure stdlib. Imported by the sdlc hooks that share this convention.
 """
 
 import json
+import os
 import sys
+
+
+def read_payload():
+    """The hook's stdin, parsed. Raises what json.loads raises, so each hook
+    keeps its own "could not parse" handling.
+
+    With SHARPEN_HOOK_DUMP set to an absolute file path, the raw stdin is
+    first appended to it as one JSON line ({"hook", "cwd", "payload"}). That
+    is how a host's real payload gets seen: Codex logs nothing of what it
+    hands a hook, and the 4.33.0 workdir fix was fitted to a guessed shape
+    that Codex 0.174's commit did not match. A relative path is ignored: it
+    would resolve against the hook's cwd, the repo under review, and leave
+    an untracked file of raw commands and their output there. A new dump
+    file is created readable by its owner only. The dump never fails the
+    hook."""
+    raw = sys.stdin.read()
+    dump = os.environ.get("SHARPEN_HOOK_DUMP")
+    if dump and os.path.isabs(dump):
+        try:
+            try:
+                cwd = os.getcwd()
+            except OSError:
+                cwd = None
+            line = {
+                "hook": os.path.basename(sys.argv[0]),
+                "cwd": cwd,
+                "payload": raw,
+            }
+            # ponytail: each line holds the whole payload, PostToolUse's command output included, with no cap; drop or trim tool_response if a dump ever passes 50 MB
+            # 0600 on create: the lines carry command output, and the
+            # capture steps suggest a path under the shared /tmp.
+            fd = os.open(dump, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+        except Exception:
+            pass
+    return json.loads(raw)
 
 
 def emit(payload):

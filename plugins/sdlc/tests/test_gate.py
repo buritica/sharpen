@@ -1324,6 +1324,80 @@ class ToolWorkdirTest(unittest.TestCase):
         run_hook(AUTO_INIT, self.commit_payload(workdir=rel), self.repo, self.gp)
         self.assertTrue(self.armed())
 
+    def test_codex_exec_command_shape_arms_the_worktree(self):
+        # Codex's internal name and argument for its shell (`exec_command`,
+        # `cmd`), with the command as an argv list: each a shape the 4.33.0
+        # hook skipped silently, live on Codex 0.174 (2026-12-09).
+        for tool_name, key, cmd in (
+            ("exec_command", "cmd", "git commit -m 'feat: x'"),
+            ("Bash", "cmd", "git commit -m 'feat: x'"),
+            ("Bash", "command", ["/bin/zsh", "-lc", "git commit -m 'feat: x'"]),
+            ("shell", "command", ["git", "commit", "-m", "feat: x"]),
+        ):
+            if os.path.exists(self.gp):
+                os.remove(self.gp)
+            payload = {
+                "tool_name": tool_name,
+                "tool_input": {key: cmd, "workdir": self.wt},
+                "cwd": self.repo,
+            }
+            r = run_hook(AUTO_INIT, payload, self.repo, self.gp)
+            self.assertTrue(self.armed(), (tool_name, key, cmd, r.stderr.decode()))
+
+    def test_a_dump_path_records_each_payload_and_changes_nothing(self):
+        dump = os.path.join(tempfile.mkdtemp(), "payloads.jsonl")
+        payload = self.commit_payload(workdir=self.wt)
+        env = dict(os.environ, SDLC_GATES_PATH=self.gp, SHARPEN_HOOK_DUMP=dump)
+        for script in (AUTO_INIT, ENFORCE):
+            subprocess.run(
+                ["python3", script],
+                input=json.dumps(payload).encode(),
+                capture_output=True,
+                cwd=self.repo,
+                env=env,
+            )
+        self.assertTrue(self.armed())
+        # it holds command output: owner-only, whatever the umask
+        self.assertEqual(os.stat(dump).st_mode & 0o777, 0o600)
+        with open(dump) as f:
+            lines = [json.loads(ln) for ln in f]
+        self.assertEqual(
+            [ln["hook"] for ln in lines],
+            [
+                os.path.basename(AUTO_INIT),
+                os.path.basename(ENFORCE),
+            ],
+        )
+        self.assertEqual(json.loads(lines[0]["payload"]), payload)
+
+    def test_a_dump_path_that_cannot_be_written_changes_nothing(self):
+        dump = os.path.join(tempfile.mkdtemp(), "no", "such", "dir", "p.jsonl")
+        env = dict(os.environ, SDLC_GATES_PATH=self.gp, SHARPEN_HOOK_DUMP=dump)
+        r = subprocess.run(
+            ["python3", AUTO_INIT],
+            input=json.dumps(self.commit_payload(workdir=self.wt)).encode(),
+            capture_output=True,
+            cwd=self.repo,
+            env=env,
+        )
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+        self.assertTrue(self.armed())
+
+    def test_a_relative_dump_path_writes_nothing_into_the_repo(self):
+        env = dict(
+            os.environ, SDLC_GATES_PATH=self.gp, SHARPEN_HOOK_DUMP="payloads.jsonl"
+        )
+        subprocess.run(
+            ["python3", AUTO_INIT],
+            input=json.dumps(self.commit_payload(workdir=self.wt)).encode(),
+            capture_output=True,
+            cwd=self.repo,
+            env=env,
+        )
+        self.assertTrue(self.armed())
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "payloads.jsonl")))
+        self.assertFalse(os.path.exists(os.path.join(self.wt, "payloads.jsonl")))
+
     def test_without_workdir_the_main_checkout_is_judged(self):
         run_hook(AUTO_INIT, self.commit_payload(), self.repo, self.gp)
         self.assertFalse(self.armed())
@@ -1374,6 +1448,22 @@ class ToolWorkdirTest(unittest.TestCase):
         r = run_hook(ENFORCE, payload, self.repo, self.gp)
         self.assertEqual(r.returncode, 2, r.stderr.decode())
         self.assertIn("feat/wt", r.stderr.decode())
+
+    def test_the_deny_hooks_read_codex_shell_shapes_too(self):
+        # Without normalize_shell_payload in each hook, a `cmd` or argv
+        # payload under a Codex tool name walked past both denials.
+        run_cli(["--init", "small-medium"], self.wt, self.gp)
+        for script, cmd in (
+            (ENFORCE, "gh pr create --title t --body b"),
+            (BLOCK, ["/bin/zsh", "-lc", "record-gate.py --record simplify"]),
+        ):
+            payload = {
+                "tool_name": "exec_command",
+                "tool_input": {"cmd": cmd, "workdir": self.wt},
+                "cwd": self.repo,
+            }
+            r = run_hook(script, payload, self.repo, self.gp)
+            self.assertEqual(r.returncode, 2, (script, r.stderr.decode()))
 
 
 class AutoInitTest(unittest.TestCase):
