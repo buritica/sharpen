@@ -51,14 +51,17 @@ def read_payload(stream=None):
     """The hook's stdin, parsed. Raises what json.loads raises, so each hook
     keeps its own "could not parse" handling.
 
-    With SHARPEN_HOOK_DUMP set to a file path, the raw stdin is first
-    appended to it as one JSON line ({"hook", "cwd", "payload"}). That is how
-    a host's real payload gets seen: Codex logs nothing of what it hands a
-    hook, and the 4.33.0 workdir fix was fitted to a guessed shape that
-    Codex 0.174's commit did not match. The dump never fails the hook."""
+    With SHARPEN_HOOK_DUMP set to an absolute file path, the raw stdin is
+    first appended to it as one JSON line ({"hook", "cwd", "payload"}). That
+    is how a host's real payload gets seen: Codex logs nothing of what it
+    hands a hook, and the 4.33.0 workdir fix was fitted to a guessed shape
+    that Codex 0.174's commit did not match. A relative path is ignored: it
+    would resolve against the hook's cwd, the repo under review, and leave
+    an untracked file of raw commands and their output there. The dump never
+    fails the hook."""
     raw = (stream or sys.stdin).read()
     dump = os.environ.get("SHARPEN_HOOK_DUMP")
-    if dump:
+    if dump and os.path.isabs(dump):
         try:
             try:
                 cwd = os.getcwd()
@@ -69,6 +72,7 @@ def read_payload(stream=None):
                 "cwd": cwd,
                 "payload": raw,
             }
+            # ponytail: each line holds the whole payload, PostToolUse's command output included, with no cap; drop or trim tool_response if a dump ever passes 50 MB
             with open(dump, "a", encoding="utf-8") as f:
                 f.write(json.dumps(line) + "\n")
         except Exception:

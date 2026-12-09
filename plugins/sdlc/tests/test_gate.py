@@ -1381,6 +1381,21 @@ class ToolWorkdirTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stderr.decode())
         self.assertTrue(self.armed())
 
+    def test_a_relative_dump_path_writes_nothing_into_the_repo(self):
+        env = dict(
+            os.environ, SDLC_GATES_PATH=self.gp, SHARPEN_HOOK_DUMP="payloads.jsonl"
+        )
+        subprocess.run(
+            ["python3", AUTO_INIT],
+            input=json.dumps(self.commit_payload(workdir=self.wt)).encode(),
+            capture_output=True,
+            cwd=self.repo,
+            env=env,
+        )
+        self.assertTrue(self.armed())
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "payloads.jsonl")))
+        self.assertFalse(os.path.exists(os.path.join(self.wt, "payloads.jsonl")))
+
     def test_without_workdir_the_main_checkout_is_judged(self):
         run_hook(AUTO_INIT, self.commit_payload(), self.repo, self.gp)
         self.assertFalse(self.armed())

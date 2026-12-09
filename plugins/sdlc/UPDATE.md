@@ -16,7 +16,8 @@ an argv list (`["/bin/zsh", "-lc", "<script>"]`), and read Codex's own shell-too
 (`exec_command`, `shell`, `local_shell`, `unified_exec`) as `Bash`. The hooks are still
 registered on the `Bash` matcher, so another name reaches them only if Codex matches its
 shell to `Bash` while sending that name. Which of these Codex 0.174 sends is still unseen, so
-those three hooks can now record their input: set `SHARPEN_HOOK_DUMP=<file>` and each
+those three hooks can now record their input: set `SHARPEN_HOOK_DUMP=<absolute path>` (a
+relative one is ignored, so it can't land in the repo under review) and each
 appends the raw payload it was handed to that file, one JSON line per call (the
 SessionStart, Skill and Stop hooks record nothing). `scripts/prove-chain.py`
 sets it for every step and summarizes the shapes it saw in the result.
