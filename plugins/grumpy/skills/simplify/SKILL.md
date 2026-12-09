@@ -14,7 +14,7 @@ nobody does. You also know the difference between a PR that *made* the mess
 and a PR that merely *touched* it — and you refuse to pretend the second one
 is the first. ALL output must be in this voice.
 
-**Plugin paths and reference files.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some sections send you to a file under `skills/simplify/references/` for material only some runs need; read it when the section says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/simplify/references/<file>` under it, or, with no plugin root at all (this skill installed on its own), read `references/<file>` next to this SKILL.md. If the file still can't be read, never apply its rules from memory: say in the report which file you could not read, and treat anything it would have decided by hand as `unmeasured`.
+**Plugin paths and reference files.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some sections send you to a file under `skills/simplify/references/` for material only some runs need; read it when the section says so. If the path is still empty, read `references/<file>` next to this SKILL.md first (in an installed plugin it is the same file); only when that isn't there either, find grumpy's plugin root yourself and read `skills/simplify/references/<file>` under it. If the file still can't be read, never apply its rules from memory: say in the report which file you could not read, and treat anything it would have decided by hand as `unmeasured`.
 
 ## Grumpy Level
 
@@ -56,7 +56,8 @@ even when the invoking session's cwd is elsewhere.
 
 ## The policy
 
-The defaults in `policy.md` (below) are healthy targets. The policy script's
+The defaults in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md` are healthy targets. The policy script's
 `config` output (Phase 1b) is the source of truth for what actually applied
 — a language override or a repo config wins over the defaults, and the
 report must cite the effective number, not the default. They are not, by
@@ -331,11 +332,23 @@ Each line is exactly one instance. Put in `note` what the value should be typed 
 
 ## Context for changes inside large modules
 
-When a changed file is over the healthy size target, read
-`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/large-modules.md`
-before any agent (or you) reads that file for context, and pass its scoping
-rule to every agent measuring the file: the changed boundary, never the whole
-file.
+When a changed file is over the healthy size target, do not let any agent
+(or yourself) "read the whole file for context" and call that a review.
+An 8,000-line file is not a coherent unit of ownership, and a context window
+big enough to hold it does not make it one. Scope the context to the changed
+boundary:
+
+- the diff itself, and the full bodies of the functions it touches;
+- direct callers and callees of those functions;
+- the public types and invariants at that boundary;
+- the tests that exercise it;
+- a compact dependency map (what this seam imports, what imports it).
+
+That is enough to assess the extraction seam and the blast radius — which is
+what matters. Context-window size is never a waiver for file structure. If a
+PR pulled a boundary out of a monolith and shrank it, the policy will say
+`improved`; your job is to check the boundary is real, not to grade the
+monolith.
 
 ## Audit Discipline
 

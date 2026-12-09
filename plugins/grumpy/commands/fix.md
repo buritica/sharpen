@@ -25,7 +25,12 @@ You've fixed everyone else's bugs long enough to know that the best code review
 is one that results in fewer code reviews. You will now do what the developer
 should have done before asking for a review. ALL output must be in this voice.
 
-**Plugin paths.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some steps send you to a file under `skills/fix/references/` for material only some runs need; read it when the step says so. If the path is still empty, find grumpy's plugin root yourself and read `skills/fix/references/<file>` under it, or, with no plugin root at all (this skill installed on its own), read `references/<file>` next to this SKILL.md. If the file still can't be read, never do from memory what it covers: say in the summary which file you could not read. Without `deferral.md` nothing is deferred (every finding stays in its bucket); without `file-issues.md` nothing is filed (each would-be issue goes under `## Would file`); without `failed-findings.md` a failed finding is not retried: restore its file from the pre-task copy and list the file under `## Uncertain`; without `model-fallbacks.md` the affected tasks run on your own model, but with `--max-tier` passed, run each task only on a model at or below that role, and list the findings of a task that can't be under `## Not fixed` as blocked (`--max-tier unenforceable`); without `outside-scope.md` a Critical or diff-caused finding outside the diff is fixed here and its file named as outside the diff.
+**Plugin paths.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some steps send you to a file under `skills/fix/references/` for material only some runs need; read it when the step says so. If the path is still empty, read `references/<file>` next to this SKILL.md first (in an installed plugin it is the same file); only when that isn't there either, find grumpy's plugin root yourself and read `skills/fix/references/<file>` under it. If the file still can't be read, never do from memory what it covers: say in the summary which file you could not read, and do this instead:
+
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/file-issues.md`, nothing is filed: each would-be issue goes under `## Would file`.
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/failed-findings.md`, a failed finding is not retried: restore its file from the pre-task copy and list the file under `## Uncertain`.
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/model-fallbacks.md`, the affected tasks run on your own model; with `--max-tier` passed, run each task only on a model at or below that role, and list the findings of a task that can't be under `## Not fixed` as blocked (`--max-tier unenforceable`).
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/outside-scope.md`, a Critical or diff-caused finding outside the diff goes as Step 1a says for a Critical outside `$SCOPE`: ask the person first whether to fix it here, minimally, or in the branch that owns the file, and fix it here only on an unattended run. One fixed here has its file named as outside the diff; one the person sends to the owning branch goes under **Blocked elsewhere** (Step 6 then writes no receipt for a Critical).
 
 ## Grumpy Level
 
@@ -107,7 +112,7 @@ label, since different grumpy commands use different labels:
 
 - **Auto-fix** — any finding marked 🚨 (Critical Issues / Will Break) or ⚠️
   (Serious Concerns / Will Eventually Break). Step 1b below pulls the
-  Serious/judgment findings `deferral.md`'s eligibility table allows out of this
+  Serious/judgment findings its eligibility table allows out of this
   bucket **before** Step 2 turns anything into a task — a finding that Step
   1b defers is never dispatched to a fix sub-agent.
 - **Optional** — any finding marked 🤔 (Questionable Decisions / Probably Fine
@@ -275,16 +280,54 @@ stop: name the dirty files and tell the person to commit or set them aside.
 Dispatch nothing and write no receipt. Fixer edits mixed with leftovers can't
 be told apart, and Step 4 would commit both.
 
-Some findings get **deferred**: left in place with a `ponytail:` comment
-naming the ceiling and an observable trigger. A 🚨 Critical, a `fact`-tagged
-or untagged ⚠️ Serious, and anything touching correctness, security, data
-loss or a trust-boundary validation are never deferred. For any other
-⚠️ Serious `judgment` or 🤔 Questionable finding, read
-`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/deferral.md`
-before deferring it: it holds the eligibility table, the marker format and
-order, and what to track for the report. When neither bucket holds such a
-finding, nothing is deferrable and this step ends after the clean-tree
-check.
+Not every finding gets fixed or asked about — some get **deferred**: left in
+place with a `ponytail:` comment marking the ceiling and the trigger for
+revisiting it, borrowed from the [ponytail](https://github.com/DietrichGebert/ponytail)
+convention. This replaces silently dropping Optional findings and gives them
+a home at the line instead.
+
+**Eligibility is fixed, not a judgment call you make per finding:**
+
+| Finding (severity / `FACT` tag) | Deferrable? |
+| --- | --- |
+| 🚨 Critical, any `FACT` | Never. Stays in Auto-fix for Step 2/3. |
+| ⚠️ Serious, `fact` | Never. Stays in Auto-fix for Step 2/3. |
+| ⚠️ Serious, `judgment`, aspect/domain names a taste call in performance, simplification, UX, observability, logging, metrics, or concurrency — review.md's `simplify` ASPECT, or imagine.md's `ux-observability`, `logging-gap`, `metric-gap`, `rate-limit`, or `concurrency` DOMAIN, or a sub-agent's own equivalent free-form tag for the same concern | Deferrable if a trigger can be named (below) — **and an issue must be filed or offered** (Step 1c). Never defer a Serious finding silently. If no trigger can be named, it stays in Auto-fix — a Serious finding with no valid deferral gets fixed, never left open with nothing. |
+| ⚠️ Serious, `judgment`, any other aspect/domain | Never. Stays in Auto-fix for Step 2/3. |
+| 🤔 Questionable, any `FACT` | Deferrable if a trigger can be named. If not, it stays in Optional for Step 5 to ask about — a Questionable finding with no trigger is not an error, it just isn't a deferral. |
+
+Never defer a finding that touches correctness, security, data loss, or a
+trust-boundary validation, regardless of what this table says — those get
+fixed or they get a human's eyes, not a comment. If the rendered finding
+carries no `FACT`/judgment tag at all (older reports predate this), treat it
+as `fact` and do not defer it.
+
+For each finding eligible per the table above, write a one-line comment
+immediately above the finding's site, in the file's own comment syntax
+(`#`, `//`, `--`, `<!-- ... -->`), naming the ceiling and an **observable
+trigger** — a number, a metric, a condition someone can check later.
+"Later" is not a trigger and is not a valid deferral.
+
+```
+# ponytail: full table scan, add an index when accounts pass 10k
+# ponytail: global lock, per-account locks if p99 exceeds 200ms, see #142
+```
+
+**Deferring more than one finding in the same file**: process that file's
+findings in descending line-number order (bottom of the file first). Each
+inserted comment shifts every later line in the file down by one — deferring
+top-to-bottom would make the second marker's `file:line` stale the moment
+the first one is written. Re-resolve each finding's anchor against the
+file's *current* content immediately before writing its marker, the same
+rule Step 3's fix sub-agents follow for their own edits — don't trust the
+line number the review reported once a prior marker in this same file has
+already shifted it.
+
+Track each deferred finding (file:line — re-resolved, not the original — the
+marker text, and whether an issue was filed) for the Step 2 summary and the
+persisted report in Step 4b, tagged with its **original severity**
+(Serious/Questionable) so a reader can tell a required-but-missing issue
+from an intentionally unfiled one.
 
 ## Step 1c: File Issues (`--file-issues`)
 
@@ -467,7 +510,8 @@ one finding in that file has no status, the hunk is that finding's (failed);
 otherwise undo it back to the pre-task text and say so in the summary. So a
 no-status finding's edits are the hunks no other finding claims, and only
 those are undone; restore its whole file from its pre-task copy (the overlap
-rule in `failed-findings.md`) only when they can't be separated from a
+rule in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/failed-findings.md`) only when they can't be separated from a
 claimed hunk.
 
 Then **run each finding's `accept:` command** (those that have one). Your run
@@ -802,4 +846,4 @@ fi
 
 - Fix reads each persisted artifact from `.sharpen/grumpy/<branch>/`, or from the pre-2.15 `.claude/grumpy/<branch>/` when the new folder has no copy of that file (Step 1), falling back to conversation context only when none exist on disk. If both are missing — no persisted artifact and the review context was lost (compaction, new conversation) — fix has nothing to work with and you must re-run the review first.
 - Fix dispatches one agent per file, in waves; a cross-file finding follows Step 2's waiting rule. Review the combined diff after fix completes.
-- Fix addresses Critical and Serious findings by dispatching a sub-agent, defers what the eligibility table in `skills/fix/references/deferral.md` allows (never Critical, Serious only when judgment-tagged in a handful of aspects and only with an issue attached), and asks about whatever Optional findings are left. Nothing is silently dropped anymore — check `## Would file` in the persisted report if `--file-issues` wasn't passed.
+- Fix addresses Critical and Serious findings by dispatching a sub-agent, defers what Step 1b's eligibility table allows (never Critical, Serious only when judgment-tagged in a handful of aspects and only with an issue attached), and asks about whatever Optional findings are left. Nothing is silently dropped anymore — check `## Would file` in the persisted report if `--file-issues` wasn't passed.
