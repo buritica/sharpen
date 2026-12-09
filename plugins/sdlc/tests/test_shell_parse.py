@@ -566,6 +566,14 @@ class NormalizeShellPayloadTest(unittest.TestCase):
         p = self.norm("shell", {"command": ["git", "commit", "-m", "a b"]})
         self.assertEqual(p["tool_input"]["command"], "git commit -m 'a b'")
 
+    def test_only_a_shell_unwraps_its_dash_c(self):
+        # `git commit -c <rev>` reuses a message; read as a shell wrapper it
+        # became the command "HEAD" and the commit armed nothing.
+        p = self.norm("shell", {"command": ["git", "commit", "-c", "HEAD"]})
+        self.assertEqual(p["tool_input"]["command"], "git commit -c HEAD")
+        p = self.norm("shell", {"command": ["/usr/bin/bash", "-c", "git commit"]})
+        self.assertEqual(p["tool_input"]["command"], "git commit")
+
     def test_other_tools_and_shapes_are_left_alone(self):
         p = self.norm("Monitor", {"cmd": "x"})
         self.assertEqual(p, {"tool_name": "Monitor", "tool_input": {"cmd": "x"}})

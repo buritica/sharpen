@@ -570,6 +570,7 @@ def run_step(step, profile, model, repo, work, timeout):
     # Every hook the host runs appends the payload it was handed: the only
     # record of what a host really sends (Codex logs none of it), and what a
     # commit step that armed nothing is read against.
+    # ponytail: a passing run without --keep deletes the workdir, so hook_payloads.path then names a gone file; copy the dump beside the result if anyone ever needs a passing run's raw payloads
     dump = os.path.join(work, "hook-payloads", "%s.jsonl" % step)
     os.makedirs(os.path.dirname(dump), exist_ok=True)
     env["SHARPEN_HOOK_DUMP"] = dump
@@ -620,17 +621,28 @@ def run_step(step, profile, model, repo, work, timeout):
 
 def hook_payload_summary(path):
     """What the hooks were handed during a step: the dump file and, per
-    hook, the tool names and tool_input keys seen. None when no hook ran."""
+    hook, the tool names and tool_input keys seen. None when the file was
+    never written: either no hook ran, or the host ran its hooks without
+    passing SHARPEN_HOOK_DUMP through, and nothing here tells the two apart.
+    A line that is not a whole JSON object (a hook killed mid-write) is
+    counted under "unreadable" and the rest still summarize."""
     try:
         with open(path, encoding="utf-8") as f:
-            lines = [json.loads(ln) for ln in f if ln.strip()]
-    except (OSError, ValueError):
+            raw = [ln for ln in f if ln.strip()]
+    except OSError:
         return None
-    seen = {}
-    for line in lines:
+    seen, unreadable = {}, 0
+    for ln in raw:
+        try:
+            line = json.loads(ln)
+        except ValueError:
+            line = None
+        if not isinstance(line, dict):
+            unreadable += 1
+            continue
         try:
             payload = json.loads(line.get("payload") or "")
-        except ValueError:
+        except (TypeError, ValueError):
             payload = None
         if not isinstance(payload, dict):
             continue
@@ -644,7 +656,7 @@ def hook_payload_summary(path):
         hook = seen.setdefault(line.get("hook") or "?", [])
         if entry not in hook:
             hook.append(entry)
-    return {"path": path, "count": len(lines), "shapes": seen}
+    return {"path": path, "count": len(raw), "unreadable": unreadable, "shapes": seen}
 
 
 def step_record(step, work, started, ok, detail, code, **extra):

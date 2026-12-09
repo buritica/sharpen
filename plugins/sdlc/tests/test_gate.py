@@ -1432,6 +1432,22 @@ class ToolWorkdirTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stderr.decode())
         self.assertIn("feat/wt", r.stderr.decode())
 
+    def test_the_deny_hooks_read_codex_shell_shapes_too(self):
+        # Without normalize_shell_payload in each hook, a `cmd` or argv
+        # payload under a Codex tool name walked past both denials.
+        run_cli(["--init", "small-medium"], self.wt, self.gp)
+        for script, cmd in (
+            (ENFORCE, "gh pr create --title t --body b"),
+            (BLOCK, ["/bin/zsh", "-lc", "record-gate.py --record simplify"]),
+        ):
+            payload = {
+                "tool_name": "exec_command",
+                "tool_input": {"cmd": cmd, "workdir": self.wt},
+                "cwd": self.repo,
+            }
+            r = run_hook(script, payload, self.repo, self.gp)
+            self.assertEqual(r.returncode, 2, (script, r.stderr.decode()))
+
 
 class AutoInitTest(unittest.TestCase):
     """auto-init-gate-cycle.py: PostToolUse Bash hook that initializes a gate

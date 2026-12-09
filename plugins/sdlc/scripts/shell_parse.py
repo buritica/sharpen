@@ -672,11 +672,14 @@ _SHELL_FLAGS = ("-c", "-lc", "-ic", "-lic", "-cl")
 def _command_text(value):
     """A command as one string: a string as is; an argv list like
     ["/bin/zsh", "-lc", "<script>"] as its script, any other argv joined
-    shell-quoted; anything else None."""
+    shell-quoted; anything else None. Only a shell's `-c` unwraps: `git
+    commit -c HEAD` is a commit, not the command `HEAD`. The script is kept
+    bare, not quoted, so a `cd <dir> &&` in it still names the workdir."""
     if isinstance(value, str):
         return value
     if isinstance(value, list) and value and all(isinstance(a, str) for a in value):
-        if len(value) >= 3 and value[-2] in _SHELL_FLAGS:
+        shell = os.path.basename(value[0]) in _SHELLS
+        if shell and len(value) >= 3 and value[-2] in _SHELL_FLAGS:
             return value[-1]
         return " ".join(shlex.quote(a) for a in value)
     return None

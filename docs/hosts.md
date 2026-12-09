@@ -306,11 +306,15 @@ the host under test loads it (Claude Code's cache on Claude Code, a global
 `opencode.json` on OpenCode), since that copy's hooks may be the ones that
 denied or recorded.
 Each step also runs with `SHARPEN_HOOK_DUMP` pointing into the workdir's
-`hook-payloads/`, so every sdlc hook the host runs appends the payload it
-was handed; each step's `hook_payloads` in the result names the file and
-lists the event, tool name and `tool_input` keys each hook saw. That is the
-record of what a host really sends, and the place to look when a step's
-hook ran but did nothing.
+`hook-payloads/`, so each of sdlc's three shell-tool hooks (`auto-init`,
+`enforce` and `block-direct`) the host runs appends the payload it was handed;
+the SessionStart, Skill and Stop hooks record nothing. Each step's
+`hook_payloads` in the result names the file and lists the event, tool name
+and `tool_input` keys each hook saw, with a count of lines too damaged to
+read. That is the record of what a host really sends, and the place to look
+when a step's hook ran but did nothing. `hook_payloads: null` means the file
+was never written: either none of those hooks ran, or the host did not pass
+`SHARPEN_HOOK_DUMP` through to them, and the result can't tell which.
 Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust

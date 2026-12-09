@@ -464,8 +464,11 @@ class ChecksTest(unittest.TestCase):
         with open(dump, "w") as f:
             for raw in ("not json", "[1]", json.dumps({"tool_name": "Bash"})):
                 f.write(json.dumps({"hook": "h.py", "payload": raw}) + "\n")
+            # a hook killed mid-write, and a line that is JSON but no object
+            f.write('{"hook": "h.py", "payl\n[2]\n')
         summary = pc.hook_payload_summary(dump)
-        self.assertEqual(summary["count"], 3)
+        self.assertEqual(summary["count"], 5)
+        self.assertEqual(summary["unreadable"], 2)
         self.assertEqual(summary["shapes"], {"h.py": ["? Bash()"]})
 
     def test_gate_status_names_a_crashed_record_gate(self):
