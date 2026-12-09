@@ -68,6 +68,7 @@ Twenty-one releases (4.14 to 4.34) ship together. In upgrade order, what each on
 - **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 - **4.33 — Codex's tool working directory is judged** ([CHANGELOG](CHANGELOG.md)). On Codex,
   re-trust the hooks in `/plugins` after the update; nothing to do in the repo.
+- **4.33.1 — the OpenCode installer keeps the guard** ([CHANGELOG](CHANGELOG.md)). Nothing to do.
 - **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
