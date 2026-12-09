@@ -5,7 +5,7 @@ past release's behavior change stays discoverable without bloating the current R
 
 ## 2.26.0 — rarely needed sections move into skill reference files
 
-`simplify`, `imagine` and `fix` carry material most runs never use: tone examples, rubric
+`simplify` and `fix` carry material most runs never use: tone examples, rubric
 tables, rare-path procedures. That material now lives in
 `skills/<name>/references/<topic>.md`, moved with light edits so each file reads on its
 own (a title and lead-in, heading levels, pointers back into the command), and the command
@@ -27,7 +27,6 @@ before, on the assumption that everything there was generated).
 | `simplify` | `large-modules.md` | context scoping for a changed file over the size target |
 | `simplify` | `gotchas.md` | the Gotchas list |
 | `simplify` | `tone-examples.md` | Tone Examples |
-| `imagine` | `tone-examples.md` | Tone Examples |
 | `fix` | `deferral.md` | Step 1b's eligibility table, marker format and order, tracking |
 | `fix` | `file-issues.md` | Step 1c: `--file-issues`, label guard, dedupe, issue body, failure handling |
 | `fix` | `failed-findings.md` | undo, whole-file restore, the escalation ladder, blocked findings |
@@ -35,9 +34,10 @@ before, on the assumption that everything there was generated).
 | `fix` | `outside-scope.md` | a Critical or diff-caused finding in a file outside the branch's diff |
 | `fix` | `tone-examples.md` | Tone Examples |
 
-Generated SKILL.md line counts: `simplify` 767 → 654, `imagine` 790 → 777, `fix` 943 → 776.
-All three are still over agentskills.io's 500-line guidance (#45): what remains is what
-every run executes (simplify's and imagine's sub-agent prompts and report templates, fix's
+Generated SKILL.md line counts: `simplify` 767 → 654, `fix` 943 → 776. `imagine` keeps its
+tone examples inline: moving them (790 → 777) raised imagine's blocking findings by about
+40% on the benchmark (2 runs a case), so that part was dropped. All three are still over
+agentskills.io's 500-line guidance (#45): what remains is what every run executes (simplify's and imagine's sub-agent prompts and report templates, fix's
 dispatch, verify and report steps).
 
 ## 2.25.0 — review's `tests` aspect absorbs sdlc's test-gaps and test-critique
