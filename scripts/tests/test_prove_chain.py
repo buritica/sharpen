@@ -459,6 +459,15 @@ class ChecksTest(unittest.TestCase):
     def test_no_hook_payloads_summarize_to_none(self):
         self.assertIsNone(pc.hook_payload_summary(os.path.join(self.work, "none")))
 
+    def test_unparseable_payloads_count_but_add_no_shape(self):
+        dump = os.path.join(self.work, "dump.jsonl")
+        with open(dump, "w") as f:
+            for raw in ("not json", "[1]", json.dumps({"tool_name": "Bash"})):
+                f.write(json.dumps({"hook": "h.py", "payload": raw}) + "\n")
+        summary = pc.hook_payload_summary(dump)
+        self.assertEqual(summary["count"], 3)
+        self.assertEqual(summary["shapes"], {"h.py": ["? Bash()"]})
+
     def test_gate_status_names_a_crashed_record_gate(self):
         crashed = subprocess.CompletedProcess(
             [],
