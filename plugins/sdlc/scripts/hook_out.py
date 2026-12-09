@@ -47,7 +47,7 @@ import os
 import sys
 
 
-def read_payload(stream=None):
+def read_payload():
     """The hook's stdin, parsed. Raises what json.loads raises, so each hook
     keeps its own "could not parse" handling.
 
@@ -59,7 +59,7 @@ def read_payload(stream=None):
     would resolve against the hook's cwd, the repo under review, and leave
     an untracked file of raw commands and their output there. The dump never
     fails the hook."""
-    raw = (stream or sys.stdin).read()
+    raw = sys.stdin.read()
     dump = os.environ.get("SHARPEN_HOOK_DUMP")
     if dump and os.path.isabs(dump):
         try:
