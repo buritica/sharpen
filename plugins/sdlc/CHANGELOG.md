@@ -7,6 +7,46 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.33.1 — the OpenCode installer keeps the guard
+
+Bugs the review benchmark found, none of which asks anything of a repo:
+
+- `install-opencode.py` run again without `--guardrails` (after a `git pull`, say) no
+  longer drops sdlc-guardrails: a file that lists it keeps it, and the success line names
+  the plugins it wrote. `--uninstall` still takes it out.
+- `--check` without `--guardrails` now fails when the file lists a guard from another
+  checkout but not this one's, where 4.33.0 passed: a listed guard counts as one of this
+  checkout's plugins. A setup step whose `--check` turns red after upgrading is seeing a
+  stale guard path, and the check says so; run the installer once to replace it.
+- On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
+  `--check` says what to look for, instead of both telling you to add entries, and a
+  guard the file names is in the list even when the file can't be parsed. A
+  commented-out guard in a `.jsonc` doesn't count as named, and when the file can't be
+  read at all the guard is listed with a note that whether the file names it is unknown.
+- `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
+  the edit counting toward the 30 lines, as `record-gate.py` already treats it, and the
+  text says what the tooling checks (the reason, the cap, new and binary files) and what
+  it can't: whether the edit is code.
+- `docs/opencode.md`'s Inspect open question no longer points at a deleted "option 1".
+
+## 4.33.0 — Codex's tool working directory is the one the hooks judge
+
+Nothing to do in the repo. On Codex, after the plugin updates its hooks show "Failed" until
+they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex"); until
+then the hooks below do not run. Codex runs a shell call in the directory it passes beside the command
+(`workdir`), with no `cd` in the command text. The hooks judged their own working directory
+instead, so on Codex a commit in a `/sdlc:plan` worktree armed no gate cycle and installed no
+pre-push hook, and a `gh pr create` there was judged against the main checkout. The first
+live Codex run found it (Codex 0.174.0). `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py`
+and `block-direct-gate-record.py` now start in that directory when the hook payload names one
+(`tool_input.workdir` or `tool_input.cwd`, a plain path or a `file://` URI); a `cd` or `-C` in
+the command still wins, and a named directory the hook cannot enter is said in its notice or
+verdict rather than judged from the wrong place. This reaches Codex only: the pi and OpenCode
+adapters pass the hooks the command text alone, so a worktree commit made through OpenCode's own
+`workdir` argument still arms nothing there. Which key Codex's hook payload carries, or whether
+it carries one, is read from Codex's docs, not from a recorded payload; a re-run of
+`scripts/prove-chain.py --host codex` on 4.33.0 is what confirms the fix.
+
 ## 4.32.0 — the docs describe all four hosts as they are today
 
 Docs only; the one optional step is below. sharpen's own READMEs, `AGENTS.md` and `docs/hosts.md`, and the

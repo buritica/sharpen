@@ -102,6 +102,11 @@ class ExtractionTest(unittest.TestCase):
             [n for n, _ in parts["aspects"]],
             ["code", "errors", "tests", "types", "comments", "simplify", "docs"],
         )
+        # The tests bullet spans many lines and extraction stops at a blank
+        # line, so its last clauses prove the prompt got the whole checklist.
+        tests_desc = dict(parts["aspects"])["tests"]
+        for phrase in ("unlinked skip", "a missing config)."):
+            self.assertIn(phrase, tests_desc)
         for slot in ("[ASPECT]", "[DIFF_BASE]", "[DIFF_CONTENT]"):
             self.assertIn(slot, parts["pass_template"])
         self.assertIn("outside-in", parts["audit"])

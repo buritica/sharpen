@@ -13,8 +13,8 @@ this repo, that is a bug report about the command, not a reason to skip it.
 `/sdlc:audit` grades this repo's own pipeline against
 [`plugins/sdlc/templates/spec.md`](plugins/sdlc/templates/spec.md). Run it when you touch
 CI, and treat a FAIL here as more embarrassing than a FAIL anywhere else. `/sdlc:secrets`
-owns the 1Password tiers. `/sdlc:test-gaps` and `/sdlc:test-critique` deepen gate 1 when a
-change adds real behavior, because exit 0 proves the suite ran, not that it means anything.
+owns the 1Password tiers. `/grumpy:review`'s `tests` aspect deepens gate 1 when a change adds
+real behavior, because exit 0 proves the suite ran, not that it means anything.
 
 This repo has no secret-scan job (P4 in the audit spec) by deliberate choice — the
 gitleaks workflow it shipped with silently no-op'd without an undocumented
@@ -257,7 +257,7 @@ fails a push), and `.claude/settings.json`, which runs `scripts/pre-merge-check.
 `gh pr create` / `gh pr merge` under Claude Code.
 
 <!-- sdlc:begin -->
-<!-- rendered by sdlc 4.33.1 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
+<!-- rendered by sdlc 4.34.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
 ## SDLC
 
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.

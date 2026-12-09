@@ -1,54 +1,37 @@
-# sdlc UPDATE — v4.33.1
+# sdlc UPDATE — v4.34.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## Fixed in 4.33.1 — the OpenCode installer keeps the guard
+On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
+them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-Bugs the review benchmark found, none of which asks anything of a repo:
+## New in 4.34.0 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into review
 
-- `install-opencode.py` run again without `--guardrails` (after a `git pull`, say) no
-  longer drops sdlc-guardrails: a file that lists it keeps it, and the success line names
-  the plugins it wrote. `--uninstall` still takes it out.
-- `--check` without `--guardrails` now fails when the file lists a guard from another
-  checkout but not this one's, where 4.33.0 passed: a listed guard counts as one of this
-  checkout's plugins. A setup step whose `--check` turns red after upgrading is seeing a
-  stale guard path, and the check says so; run the installer once to replace it.
-- On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
-  `--check` says what to look for, instead of both telling you to add entries, and a
-  guard the file names is in the list even when the file can't be parsed. A
-  commented-out guard in a `.jsonc` doesn't count as named, and when the file can't be
-  read at all the guard is listed with a note that whether the file names it is unknown.
-- `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
-  the edit counting toward the 30 lines, as `record-gate.py` already treats it, and the
-  text says what the tooling checks (the reason, the cap, new and binary files) and what
-  it can't: whether the edit is code.
-- `docs/opencode.md`'s Inspect open question no longer points at a deleted "option 1".
+Both commands are gone. `/grumpy:review`'s `tests` aspect (grumpy 2.25.0) now carries
+the checks worth keeping from them: changed source with no covering test, assertions
+that can't fail, tests with no assertion, mocks that replace the thing under test,
+skips with no linked issue, shared state left behind, and vague titles. Review runs as
+gate 3 on every `small-medium` and `significant` cycle, so these checks now run without
+anyone remembering to ask for them. `/sdlc:test-flake` stays: rerunning a suite N times
+is something a review can't do.
 
-## New in 4.33.0 — Codex's tool working directory is the one the hooks judge
-
-<!-- ponytail: the re-trust step lives only here, which only /sdlc:init step 0 reads; say it in a Codex SessionStart notice if a Codex user ever reports an ungated PR after an update -->
-Nothing to do in the repo. On Codex, after the plugin updates its hooks show "Failed" until
-they are trusted again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Codex"); until
-then the hooks below do not run. Codex runs a shell call in the directory it passes beside the command
-(`workdir`), with no `cd` in the command text. The hooks judged their own working directory
-instead, so on Codex a commit in a `/sdlc:plan` worktree armed no gate cycle and installed no
-pre-push hook, and a `gh pr create` there was judged against the main checkout. The first
-live Codex run found it (Codex 0.174.0). `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py`
-and `block-direct-gate-record.py` now start in that directory when the hook payload names one
-(`tool_input.workdir` or `tool_input.cwd`, a plain path or a `file://` URI); a `cd` or `-C` in
-the command still wins, and a named directory the hook cannot enter is said in its notice or
-verdict rather than judged from the wrong place. This reaches Codex only: the pi and OpenCode
-adapters pass the hooks the command text alone, so a worktree commit made through OpenCode's own
-`workdir` argument still arms nothing there. Which key Codex's hook payload carries, or whether
-it carries one, is read from Codex's docs, not from a recorded payload; a re-run of
-`scripts/prove-chain.py --host codex` on 4.33.0 is what confirms the fix.
+What changes for users: the checklist needs grumpy **2.25**. With grumpy 2.17 to 2.24 the
+gates still record, but only review's old one-line `tests` aspect runs. A repo without grumpy
+loses these checks; `gate.md`'s gate 1 note points a self-review at the checklist, but
+nothing runs or records it. Review only looks at the diff, so for a whole-suite audit (the old
+`/sdlc:test-critique --scope all`) run `/grumpy:survey --dimensions review`, which applies
+review's aspect list, `tests` included, to the whole project (`--scope <path>` narrows it). If
+a repo's own docs tell people to run `/sdlc:test-gaps` or `/sdlc:test-critique`, point them
+at `/grumpy:review`, or at that survey for a whole-suite pass.
+A repo that installed the SKILL.md copies (with `npx skills add`, say) should delete its
+`test-gaps` and `test-critique` skill folders; an update doesn't remove them.
 
 ## Coming from 4.13 or earlier
 
-Twenty-one releases (4.14 to 4.33.1) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-two releases (4.14 to 4.34) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -83,10 +66,13 @@ Twenty-one releases (4.14 to 4.33.1) ship together. In upgrade order, what each 
 - **4.30 — `/sdlc:audit --json` and release tags**. Nothing to do.
 - **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`**. Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 - **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
-- **4.33 — Codex's tool working directory is judged** (above). Nothing to do.
-- **4.33.1 — the OpenCode installer keeps the guard** (above). Nothing to do.
+- **4.33 — Codex's tool working directory is judged** ([CHANGELOG](CHANGELOG.md)). On Codex,
+  re-trust the hooks in `/plugins` after the update; nothing to do in the repo.
+- **4.33.1 — the OpenCode installer keeps the guard** ([CHANGELOG](CHANGELOG.md)). Nothing to do.
+- **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** (above). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
 
-Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.33 with an older grumpy still records
+Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
+for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
 sdlc older than 4.21 never does.
 

@@ -3,6 +3,30 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.25.0 — review's `tests` aspect absorbs sdlc's test-gaps and test-critique
+
+The `tests` aspect used to be one line ("quality, completeness, behavioral coverage
+gaps"). It now names what to look for, taken from the two sdlc commands that sdlc 4.34.0
+removes. Gaps, checked in source the diff adds or changes: a new source file no test
+touches (searched for, in-file test modules such as Rust's `#[cfg(test)]` included, not
+guessed), and changed behavior or a new error branch with no test that would fail without
+it; generated code, config and docs need no test, as in test-gaps. Quality, checked in test
+files the diff adds or changes (test-critique's default `--scope changed`): assertions that
+can't fail (a loose matcher such as `expect.anything()` or `toBeTruthy` as the only check
+among them), tests with no assertion or only a snapshot, a mock that replaces the thing the
+test says it tests, a skip with no linked issue, state or a resource a test leaves behind,
+copy-pasted tests that should be parameterized, and a vague title. A test that can't fail,
+a test with no assertion, a mock replacing the thing under test and a skip with no linked
+issue are WARN, matching test-critique's HIGH; leftover state, copy-paste and a vague title
+are NOTE. A gap is NOTE, or WARN when it leaves a bug the review found untested, and a test setup
+problem the diff didn't touch is NOTE: a first cut that made a confirmed gap WARN raised blocking
+noise on the bench (untested code and an uncollectable fixture suite showed up as blockers
+on clean and planted cases alike), and a gap was advisory in test-gaps too.
+test-critique's "several unrelated checks in one test" was dropped.
+The finding format and the other aspects are unchanged. A whole-suite audit, the old
+`/sdlc:test-critique --scope all`, is `/grumpy:survey --dimensions review`, which reports gaps
+as one NOTE listing the untested files and a test setup problem as WARN.
+
 ## 2.24.0 — review always launches its agent
 
 On a host with subagents (Claude Code's Agent tool), `/grumpy:review` now must launch its
