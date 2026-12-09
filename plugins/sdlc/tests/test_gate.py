@@ -1357,6 +1357,8 @@ class ToolWorkdirTest(unittest.TestCase):
                 env=env,
             )
         self.assertTrue(self.armed())
+        # it holds command output: owner-only, whatever the umask
+        self.assertEqual(os.stat(dump).st_mode & 0o777, 0o600)
         with open(dump) as f:
             lines = [json.loads(ln) for ln in f]
         self.assertEqual(
