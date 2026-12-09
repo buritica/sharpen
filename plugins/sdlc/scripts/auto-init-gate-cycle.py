@@ -37,7 +37,6 @@ hook_out.py and shell_parse.py in the same directory.
 @fires-on Bash tool (PostToolUse)
 """
 
-import json
 import importlib.util
 import os
 import subprocess
@@ -381,7 +380,7 @@ def _pick_tier(workdir):
 
 def main():
     try:
-        data_in = json.load(sys.stdin)
+        data_in = sp.normalize_shell_payload(ho.read_payload())
     except Exception as e:
         # Not `ungated` — we can't claim a commit went ungated when we never
         # learned what the tool call was. But it can't be an exit-0 stderr

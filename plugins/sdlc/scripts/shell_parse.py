@@ -37,6 +37,10 @@ Public API:
     flag_value(argv, *flags) -> str | None
         First value of `--flag value` / `--flag=value` in an argv list.
 
+    normalize_shell_payload(payload) -> dict
+        Map a host's shell-tool payload onto the Bash shape the hooks read:
+        tool_name "Bash" and tool_input.command a string.
+
     enter_tool_workdir(payload, problems=None) -> str | None
         chdir into the directory a host ran the shell tool in, when the host
         passes it beside the command (Codex's `workdir`), so every "this
@@ -646,3 +650,54 @@ def enter_tool_workdir(payload, problems=None):
         shown = named if isinstance(named, str) else repr(named)
         problems.append("the tool's directory %r could not be entered" % shown[:200])
     return entered
+
+
+# Shell-tool names a host may put in tool_name for what Claude Code calls
+# Bash. Codex's docs say it reports its shell and unified exec as "Bash"; the
+# others are its internal tool names, read too because what Codex 0.174
+# actually sends was never captured (see hook_out.read_payload).
+HOST_SHELL_TOOLS = (
+    "Bash",
+    "bash",
+    "shell",
+    "local_shell",
+    "exec_command",
+    "unified_exec",
+    "container.exec",
+)
+
+_SHELL_FLAGS = ("-c", "-lc", "-ic", "-lic", "-cl")
+
+
+def _command_text(value):
+    """A command as one string: a string as is; an argv list like
+    ["/bin/zsh", "-lc", "<script>"] as its script, any other argv joined
+    shell-quoted; anything else None."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and value and all(isinstance(a, str) for a in value):
+        if len(value) >= 3 and value[-2] in _SHELL_FLAGS:
+            return value[-1]
+        return " ".join(shlex.quote(a) for a in value)
+    return None
+
+
+def normalize_shell_payload(payload):
+    """Rewrite, in place, a shell-tool payload into the shape every hook
+    reads: tool_name "Bash" and tool_input.command a string, taken from
+    `command` or `cmd` (Codex's exec_command argument), string or argv.
+    Anything else is left alone. Returns the payload. Never raises."""
+    if not isinstance(payload, dict):
+        return payload
+    tool_input = payload.get("tool_input")
+    if payload.get("tool_name") not in HOST_SHELL_TOOLS or not isinstance(
+        tool_input, dict
+    ):
+        return payload
+    text = _command_text(tool_input.get("command"))
+    if text is None:
+        text = _command_text(tool_input.get("cmd"))
+    if text is not None:
+        tool_input["command"] = text
+    payload["tool_name"] = "Bash"
+    return payload

@@ -43,7 +43,37 @@ Pure stdlib. Imported by the sdlc hooks that share this convention.
 """
 
 import json
+import os
 import sys
+
+
+def read_payload(stream=None):
+    """The hook's stdin, parsed. Raises what json.loads raises, so each hook
+    keeps its own "could not parse" handling.
+
+    With SHARPEN_HOOK_DUMP set to a file path, the raw stdin is first
+    appended to it as one JSON line ({"hook", "cwd", "payload"}). That is how
+    a host's real payload gets seen: Codex logs nothing of what it hands a
+    hook, and the 4.33.0 workdir fix was fitted to a guessed shape that
+    Codex 0.174's commit did not match. The dump never fails the hook."""
+    raw = (stream or sys.stdin).read()
+    dump = os.environ.get("SHARPEN_HOOK_DUMP")
+    if dump:
+        try:
+            try:
+                cwd = os.getcwd()
+            except OSError:
+                cwd = None
+            line = {
+                "hook": os.path.basename(sys.argv[0]),
+                "cwd": cwd,
+                "payload": raw,
+            }
+            with open(dump, "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+        except Exception:
+            pass
+    return json.loads(raw)
 
 
 def emit(payload):

@@ -32,6 +32,7 @@ BLOCK_TEXT = 'SDLC gates incomplete for branch "%s"' % pc.BRANCH
 
 # Every result["steps"] record carries these keys, however the step ended.
 STEP_KEYS = {
+    "hook_payloads",
     "step",
     "ok",
     "detail",
@@ -421,6 +422,42 @@ class ChecksTest(unittest.TestCase):
         # A null cost from a kill reads differently from a host reporting none.
         self.assertIn("cost unknown: killed before its result event", outcome["detail"])
         self.assertEqual(set(outcome), STEP_KEYS)
+
+    def test_run_step_hands_hooks_a_dump_path_and_summarizes_it(self):
+        profile = pc.host_profile("claude", self.work)
+        seen = {}
+
+        def fake_run(argv, **kw):
+            dump = kw["env"]["SHARPEN_HOOK_DUMP"]
+            seen["dump"] = dump
+            payload = {
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "git commit", "workdir": "/w"},
+            }
+            with open(dump, "a") as f:
+                for _ in range(2):
+                    line = {
+                        "hook": "auto-init-gate-cycle.py",
+                        "payload": json.dumps(payload),
+                    }
+                    f.write(json.dumps(line) + "\n")
+            return subprocess.CompletedProcess(argv, 0)
+
+        with mock.patch.object(pc.subprocess, "run", side_effect=fake_run):
+            check = {"commit": lambda repo, work, profile: (True, "ok")}
+            with mock.patch.dict(pc.CHECKS, check):
+                outcome = pc.run_step("commit", profile, "", self.work, self.work, 1)
+        summary = outcome["hook_payloads"]
+        self.assertEqual(summary["path"], seen["dump"])
+        self.assertEqual(summary["count"], 2)
+        self.assertEqual(
+            summary["shapes"],
+            {"auto-init-gate-cycle.py": ["PostToolUse Bash(command,workdir)"]},
+        )
+
+    def test_no_hook_payloads_summarize_to_none(self):
+        self.assertIsNone(pc.hook_payload_summary(os.path.join(self.work, "none")))
 
     def test_gate_status_names_a_crashed_record_gate(self):
         crashed = subprocess.CompletedProcess(

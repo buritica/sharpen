@@ -540,6 +540,41 @@ class EnterToolWorkdirTest(unittest.TestCase):
         )
 
 
+class NormalizeShellPayloadTest(unittest.TestCase):
+    """Hosts name the shell tool and its command differently; the hooks read
+    one shape. These pin the mapping and what it leaves alone."""
+
+    def norm(self, tool_name, tool_input):
+        return sp.normalize_shell_payload(
+            {"tool_name": tool_name, "tool_input": tool_input}
+        )
+
+    def test_shell_tool_names_become_bash(self):
+        for name in sp.HOST_SHELL_TOOLS:
+            p = self.norm(name, {"command": "ls"})
+            self.assertEqual(p["tool_name"], "Bash", name)
+            self.assertEqual(p["tool_input"]["command"], "ls", name)
+
+    def test_cmd_is_read_when_command_is_absent(self):
+        p = self.norm("exec_command", {"cmd": "git commit -m x", "workdir": "/w"})
+        self.assertEqual(p["tool_input"]["command"], "git commit -m x")
+        self.assertEqual(p["tool_input"]["workdir"], "/w")
+
+    def test_an_argv_list_becomes_its_script_or_a_quoted_join(self):
+        p = self.norm("Bash", {"command": ["/bin/zsh", "-lc", "git commit -m 'a b'"]})
+        self.assertEqual(p["tool_input"]["command"], "git commit -m 'a b'")
+        p = self.norm("shell", {"command": ["git", "commit", "-m", "a b"]})
+        self.assertEqual(p["tool_input"]["command"], "git commit -m 'a b'")
+
+    def test_other_tools_and_shapes_are_left_alone(self):
+        p = self.norm("Monitor", {"cmd": "x"})
+        self.assertEqual(p, {"tool_name": "Monitor", "tool_input": {"cmd": "x"}})
+        p = self.norm("Bash", {"command": 7})
+        self.assertEqual(p["tool_input"], {"command": 7})
+        for payload in (None, "x", [], {"tool_name": "Bash"}):
+            self.assertEqual(sp.normalize_shell_payload(payload), payload)
+
+
 class PreFilterTest(unittest.TestCase):
     """The pre-filter exists to skip work, so what matters is where it can
     change an answer. Agreement over the main corpus is nearly free (the filter

@@ -17,11 +17,10 @@ Bash-verifiable gates (tests/lint/typecheck) stay manually recordable.
 Pure stdlib. @fires-on Bash and Monitor tools, @blocking
 """
 
-import json
 import os
 import sys
 
-import hook_out as ho  # tiny: json + sys, both already imported here
+import hook_out as ho  # tiny: json + os + sys
 import shell_parse as sp
 
 # gate_store is imported lazily inside check_direct_record. It drags in
@@ -117,7 +116,7 @@ def check_direct_record(tool, tool_input):
 
 def main():
     try:
-        data = json.load(sys.stdin)
+        data = sp.normalize_shell_payload(ho.read_payload())
     except Exception as e:
         # A hook that silently no-ops on every call because the payload shape
         # changed is indistinguishable from one that's working. Exit-0 stderr

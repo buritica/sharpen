@@ -567,6 +567,12 @@ def run_step(step, profile, model, repo, work, timeout):
     argv, stdin = build_argv(profile["argv"], model, prompt)
     env = child_env()
     env["PATH"] = os.path.join(work, "bin") + os.pathsep + env.get("PATH", "")
+    # Every hook the host runs appends the payload it was handed: the only
+    # record of what a host really sends (Codex logs none of it), and what a
+    # commit step that armed nothing is read against.
+    dump = os.path.join(work, "hook-payloads", "%s.jsonl" % step)
+    os.makedirs(os.path.dirname(dump), exist_ok=True)
+    env["SHARPEN_HOOK_DUMP"] = dump
     log = os.path.join(work, "%s.log" % step)
     started = time.time()
     with open(log, "w", encoding="utf-8") as out:
@@ -608,7 +614,37 @@ def run_step(step, profile, model, repo, work, timeout):
         cwd=cwd,
         # ponytail: the prompt text is not stored for stdin hosts; store it if PROMPTS ever changes between compared runs
         stdin=stdin is not None,
+        hook_payloads=hook_payload_summary(dump),
     )
+
+
+def hook_payload_summary(path):
+    """What the hooks were handed during a step: the dump file and, per
+    hook, the tool names and tool_input keys seen. None when no hook ran."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [json.loads(ln) for ln in f if ln.strip()]
+    except (OSError, ValueError):
+        return None
+    seen = {}
+    for line in lines:
+        try:
+            payload = json.loads(line.get("payload") or "")
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            continue
+        tool_input = payload.get("tool_input")
+        keys = sorted(tool_input) if isinstance(tool_input, dict) else []
+        entry = "%s %s(%s)" % (
+            payload.get("hook_event_name", "?"),
+            payload.get("tool_name", "?"),
+            ",".join(keys),
+        )
+        hook = seen.setdefault(line.get("hook") or "?", [])
+        if entry not in hook:
+            hook.append(entry)
+    return {"path": path, "count": len(lines), "shapes": seen}
 
 
 def step_record(step, work, started, ok, detail, code, **extra):
@@ -626,6 +662,7 @@ def step_record(step, work, started, ok, detail, code, **extra):
         "cwd": None,
         "stdin": None,
         "traceback": None,
+        "hook_payloads": None,
     }
     record.update(extra)
     return record

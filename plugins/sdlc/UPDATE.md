@@ -1,31 +1,22 @@
-# sdlc UPDATE — v4.33.1
+# sdlc UPDATE — v4.33.2
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
 nothing to migrate — read "What a repo gets" below and skip the rest. Notes for older
 releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 
-## Fixed in 4.33.1 — the OpenCode installer keeps the guard
+## Fixed in 4.33.2 — hooks read Codex's shell payload, and can record what a host sends
 
-Bugs the review benchmark found, none of which asks anything of a repo:
-
-- `install-opencode.py` run again without `--guardrails` (after a `git pull`, say) no
-  longer drops sdlc-guardrails: a file that lists it keeps it, and the success line names
-  the plugins it wrote. `--uninstall` still takes it out.
-- `--check` without `--guardrails` now fails when the file lists a guard from another
-  checkout but not this one's, where 4.33.0 passed: a listed guard counts as one of this
-  checkout's plugins. A setup step whose `--check` turns red after upgrading is seeing a
-  stale guard path, and the check says so; run the installer once to replace it.
-- On a `.jsonc` or unreadable file, `--uninstall` now says which entries to remove and
-  `--check` says what to look for, instead of both telling you to add entries, and a
-  guard the file names is in the list even when the file can't be parsed. A
-  commented-out guard in a `.jsonc` doesn't count as named, and when the file can't be
-  read at all the guard is listed with a note that whether the file names it is unknown.
-- `/sdlc:gate` no longer says a rebase plus an edit is refused: it is a `manual` carry,
-  the edit counting toward the 30 lines, as `record-gate.py` already treats it, and the
-  text says what the tooling checks (the reason, the cap, new and binary files) and what
-  it can't: whether the edit is code.
-- `docs/opencode.md`'s Inspect open question no longer points at a deleted "option 1".
+Nothing to do. The first live Codex run on 4.33.1 committed in a `/sdlc:plan` worktree and
+the hooks, though trusted and run, armed nothing and said nothing: 4.33.0's workdir fix
+reads `tool_name` `Bash` with `tool_input.command` a string, and Codex's commit did not match
+that shape. `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py` and
+`block-direct-gate-record.py` now also accept Codex's own shell-tool names (`exec_command`,
+`shell`, `local_shell`, `unified_exec`), its `cmd` argument, and a command given as an argv
+list (`["/bin/zsh", "-lc", "<script>"]`). Which of these Codex 0.174 sends is still unseen, so
+every hook can now record its input: set `SHARPEN_HOOK_DUMP=<file>` and each hook appends
+the raw payload it was handed to that file, one JSON line per call. `scripts/prove-chain.py`
+sets it for every step and summarizes the shapes it saw in the result.
 
 ## New in 4.33.0 — Codex's tool working directory is the one the hooks judge
 
@@ -48,7 +39,7 @@ it carries one, is read from Codex's docs, not from a recorded payload; a re-run
 
 ## Coming from 4.13 or earlier
 
-Twenty-one releases (4.14 to 4.33.1) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-two releases (4.14 to 4.33.2) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -84,7 +75,8 @@ Twenty-one releases (4.14 to 4.33.1) ship together. In upgrade order, what each 
 - **4.31 — `/sdlc:spec` is a step of `/sdlc:plan`, `/sdlc:new` of `/sdlc:init`**. Re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 - **4.32 — the docs cover all four hosts**. Docs only; re-run `/sdlc:init` step 10 to refresh the AGENTS.md block.
 - **4.33 — Codex's tool working directory is judged** (above). Nothing to do.
-- **4.33.1 — the OpenCode installer keeps the guard** (above). Nothing to do.
+- **4.33.1 — the OpenCode installer keeps the guard**. Nothing to do.
+- **4.33.2 — hooks read Codex's shell payload** (above). Nothing to do.
 
 Upgrade grumpy to **2.17** at the same time (**2.21** on OpenCode, for its plugin). sdlc 4.33 with an older grumpy still records
 gates (the adapters' review and imagine steps excepted), but grumpy 2.15 or newer with an
