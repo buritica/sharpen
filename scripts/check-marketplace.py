@@ -45,6 +45,7 @@ Exit 0 if clean, 1 if any error. Warnings alone do not fail the run.
 
 import ast
 import functools
+import glob
 import importlib.util
 import json
 import os
@@ -291,21 +292,15 @@ def _skill_reference_files(skills_dir):
     """Every hand-written skills/<name>/references/*.md under `skills_dir`.
     Unlike SKILL.md these are not generated, so the checks that skip generated
     files must still read them."""
-    paths = []
-    if not os.path.isdir(skills_dir):
-        return paths
-    for skill in sorted(os.listdir(skills_dir)):
-        refs = os.path.join(skills_dir, skill, "references")
-        if os.path.isdir(refs):
-            paths.extend(
-                os.path.join(refs, fn)
-                for fn in sorted(os.listdir(refs))
-                if fn.endswith(".md") and os.path.isfile(os.path.join(refs, fn))
-            )
-    return paths
+    pattern = os.path.join(glob.escape(skills_dir), "*", "references", "*.md")
+    return sorted(p for p in glob.glob(pattern) if os.path.isfile(p))
+
+
+REFERENCE_PATH = re.compile(r"skills/[\w.-]+/references/[\w.-]+\.md")
 
 
 def check_plugin_roots(plugin_dir, name):
+    commands = os.path.join(plugin_dir, "commands")
     paths = []
     for sub_dir, pattern in (("commands", None), ("skills", "SKILL.md")):
         base = os.path.join(plugin_dir, sub_dir)
@@ -323,38 +318,15 @@ def check_plugin_roots(plugin_dir, name):
         except (OSError, ValueError) as e:
             err("{}: {}: {}".format(name, path, e))
             continue
+        rel = os.path.relpath(path, ROOT)
         for line, message in plugin_root_problems(text, name):
-            err(
-                "{}: {}:{}: {}".format(name, os.path.relpath(path, ROOT), line, message)
-            )
-
-
-REFERENCE_PATH = re.compile(r"skills/[\w.-]+/references/[\w.-]+\.md")
-
-
-def check_reference_files(plugin_dir, name):
-    """Every concrete skills/<name>/references/<file>.md a command cites must
-    exist under the plugin. A placeholder such as `<file>` is not a path."""
-    commands = os.path.join(plugin_dir, "commands")
-    if not os.path.isdir(commands):
-        return
-    for fn in sorted(os.listdir(commands)):
-        if not fn.endswith(".md"):
-            continue
-        path = os.path.join(commands, fn)
-        try:
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-        except (OSError, ValueError) as e:
-            err("{}: {}: {}".format(name, path, e))
-            continue
-        for ref in sorted(set(REFERENCE_PATH.findall(text))):
-            if not os.path.isfile(os.path.join(plugin_dir, ref)):
-                err(
-                    "{}: {} cites {}, which does not exist".format(
-                        name, os.path.relpath(path, ROOT), ref
-                    )
-                )
+            err("{}: {}:{}: {}".format(name, rel, line, message))
+        if path.startswith(commands + os.sep):
+            # A command reads skills/<name>/references/<file>.md on demand; a
+            # concrete one that is missing sends every run down its fallback.
+            for ref in sorted(set(REFERENCE_PATH.findall(text))):
+                if not os.path.isfile(os.path.join(plugin_dir, ref)):
+                    err("{}: {} cites {}, which does not exist".format(name, rel, ref))
 
 
 @functools.lru_cache(maxsize=None)
@@ -979,7 +951,6 @@ def main():
         check_hooks(plugin_dir, name)
         check_skills(plugin_dir, name)
         check_plugin_roots(plugin_dir, name)
-        check_reference_files(plugin_dir, name)
         check_pi_manifests(plugin_dir, name, pv)
         check_opencode_plugin(plugin_dir, name)
 
