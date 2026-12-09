@@ -284,6 +284,63 @@ class SkillNameCollisionTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout.decode())
 
 
+class ReferenceFileTest(unittest.TestCase):
+    """A command that cites skills/<name>/references/<file>.md must find that
+    file in its plugin, or every run takes the "could not read" fallback."""
+
+    COMMAND_SOURCE = (
+        '---\ndescription: "Does foo."\n---\n\n'
+        "Read `${FOO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/bar/references/"
+        "rules.md`, or `${FOO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/bar/"
+        "references/<file>` under it, or `references/<file>` next to this "
+        "SKILL.md.\n"
+    )
+
+    def _run_with(self, reference_files, body="# Rules\n"):
+        root = make_marketplace({"foo": {"commands": {"bar.md": self.COMMAND_SOURCE}}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        plugin = os.path.join(root, "plugins", "foo")
+        subprocess.run(
+            [
+                sys.executable,
+                os.path.join(root, "scripts", "generate-skill.py"),
+                "--write-all-in",
+                plugin,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        refs = os.path.join(plugin, "skills", "bar", "references")
+        os.makedirs(refs)
+        for fn in reference_files:
+            with open(os.path.join(refs, fn), "w") as f:
+                f.write(body)
+        return run(root)
+
+    def test_missing_reference_file_is_an_error(self):
+        r = self._run_with(["other.md"])
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "commands/bar.md cites skills/bar/references/rules.md, which does "
+            "not exist",
+            out,
+        )
+
+    def test_existing_reference_file_passes_and_placeholders_are_ignored(self):
+        r = self._run_with(["rules.md"])
+        self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_a_reference_file_citing_a_missing_one_is_an_error(self):
+        r = self._run_with(["rules.md"], "See `skills/bar/references/gone.md`.\n")
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "skills/bar/references/rules.md cites skills/bar/references/gone.md",
+            out,
+        )
+
+
 class HookScriptImportTest(unittest.TestCase):
     def _with_hook_script(self, source):
         return make_marketplace(
@@ -664,6 +721,33 @@ class PluginRootSpellingTest(unittest.TestCase):
         r = subprocess.run([sys.executable, CHECKER], capture_output=True)
         self.assertEqual(r.returncode, 0, r.stdout.decode())
 
+    def test_a_skill_reference_file_is_checked(self):
+        # references/*.md are hand-written, not generated, so a bad path
+        # there must fail like one in the command it was moved out of.
+        source = '---\ndescription: "Does foo."\n---\n\nBody.\n'
+        root = make_marketplace({"sdlc": {"commands": {"bar.md": source}}})
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        plugin = os.path.join(root, "plugins", "sdlc")
+        subprocess.run(
+            [
+                sys.executable,
+                os.path.join(root, "scripts", "generate-skill.py"),
+                "--write-all-in",
+                plugin,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        refs = os.path.join(plugin, "skills", "bar", "references")
+        os.makedirs(refs)
+        with open(os.path.join(refs, "rules.md"), "w") as f:
+            f.write('python3 "$CLAUDE_PLUGIN_ROOT/scripts/x.py"\n')
+        r = run(root)
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("skills/bar/references/rules.md:1:", out)
+        self.assertIn("SDLC_PLUGIN_ROOT", out)
+
 
 class HostsMatrixTest(unittest.TestCase):
     """check_hosts_matrix: docs/hosts.md's generated table must match
@@ -887,6 +971,22 @@ class HostListTest(unittest.TestCase):
             }
         )
         self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_skill_reference_files_are_scanned(self):
+        # Hand-written, unlike the generated SKILL.md beside them.
+        bad = "Works on Claude Code and pi.\n"
+        r = self._run_with(
+            {
+                "plugins/sdlc/skills/x/references/notes.md": bad,
+                "skills/y/references/notes.md": bad,
+            }
+        )
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "plugins/sdlc/skills/x/references/notes.md:1: host list leaves out", out
+        )
+        self.assertIn("skills/y/references/notes.md:1: host list leaves out", out)
 
     def test_scripts_tests_is_scanned(self):
         # Only tests/ under plugins/ is skipped.

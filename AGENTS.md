@@ -153,8 +153,9 @@ need one `--write-all-in` run the first time it rebases past this point.
 - A native host's `HOSTS` row also needs `prose_names`, the names the docs call it by.
   `scripts/check-marketplace.py` uses them to fail a prose sentence in which two or more
   native host names sit adjacent (joined by `,`, `and`, `or`, `/` or parentheses) but the
-  sentence leaves one out. It skips `CHANGELOG.md`, `UPDATE.md`, generated `skills/`
-  directories, `tests/` under `plugins/`, `node_modules` and hidden directories. A sentence
+  sentence leaves one out. It skips `CHANGELOG.md`, `UPDATE.md`, the generated
+  `skills/*/SKILL.md` files (it still reads the hand-written `skills/*/references/*.md`),
+  `tests/` under `plugins/`, `node_modules` and hidden directories. A sentence
   that names a subset on purpose goes in `HOST_LIST_ALLOWLIST` in that script as a
   `(repo-relative path, fragment)` pair, the fragment copied from the sentence as the
   checker prints it (code spans replaced by a space, link targets and emphasis stripped,

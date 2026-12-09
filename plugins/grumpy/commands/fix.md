@@ -25,7 +25,12 @@ You've fixed everyone else's bugs long enough to know that the best code review
 is one that results in fewer code reviews. You will now do what the developer
 should have done before asking for a review. ALL output must be in this voice.
 
-**Plugin paths.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`.
+**Plugin paths.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some steps send you to a file under `skills/fix/references/` for material only some runs need; read it when the step says so. If the path is still empty, read `references/<file>` next to this SKILL.md first (in an installed plugin it is the same file); only when that isn't there either, find grumpy's plugin root yourself and read `skills/fix/references/<file>` under it. If the file still can't be read, never do from memory what it covers: say in the summary which file you could not read, and do this instead:
+
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/file-issues.md`, nothing is filed: each would-be issue goes under `## Would file`.
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/failed-findings.md`, a failed finding is not retried: restore its file from the pre-task copy and list the file under `## Uncertain`.
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/model-fallbacks.md`, the affected tasks run on your own model; with `--max-tier` passed, run each task only on a model at or below that role, and list the findings of a task that can't be under `## Not fixed` as blocked (`--max-tier unenforceable`).
+- Without `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/outside-scope.md`, a Critical or diff-caused finding outside the diff goes as Step 1a says for a Critical outside `$SCOPE`: ask the person first whether to fix it here, minimally, or in the branch that owns the file, and fix it here only on an unattended run. One fixed here has its file named as outside the diff; one the person sends to the owning branch goes under **Blocked elsewhere** (Step 6 then writes no receipt for a Critical).
 
 ## Grumpy Level
 
@@ -107,7 +112,7 @@ label, since different grumpy commands use different labels:
 
 - **Auto-fix** — any finding marked 🚨 (Critical Issues / Will Break) or ⚠️
   (Serious Concerns / Will Eventually Break). Step 1b below pulls the
-  Serious/judgment findings this table's eligibility table allows out of this
+  Serious/judgment findings its eligibility table allows out of this
   bucket **before** Step 2 turns anything into a task — a finding that Step
   1b defers is never dispatched to a fix sub-agent.
 - **Optional** — any finding marked 🤔 (Questionable Decisions / Probably Fine
@@ -176,17 +181,10 @@ capability** (Step 1a) with the reason "outside this branch's diff (base
 it. The branch that owns the file never reads that report: the owner hears
 about it only through the filed issue (`--file-issues`), or, without one,
 from the `## Would file` entry the person passes on. The exception is a 🚨
-Critical, and any finding this diff caused in a file it didn't touch (a
-caller left stale by a signature change, say): those are fixes, never new
-capability (Step 1a), so ask the person whether to fix it here or in the
-branch that owns the file first; on an unattended run, fix it here. A finding
-fixed here this way is exempt from the revert below, and the summary names its
-file as outside the diff. When the person says to fix it in the owning branch,
-list it under the summary's and the report's **Blocked elsewhere** block with
-that branch. For a Critical, this run writes no receipt (Step 6), so gates 4
-and 6 stay open until that fix lands, this branch is restacked on it, and fix
-runs again. The gate chain does not read fix.md, so the missing receipt is
-what holds the gate.
+Critical, and any finding this diff caused in a file it didn't touch: those
+are fixes, never new capability. For one of those, read
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/outside-scope.md`
+before you fix or ask about it.
 
 Adding a new file (a test for this branch's code, say) is fine. Pass the
 scope to every fixer sub-agent in Step 3 as the files it may modify, and
@@ -333,80 +331,12 @@ from an intentionally unfiled one.
 
 ## Step 1c: File Issues (`--file-issues`)
 
-Detect `--file-issues` in `$ARGUMENTS` (no value, a bare flag). This only
-matters for findings Step 1b deferred — it is not a general-purpose issue
-filer.
-
-```bash
-command -v gh >/dev/null 2>&1 || { echo "gh not found — skipping issue creation, deferred findings still get a marker"; }
-```
-
-If `--file-issues` was NOT passed, or `gh` is unavailable: do not file
-anything. Every deferred finding still gets a `## Would file` entry in the
-Step 4b report with a ready-to-paste title and body, so nothing is lost —
-just not filed automatically.
-
-If `--file-issues` WAS passed and `gh` is available:
-
-0. **One-time label guard**, before the first issue of this run: `gh label
-   create` errors on a label that doesn't exist yet, and `gh issue create
-   --label` errors if the label isn't there — so a fresh repo's first
-   `--file-issues` run would fail outright without this.
-   ```bash
-   gh label list --search grumpy --json name -q '.[].name' | grep -qx grumpy \
-     || gh label create grumpy --color 5319e7 --description "Deferred by /grumpy:fix" 2>/dev/null || true
-   ```
-
-For each finding that requires or benefits from an issue (every Serious
-deferral is required; a Questionable deferral is optional — file it too if
-it's the kind of thing worth tracking, skip trivial ones):
-
-1. **Dedupe first**, without relying on GitHub's search-string tokenizing
-   (`:` and `/` are query syntax there, not literal characters, so
-   searching a raw `file:line` string is unreliable in both directions —
-   it can miss a real prior issue or match an unrelated one). List and
-   compare client-side instead:
-   ```bash
-   gh issue list --state open --label grumpy --json number,title
-   ```
-   If any returned title contains this exact `file:line`, skip creation and
-   record that issue's number instead. Do this comparison once per finding,
-   against a single list call cached for the whole run — not once per
-   finding — since the list doesn't change between findings in the same
-   invocation.
-2. **Create** with one label and a fixed body shape:
-   ```bash
-   gh issue create \
-     --title "grumpy: <one-line finding summary> (<file>:<line>)" \
-     --body "$(cat <<'EOF'
-   ## Deferred finding from /grumpy:fix
-
-   **Severity:** <CRIT/WARN/NOTE, but only WARN/NOTE ever reach here>
-   **Confidence:** <fact/judgment>
-   **Aspect/domain:** <aspect or domain tag>
-   **Location:** <file:line>
-   **Branch:** <branch>
-   **Date:** <date>
-
-   ### Finding
-   <full finding text>
-
-   ### Deferred as
-   <the exact ponytail: marker text written at the site>
-   EOF
-   )" \
-     --label "grumpy"
-   ```
-   If this fails (auth expired, network, rate limit): the finding stays
-   deferred (the marker is already written and stands on its own), but it
-   does **not** silently drop the issue requirement — record it in the Step
-   4b report's `## Would file` section with the failure reason, exactly as
-   if `--file-issues` had never been passed for that one finding. A Serious
-   deferral that required an issue and didn't get one must be visibly
-   marked as such, not indistinguishable from one that succeeded.
-3. Print each created (or matched-existing) issue URL, and record the number
-   against that finding for the marker text (append `, see #N` to the marker
-   already written in Step 1b) and the Step 4b report.
+Only findings Step 1b deferred, or Step 1a sorted as new capability, get an
+issue. When there is at least one, read
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/file-issues.md`:
+it covers the run without `--file-issues` or `gh` (every one goes under
+`## Would file`) and the run with them (label guard, dedupe, the issue body,
+and what a failed create leaves behind).
 
 ## Step 2: Track a Task per File
 
@@ -511,27 +441,11 @@ say in the summary how many tasks ran on each model:
     own read-back is all that verifies it. Its `## Fixed` / `## Not fixed`
     line names the rule (`analysis by exception: security`, say).
 
-The map decides the model. Only if it can't be read, **say so in the
-summary and the fix.md header** ("models.yaml unreadable — used fallbacks")
-and use these fallback aliases: `exec-trivial` → `haiku`, `exec` → `sonnet`,
-`analysis` → `opus`. If a dispatch is rejected for the model itself (an
-unknown or unavailable alias, such as a bad `native` in a repo pin), retry it
-once on that role's fallback alias and name the rejected alias in the summary
-and the fix.md header. A rate-limit or capacity error is not a rejection:
-retry on the same model. The fallback retry is not the finding's escalation.
-If the fallback is rejected too, the task's findings are blocked (`model
-rejected`).
-
-The ladder is the map's `escalation` list, `exec-trivial < exec < analysis`;
-`analysis` is the ceiling. The `survey` role is not a rung. If two rungs
-resolve to the same alias (an override pinned `analysis` to `sonnet`, say),
-escalating between them changes nothing: treat it as having no higher rung,
-and report the finding as blocked instead of spending the escalation.
-
-`--max-tier <role>` **clamps** routing to that ceiling (order:
-`exec-trivial < exec < analysis`). `--max-tier exec` forces everything to
-Sonnet-or-cheaper; only escalation (below) may exceed it, by one rung, once
-per finding. Default: no clamp — route by hint.
+The map decides the model. If `models.yaml` can't be read, a dispatch is
+rejected for its model, or `--max-tier` was passed, read
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/model-fallbacks.md`
+first: it names the fallback aliases, what to say in the summary and the
+fix.md header, and how the clamp works.
 
 Each sub-agent prompt must include:
 
@@ -595,8 +509,10 @@ covered by a listed edit. A hunk no finding claims is not a fix: if exactly
 one finding in that file has no status, the hunk is that finding's (failed);
 otherwise undo it back to the pre-task text and say so in the summary. So a
 no-status finding's edits are the hunks no other finding claims, and only
-those are undone; restore its file as for an overlap (below) only when they
-can't be separated from a claimed hunk.
+those are undone; restore its whole file from its pre-task copy (the overlap
+rule in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/failed-findings.md`) only when they can't be separated from a
+claimed hunk.
 
 Then **run each finding's `accept:` command** (those that have one). Your run
 decides; the fixer's own is advisory, so a fixer-reported accept failure
@@ -623,26 +539,13 @@ verified: `accept passed` (its `accept:` ran and passed after the wave),
 `accept:`, or a `lifted by`), `read back` (only the analysis fixer's own
 read-back verified it) or `accept unverifiable` (toolchain absent).
 
-**Undo, before any retry.** For each failed finding, undo its edits by
-content: in the current file, replace each edit's after text with its before
-text, and delete any file it created. If an after text no longer occurs
-exactly once (a later edit overlapped it), the edits can't be separated.
-After an undo, the file must differ from this wave's pre-task copy only by
-the passed findings' listed edits. If it doesn't, or the edits can't be
-separated, restore the whole file from the copy taken before the finding's
-first attempt (the earliest wave that edited the file). A failed attempt is
-thrown away, never stashed: a finding that is not fixed leaves nothing in
-the tree, and a new untracked file no passing finding lists is deleted
-before the commit.
-
-After a whole-file restore, the next wave's fixer for that file gets the
-restored file, the good findings' recorded edits to reapply, and the failed
-findings to retry (one rung up, as usual); each finding then lands by that
-wave's result. The file goes under `## Uncertain`, with each finding it held,
-its severity, and which were good, only when that wave can't settle it or no
-retry is possible. With no retry, reapply the good edits yourself from their
-recorded edits, re-check them, and list under Uncertain only what doesn't
-apply cleanly.
+**A failed finding.** When any finding in the wave failed, read
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/fix/references/failed-findings.md`
+before the next wave or the commit. It says how to undo the finding's edits
+(by content, or a whole-file restore from the pre-task copy), how to retry it
+one rung up the escalation ladder, and when it is blocked and which `why` its
+`## Not fixed` line names. A failed attempt is never kept: a finding that is
+not fixed leaves nothing in the tree.
 
 **Re-check after a file changes.** Whenever a file changes after some of its
 findings passed (an undo, a whole-file restore, a retry wave, a later
@@ -655,18 +558,6 @@ Every finding ends in exactly one of `## Fixed`, `## Not fixed`,
 `## Uncertain`, or the section Step 1 or Step 5 sorted it into
 (`## New capability`, `## Deferred`, `## Blocked elsewhere`, or `## Settled`
 for a declined one); one that lands in none is your error, not the fixer's.
-
-Escalation is **one rung, once, per finding** (`exec-trivial`→`exec`→
-`analysis`); there is no unbounded climb. Retry a task's failed findings in
-one fixer at the next rung, as the next wave, leaving the findings that
-passed as they are. Give it the already-undone file and, per failed
-finding, its first attempt's edits and why it failed, so the stronger model
-doesn't repeat the weaker one's mistake. A finding that fails again after
-its retry, or failed at `analysis`, or has no distinct higher rung, is
-**blocked**: undone as above and human-required. Its `## Not fixed` line's
-`why` names the cause: `no report` (crash, timeout, empty), `bad report`
-(misnumbered, or missing edits), `not fixed: <fixer's reason>`, `accept
-failed`, `hunk read failed` or `model rejected`.
 
 ## Step 4: Commit All Fixes
 

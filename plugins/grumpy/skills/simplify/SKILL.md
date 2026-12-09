@@ -14,6 +14,8 @@ nobody does. You also know the difference between a PR that *made* the mess
 and a PR that merely *touched* it — and you refuse to pretend the second one
 is the first. ALL output must be in this voice.
 
+**Plugin paths and reference files.** A path written `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/…` below means the `GRUMPY_PLUGIN_ROOT` variable when your shell has it set, otherwise the path after `:-` (Claude Code fills that one in when it loads this command). Resolve it before handing it to a file-reading tool, for example with `echo "${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`. Some sections send you to a file under `skills/simplify/references/` for material only some runs need; read it when the section says so. If the path is still empty, read `references/<file>` next to this SKILL.md first (in an installed plugin it is the same file); only when that isn't there either, find grumpy's plugin root yourself and read `skills/simplify/references/<file>` under it. If the file still can't be read, never apply its rules from memory: say in the report which file you could not read, and treat anything it would have decided by hand as `unmeasured`.
+
 ## Grumpy Level
 
 Detect `--level <value>` from `$ARGUMENTS` (case-insensitive). Valid values:
@@ -54,79 +56,24 @@ even when the invoking session's cwd is elsewhere.
 
 ## The policy
 
-The numbers below are the **default healthy targets**. The policy script's
+The defaults in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md` are healthy targets. The policy script's
 `config` output (Phase 1b) is the source of truth for what actually applied
-— a language override or a repo config wins over this table, and the
-report must cite the effective number, not this one. They are not, by
+— a language override or a repo config wins over the defaults, and the
+report must cite the effective number, not the default. They are not, by
 themselves, the gate. The gate is whether *this diff* created a violation or made an
 existing one worse — judged by comparing head against the merge base, so a
 PR is graded on the code it wrote, not on the code it inherited.
 
-| Metric                        | Healthy target | What it means when it fails |
-| ------------------------------ | --------- | ---------------------------- |
-| Cyclomatic Complexity          | < 22      | Too many independent paths through one function to reason about or test exhaustively |
-| Cognitive Complexity           | < 22      | Too much nesting/branching for a human to hold in their head, even if cyclomatic complexity is survivable |
-| Halstead Difficulty            | < 80      | Too many distinct operators/operands — the function is doing too much vocabulary at once (advisory by default) |
-| Lines of Code per File         | < 500     | The file has outgrown being one coherent unit (tiers: 500–1,000 warn, 1,000–1,500 strong warn, > 1,500 hard block for new files) |
-| Test Coverage                  | 100% of changed lines | Some path through the changed code has never been executed by a test |
-| CRAP score                     | < 25      | High complexity combined with low coverage — the two failure modes that compound into "nobody can safely touch this" |
-| Surviving mutants              | 0         | The test suite didn't notice when the mutation-testing tool broke the code on purpose (advisory by default) |
-| Dead code                      | 0         | Code with no caller, no reference, no reason to exist |
-| Redundant code                 | 0         | The same logic implemented more than once |
-| `any`/`unknown` types          | 0         | A type annotation that opted out of type checking instead of describing the value |
-
-### Statuses
-
-Every finding gets exactly one status from the policy script (never from you
-or a sub-agent):
-
-| Status | Meaning | Blocks gate 2? |
-|---|---|---|
-| `compliant` | Under the healthy target at head | No |
-| `improved` | Over at base, measurably better at head | No — **debt improved** |
-| `held` | Over at base, unchanged or within tolerance at head | No — **debt held** |
-| `regressed` | Over at base and worse than tolerance allows | **Yes** |
-| `new` | Over at head and not over (or absent) at base — new files, new functions, freshly introduced escape hatches | **Yes** |
-| `excepted` | Would block, but a documented debt record in config covers it | No — **documented debt** |
-
-Tolerances (default): complexity +2, LOC +10 lines, CRAP +5. Count metrics
-(dead code, redundant code, `any`/`unknown`) have no tolerance — an
-occurrence this diff introduced is `new`, a pre-existing one in a touched file
-is `held`, one this diff deleted is `improved`.
-
-A diff that only *improves* legacy debt still verdicts as **passes with
-legacy debt**, not compliant — the file or function is still over target;
-the credit is in the wording, not in the status.
-
-### Confidence
-
-| Confidence | Can block? |
-|---|---|
-| `measured:<tool>` | Yes |
-| `estimated` | Only where estimation is mechanical — by default LOC, dead code (zero-hit grep on a new symbol), `any`/`unknown` (grep); `block_on_estimate` in config. Complexity, Halstead, coverage, CRAP estimates **warn only**. |
-| `unmeasured` | Never. Reported as ⚪ with the reason in the verdict. |
-
-### Scope exclusions
-
-Generated and vendored files (`vendor/`, `node_modules/`, `*.min.js`, a
-`@generated`/`DO NOT EDIT` header, …) are out of scope by default
-(`exclude` in config extends the list). Test files never block on size or
-complexity — a long test file is a smell, not a merge blocker — but a new
-`any` or a dead helper in one still does (`test_advisory`, `test_patterns`).
-The script's `summary.excluded` says exactly what it skipped and why. An
-`exclude` entry starting with `!` un-excludes (e.g. `"!apps/foo/build/**"`),
-for a real source directory the defaults would otherwise swallow. Debt
-records match their `path` glob exactly against the repo-relative path — no
-suffix matching, so `main.rs` does not excuse every `main.rs` in the tree.
-
-### Config
-
-An optional, committed `.sharpen/simplify.json` at the repo root sets
-thresholds, tolerances, per-language overrides (keyed by file extension),
-extra exclusions, which metrics are advisory, and **debt records** (`path`,
-`reason`, optional `metric`/`issue`) that turn a would-be block into
-`excepted`. Absent file = the defaults above. See the plugin README,
-"Simplify policy and config", for the full shape.
+The default threshold table, the six statuses (`compliant`, `improved`,
+`held`, `regressed`, `new`, `excepted`) with their tolerances, which
+confidence can block, the default scope exclusions and the
+`.sharpen/simplify.json` shape are in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md`.
+The script applies all of it and every status comes from the script, so a run
+where the script ran needs that file only to explain a status, an exclusion
+or a debt record in the report. Read it before you apply any status rule by
+hand (Phase 1b, script missing).
 
 **Gate 2 passes on zero blocking findings.** "Passes with legacy debt" and
 "threshold compliant" are different verdicts and must never be rendered
@@ -269,7 +216,8 @@ on stderr: a malformed `.sharpen/simplify.json`, a bad merge base, no `git`),
 say exactly that in the report and mark Lines of Code / File **unmeasured** —
 do **not** count lines by hand and label it measured. The script is the
 measurement. Without the script there is also no `judge` in Phase 3: you may
-still apply the status rules above by hand, but every such status is
+still apply the status rules in
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md` (its Statuses section) by hand, but every such status is
 `estimated`, nothing blocks on it, and the verdict must say the policy
 script did not run.
 
@@ -478,8 +426,8 @@ why, and mark every row ⚪. You add the voice; you do not change a status.
 
 Scorecard: one row per metric. **Target** is the finding's own `threshold`
 (and `tolerance`, and for LOC its tier ladder) as the script resolved it —
-never the default from the table above, which a language override may have
-replaced. **Worst observed** is the single highest
+never the default from the table in `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md`, which a language
+override may have replaced. **Worst observed** is the single highest
 head value for a per-function/per-file metric (complexity, Halstead,
 LOC/file, CRAP; lowest for coverage) and the total instance count for a
 count-based metric (dead code, redundant code, `any`/`unknown`, surviving
