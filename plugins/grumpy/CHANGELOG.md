@@ -5,8 +5,8 @@ past release's behavior change stays discoverable without bloating the current R
 
 ## 2.26.0 — rarely needed sections move into skill reference files
 
-`simplify` and `fix` carry material most runs never use: tone examples, rubric
-tables, rare-path procedures. That material now lives in
+`simplify` and `fix` carry material most runs never use: rubric tables and
+rare-path procedures. That material now lives in
 `skills/<name>/references/<topic>.md`, moved with light edits so each file reads on its
 own (a title and lead-in, heading levels, pointers back into the command), and the command
 body keeps a short pointer saying when to read it (spelled
@@ -15,29 +15,34 @@ the path is empty: find grumpy's root and read the file there, or, with no plugi
 skill installed on its own), `references/<file>` beside the SKILL.md; if it still can't be
 read, never fill it in from memory. The persona, level table, finding contract, report and
 receipt steps, gate decisions and everything every run executes stay in the body, and
-nothing `oneshot_prompts.py` extracts moved, so the no-agent prompts are unchanged.
+nothing `oneshot_prompts.py` extracts moved, so the no-agent prompts are unchanged. Only
+rare-path procedures and tables moved: the tone examples (in all three commands) and
+simplify's Gotchas stay inline, because voice and severity
+material moved out of imagine changed its benchmark noise (below), and simplify and fix
+have no benchmark to show the same move is safe for them.
 `scripts/check-marketplace.py` now fails when a command cites a
 `skills/<name>/references/<file>.md` that doesn't exist, and its plugin-root spelling and
-host-list checks now read `skills/*/references/*.md` too (they skipped all of `skills/`
-before, on the assumption that everything there was generated).
+host-list checks now read `skills/*/references/*.md` too (the plugin-root check already
+read `skills/*/SKILL.md`; the host-list check skipped all of `skills/`, on the assumption
+that everything there was generated). A reference file that cites another by its
+`skills/<name>/references/<file>.md` path is held to the same existence check.
 
 | Command | Reference file | What moved there |
 |---|---|---|
 | `simplify` | `policy.md` | default threshold table, statuses and tolerances, confidence, scope exclusions, config shape |
 | `simplify` | `large-modules.md` | context scoping for a changed file over the size target |
-| `simplify` | `gotchas.md` | the Gotchas list |
-| `simplify` | `tone-examples.md` | Tone Examples |
 | `fix` | `deferral.md` | Step 1b's eligibility table, marker format and order, tracking |
 | `fix` | `file-issues.md` | Step 1c: `--file-issues`, label guard, dedupe, issue body, failure handling |
 | `fix` | `failed-findings.md` | undo, whole-file restore, the escalation ladder, blocked findings |
 | `fix` | `model-fallbacks.md` | unreadable `models.yaml`, rejected aliases, `--max-tier` clamp |
 | `fix` | `outside-scope.md` | a Critical or diff-caused finding in a file outside the branch's diff |
-| `fix` | `tone-examples.md` | Tone Examples |
 
-Generated SKILL.md line counts: `simplify` 767 → 654, `fix` 943 → 776. `imagine` keeps its
-tone examples inline: moving them (790 → 777) raised imagine's blocking findings by about
-40% on the benchmark (2 runs a case), so that part was dropped. All three are still over
-agentskills.io's 500-line guidance (#45): what remains is what every run executes (simplify's and imagine's sub-agent prompts and report templates, fix's
+Generated SKILL.md line counts: `simplify` 767 → 702, `fix` 943 → 790, `imagine` 790
+(unchanged). `imagine` keeps its tone examples inline: moving them (790 → 777) raised
+imagine's blocking findings by about 40% on the benchmark (2 runs a case), so that part was
+dropped, and the same material stays inline in `simplify` and `fix`, which no benchmark
+covers. All three are still over
+agentskills.io's 500-line guidance (#45): what remains is what every run executes, plus the tone examples (simplify's and imagine's sub-agent prompts and report templates, fix's
 dispatch, verify and report steps).
 
 ## 2.25.0 — review's `tests` aspect absorbs sdlc's test-gaps and test-critique

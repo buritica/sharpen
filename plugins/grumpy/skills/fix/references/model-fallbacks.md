@@ -16,5 +16,5 @@ rejected`).
 
 `--max-tier <role>` **clamps** routing to that ceiling (order:
 `exec-trivial < exec < analysis`). `--max-tier exec` forces everything to
-Sonnet-or-cheaper; only escalation (the ladder in `failed-findings.md`) may exceed it, by one rung, once
+Sonnet-or-cheaper; only escalation (the ladder in `skills/fix/references/failed-findings.md`) may exceed it, by one rung, once
 per finding. Default: no clamp — route by hint.

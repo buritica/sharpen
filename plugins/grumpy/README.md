@@ -412,15 +412,17 @@ such primitive.
 
 Every command also has a generated `skills/<name>/SKILL.md` — see `sdlc`'s
 README, "SKILL.md for other hosts", for how generation and the CI staleness check
-work. `simplify` and `fix` also keep material only some runs need (tone
-examples, simplify's policy tables, fix's deferral, issue-filing and failed-fix
-procedures) in hand-written `skills/<name>/references/<topic>.md` files, which the
+work. `simplify` and `fix` also keep material only some runs need (simplify's
+policy tables, fix's deferral, issue-filing and failed-fix procedures) in hand-written `skills/<name>/references/<topic>.md` files, which the
 command body points to with `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/<name>/references/…`
 and reads on demand. Generation writes only `SKILL.md`; edit a reference file directly.
 A skill installed on its own (copied into another host's skills folder, say) needs its
 `references/` folder next to `SKILL.md`. Without it the skill still runs, in the reduced
 mode its body describes (`fix`, for example, then defers nothing, files nothing and
-retries no failed finding), and names the file it could not read.
+retries no failed finding), and names the file it could not read. Only rare-path
+procedures and tables live there: tone examples and gotchas stay inline in every command,
+because moving voice and severity material out of `imagine` changed its benchmark noise, and
+`simplify` and `fix` have no benchmark to show the same move is safe.
 
 ### pi (coding agent)
 

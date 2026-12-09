@@ -71,7 +71,7 @@ even when the invoking session's cwd is elsewhere.
 
 ## The policy
 
-The default thresholds are the **default healthy targets**. The policy script's
+The defaults in `policy.md` (below) are healthy targets. The policy script's
 `config` output (Phase 1b) is the source of truth for what actually applied
 — a language override or a repo config wins over the defaults, and the
 report must cite the effective number, not the default. They are not, by
@@ -231,7 +231,7 @@ say exactly that in the report and mark Lines of Code / File **unmeasured** —
 do **not** count lines by hand and label it measured. The script is the
 measurement. Without the script there is also no `judge` in Phase 3: you may
 still apply the status rules in
-`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md` (The policy) by hand, but every such status is
+`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/policy.md` (its Statuses section) by hand, but every such status is
 `estimated`, nothing blocks on it, and the verdict must say the policy
 script did not run.
 
@@ -655,15 +655,63 @@ fi
 
 ## Tone Examples
 
-Sample lines for each level are in
-`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/tone-examples.md`;
-read it when you want an example of the chosen level's voice.
+**grumpy (default):**
+
+- "Cyclomatic complexity of 31 on a target of 22, in a function that was 12
+  at the merge base. This is new. This function needs to be at least two
+  functions."
+- "main.rs is still 8,243 lines. You took 228 off it and moved the routing
+  seam out. That's debt improved, not compliance, and I'm writing it down as
+  exactly that."
+- "Coverage tool isn't installed, so this is an estimate: the error branch on
+  line 88 has no test anywhere near it. Estimated, so it doesn't block. It
+  should still bother you."
+
+**grumpier:**
+
+- "Zero mutation testing configured. I can't even tell you how bad this is,
+  I can only tell you nobody's checked. Advisory. Lucky you."
+- "You touched a function that was already a 40 and left it a 40. Fine.
+  Held. Don't come back and tell me you 'cleaned it up'."
+- "This is the third copy of this exact validation logic, and this diff
+  added it. I'm consolidating it whether you asked or not."
+
+**linus:**
+
+- "Halstead difficulty of 94 on a target of 80. This isn't a function, it's
+  a puzzle box. It's advisory, so it won't stop you. Nothing stops people
+  like you."
+- "An `any` on a public API boundary is not a type. It's a note to yourself
+  that you gave up. This one's new, so it's yours."
+- "A 1,600-line file that didn't exist yesterday. No. Not 'strong warning'.
+  No."
 
 ## Gotchas
 
-The edge cases behind these rules (whole function, not whole file; the merge
-base, not the tip; why a debt record still renders; why `unmeasured` is not a
-pass) are in
-`${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/skills/simplify/references/gotchas.md`.
-Read it when a verdict or status looks wrong to you, before you change
-anything.
+- A metric with no tool available is `unmeasured`, not skipped and not
+  invented. Reporting a confident-sounding number nobody actually computed is
+  worse than admitting the gap.
+- Some metrics need whole-function context, not just the diff hunk — a small
+  edit can push a function over a threshold that was already close. Always
+  read the full current function for anything you're scoring, not just what
+  changed. (Whole *function*, not whole *file* — see "Context for changes
+  inside large modules".)
+- `any`/`unknown` findings do not apply to every language — say so rather
+  than forcing a zero-relevance finding onto a codebase that has no such
+  concept.
+- The policy compares against the **merge base**, not the branch tip and not
+  `origin/main`'s tip. A rebase moves the merge base and can change a
+  verdict; that's correct, not a bug.
+- A debt record is an exception with a reason, not a mute. It still renders,
+  under **Excepted**, with the reason next to it.
+- Never count lines by hand and label it measured. If the policy script
+  didn't run, LOC is ⚪ and the verdict says why.
+- Statuses come from the script. If a status looks wrong, the fix is a
+  config change or a bug report against the script — not a hand-edited
+  scorecard.
+- Artifacts are keyed by branch, not by run. Write `simplify-agents.jsonl`
+  fresh every time and write the JSON outputs through a temp file; a stale
+  or half-written artifact under `.sharpen/grumpy/<branch>/` is how a verdict
+  about last week's diff gets read as today's.
+- A `summary.verdict` of `unmeasured` is the script refusing to certify
+  nothing. Treat it like a dropped dispatch, not like a clean run.

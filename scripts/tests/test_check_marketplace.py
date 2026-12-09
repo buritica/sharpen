@@ -296,7 +296,7 @@ class ReferenceFileTest(unittest.TestCase):
         "SKILL.md.\n"
     )
 
-    def _run_with(self, reference_files):
+    def _run_with(self, reference_files, body="# Rules\n"):
         root = make_marketplace({"foo": {"commands": {"bar.md": self.COMMAND_SOURCE}}})
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         plugin = os.path.join(root, "plugins", "foo")
@@ -314,7 +314,7 @@ class ReferenceFileTest(unittest.TestCase):
         os.makedirs(refs)
         for fn in reference_files:
             with open(os.path.join(refs, fn), "w") as f:
-                f.write("# Rules\n")
+                f.write(body)
         return run(root)
 
     def test_missing_reference_file_is_an_error(self):
@@ -330,6 +330,15 @@ class ReferenceFileTest(unittest.TestCase):
     def test_existing_reference_file_passes_and_placeholders_are_ignored(self):
         r = self._run_with(["rules.md"])
         self.assertEqual(r.returncode, 0, r.stdout.decode())
+
+    def test_a_reference_file_citing_a_missing_one_is_an_error(self):
+        r = self._run_with(["rules.md"], "See `skills/bar/references/gone.md`.\n")
+        out = r.stdout.decode()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(
+            "skills/bar/references/rules.md cites skills/bar/references/gone.md",
+            out,
+        )
 
 
 class HookScriptImportTest(unittest.TestCase):

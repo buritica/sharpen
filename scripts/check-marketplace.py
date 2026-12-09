@@ -310,7 +310,8 @@ def check_plugin_roots(plugin_dir, name):
             for fn in sorted(files):
                 if (pattern and fn == pattern) or (not pattern and fn.endswith(".md")):
                     paths.append(os.path.join(dirpath, fn))
-    paths.extend(_skill_reference_files(os.path.join(plugin_dir, "skills")))
+    references = _skill_reference_files(os.path.join(plugin_dir, "skills"))
+    paths.extend(references)
     for path in sorted(paths):
         try:
             with open(path, encoding="utf-8") as f:
@@ -321,9 +322,10 @@ def check_plugin_roots(plugin_dir, name):
         rel = os.path.relpath(path, ROOT)
         for line, message in plugin_root_problems(text, name):
             err("{}: {}:{}: {}".format(name, rel, line, message))
-        if path.startswith(commands + os.sep):
-            # A command reads skills/<name>/references/<file>.md on demand; a
-            # concrete one that is missing sends every run down its fallback.
+        if path.startswith(commands + os.sep) or path in references:
+            # A command (or a reference file it sends you to) reads
+            # skills/<name>/references/<file>.md on demand; a concrete one that
+            # is missing sends every run down its fallback.
             for ref in sorted(set(REFERENCE_PATH.findall(text))):
                 if not os.path.isfile(os.path.join(plugin_dir, ref)):
                     err("{}: {} cites {}, which does not exist".format(name, rel, ref))
