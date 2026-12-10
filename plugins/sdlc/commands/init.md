@@ -430,10 +430,12 @@ python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/agents_md.py" --root
 
 **Does the repo publish versions?** Decide once and pass `--changelog` only on
 yes. Signs of yes: a root `package.json` that is not `"private": true` or has
-`publishConfig`, a `pyproject.toml` with a `[project]` version, a
-`.claude-plugin/plugin.json`, or a block that already declares a changelog (keep
-it on a re-run: leaving the flag off removes the `### Docs` section). Ask the user
-when the signs disagree. On yes, pass the changelog the repo keeps
+`publishConfig`, a `pyproject.toml` with a `[project]` version, or a block that
+already declares a changelog (keep it on a re-run: leaving the flag off removes
+the `### Docs` section). Ask the user when the signs disagree. The check reads
+only the root `package.json` and `pyproject.toml`, so a repo versioned some other
+way (a `.claude-plugin/plugin.json`, a workspace of packages) gets nothing from
+the flag: leave it off there. On yes, pass the changelog the repo keeps
 (`CHANGELOG.md` unless it uses another), even if the file does not exist yet:
 the block then turns on `docs_check.py` at gate 1, which fails a version bump
 with no `## <version>` section and an `exports`/`bin` change with no changelog

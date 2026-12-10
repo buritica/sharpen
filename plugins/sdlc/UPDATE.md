@@ -11,8 +11,8 @@ them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex
 ## Added in 4.35.0 — a changelog check at gate 1, for repos that publish versions
 
 Opt-in: nothing changes in a repo that doesn't declare a changelog. `/sdlc:init` step 10
-now asks whether the repo publishes versions (a non-private `package.json`, a
-`pyproject.toml` version, a `.claude-plugin/plugin.json`) and, on yes, passes
+now asks whether the repo publishes versions from a root `package.json` or
+`pyproject.toml` (the only manifests the check reads) and, on yes, passes
 `--changelog CHANGELOG.md`, which adds a `### Docs` section to the managed block. In a
 repo with that section, `scripts/docs_check.py` runs at gate 1 with no model call:
 
