@@ -168,7 +168,14 @@ the readers `AGENTS.md` exists to serve. The first line inside the block stamps
 the sdlc version that rendered it; `scripts/agents_md.py --check` with no
 other flags compares that stamp against the installed plugin (exit 1 when
 stale — `/sdlc:gate` runs this once per cycle and mentions it), and with the
-command flags it reports full drift without writing. Command flags repeat
+command flags it reports full drift without writing. `record-gate.py --init` and
+`--status` print a one-line NOTE when a template change landed after the stamp or the
+repo has docs rules the block doesn't point at, and a WARN when there is no block
+(`scripts/managed_block.py`; none fails a gate). `--refresh` (`/sdlc:init --refresh`)
+re-renders only the existing block from the facts it states, and is idempotent. When the
+repo has docs-rule headings (docs, release notes, a changelog) outside the markers, the
+block's `### Docs` section points at them with a `- rules:` line, which grumpy's docs
+review reads. Command flags repeat
 once per area in a monorepo; `--no-claude` manages AGENTS.md only. The
 template lives at `templates/agents-sdlc.md`. Repos that already carried the older
 `## Run gates before every PR` reminder in `CLAUDE.md` (a heading, a fenced

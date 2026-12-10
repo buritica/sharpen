@@ -49,6 +49,7 @@ import gate_receipts as rc
 import gate_store as gs
 import hook_out as ho
 import hosts
+import managed_block as mb
 import shell_parse as sp
 
 GIT_COMMIT = "git commit"
@@ -581,6 +582,10 @@ def main():
                 + evidence_note
                 + push_note
             )
+        # Once per branch, like the rest of this message (sharpen#111).
+        block_notes = mb.safe_notes(workdir)
+        if block_notes:
+            detail += " " + " ".join(block_notes)
         return ho.notify("auto-init", f"{COMMIT_OK}. {detail}")
     return 0
 

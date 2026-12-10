@@ -27,6 +27,7 @@ Usage:
   agents_md.py --root DIR [--test-cmd C] [--lint-cmd C] [--format-cmd C]
                [--typecheck-cmd C] [--default-branch main] [--grumpy]
                [--deploy TEXT] [--changelog PATH] [--check]
+  agents_md.py --root DIR --refresh [--check] [any flag above, to override]
 
 Prints one `path | action` line per file. Exit 0; with `--check`, exit 1 when
 anything would change (nothing is written); exit 2 on bad arguments, an
@@ -47,9 +48,9 @@ try:
     import gate_store as gs
 except ImportError:  # vendored without its sibling
     gs = None
+import managed_block as mb
 
-BEGIN = "<!-- sdlc:begin -->"
-END = "<!-- sdlc:end -->"
+BEGIN, END = mb.BEGIN, mb.END
 INCLUDE = "@AGENTS.md"
 OLD_HEADING = "## Run gates before every PR"
 TEMPLATE = os.path.join(
@@ -59,7 +60,7 @@ TEMPLATE = os.path.join(
 )
 NOT_CONFIGURED = "not configured — wire one and re-run `/sdlc:init`"
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-STAMP_RE = re.compile(r"<!-- rendered by sdlc (\S+) ")
+STAMP_RE = mb.STAMP_RE
 PLUGIN_MANIFEST = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     ".claude-plugin",
@@ -180,13 +181,23 @@ def fill(template, values):
 
 
 def _docs_section(facts):
-    """The `### Docs` section, or nothing when the repo declares no
-    changelog. `docs_check.py` reads the `- changelog:` line back."""
+    """The `### Docs` section, or nothing when the repo declares no changelog
+    and has no docs rules of its own. `docs_check.py` reads the `- changelog:`
+    line back; grumpy's docs surface reads the `- rules:` pointer."""
     changelog = (facts.get("changelog") or "").strip()
-    if not changelog:
+    rules = mb.render_pointer(facts.get("docs_rules") or [])
+    if not changelog and not rules:
         return ""
-    return (
-        "\n### Docs\n"
+    section = "\n### Docs\n" + rules
+    if rules:
+        section += "- Those headings are this repo's docs rules; %s.\n" % (
+            "`/grumpy:review`'s docs aspect gives a WARN when a PR breaks one"
+            if facts.get("grumpy")
+            else "a docs review from `grumpy` checks a PR against them, once installed"
+        )
+    if not changelog:
+        return section
+    return section + (
         "- changelog: `%s`\n"
         "- A version bump needs a non-empty `## <version>` section there, and a change "
         "to `exports`/`bin` (or `[project.scripts]`) needs a line in it, normally under "
@@ -440,8 +451,8 @@ def stamp_check(root, claude=True):
                 (
                     "AGENTS.md",
                     "stale",
-                    "rendered by sdlc %s, installed %s — re-run /sdlc:init (would change)"
-                    % (found or "an unstamped version", installed),
+                    "rendered by sdlc %s, installed %s — run /sdlc:init --refresh "
+                    "(would change)" % (found or "an unstamped version", installed),
                 )
             )
             drift = True
@@ -474,6 +485,9 @@ def wire(root, facts, check=False, claude=True):
     has no CLAUDE.md to include from)."""
     if not os.path.isdir(root):
         raise WireError("not a directory: %s" % root)
+    facts = dict(facts)
+    if facts.get("docs_rules") is None:
+        facts["docs_rules"] = mb.docs_rules(root)
     block = render(facts)
     plans = [plan_agents(root, block)]
     if claude:
@@ -500,6 +514,94 @@ def wire(root, facts, check=False, claude=True):
     return results
 
 
+_CMD_LINE = re.compile(r"^- (test|lint|format|typecheck): ?(.*)$")
+_NESTED = re.compile(r"^  - `(.*)`$")
+
+
+def block_facts(block_lines):
+    """The facts an existing block was rendered from, read back so
+    `--refresh` can re-render it without re-deriving the toolchain. Reads
+    every block since 4.11's: commands (one, nested per area, or not
+    configured), default branch, grumpy, deploy line, changelog."""
+    facts = {"grumpy": True}
+    current = None
+    for line in block_lines:
+        m = _CMD_LINE.match(line)
+        if m:
+            key, value = m.group(1) + "_cmd", m.group(2).strip()
+            current = key
+            if value.startswith("`") and value.endswith("`"):
+                facts[key] = [value[1:-1]]
+            elif value and not value.startswith("not configured"):
+                facts[key] = [value]  # hand-edited, unquoted: keep it, don't drop it
+            continue
+        nested = _NESTED.match(line)
+        if nested and current:
+            facts.setdefault(current, []).append(nested.group(1))
+            continue
+        current = None
+        branch = re.search(r"off `origin/([^`]+)`", line)
+        if branch:
+            facts["default_branch"] = branch.group(1)
+        if "`grumpy` is not installed" in line:
+            facts["grumpy"] = False
+        deploy = re.match(r"^- deploy: (.+)$", line)
+        if deploy:
+            facts["deploy"] = deploy.group(1).strip()
+        changelog = re.match(r"^- changelog:\s*`([^`]+)`", line)
+        if changelog:
+            facts["changelog"] = changelog.group(1)
+    return facts
+
+
+def refresh(root, overrides, check=False):
+    """`/sdlc:init --refresh`: re-render the existing managed block from the
+    facts it already states (plus any flag given), with the current template
+    and the docs-rules pointer, and touch nothing outside the markers. A repo
+    with no block is refused: that needs the full `/sdlc:init`."""
+    found = mb.find_block(root)
+    if found is None:
+        raise WireError(
+            "no managed block in AGENTS.md or CLAUDE.md to refresh; run /sdlc:init"
+        )
+    name, lines = found
+    facts = block_facts(lines)
+    facts.update({k: v for k, v in overrides.items() if v})
+    facts["docs_rules"] = mb.docs_rules(root)
+    path = os.path.join(root, name)
+    current, crlf = _read(path)
+    new = upsert_block(current, render(facts))
+    action = "unchanged" if new == current else "updated"
+    if action == "updated" and not check:
+        _write(path, new, crlf)
+    return [(name, action, "")]
+
+
+def _refresh_main(args):
+    """`--refresh` from the command line: flags given override the block's
+    own facts. Exit as `main` documents."""
+    overrides = {
+        "test_cmd": args.test_cmd,
+        "lint_cmd": args.lint_cmd,
+        "format_cmd": args.format_cmd,
+        "typecheck_cmd": args.typecheck_cmd,
+        "deploy": args.deploy,
+        "changelog": args.changelog,
+        "grumpy": args.grumpy,
+    }
+    if args.default_branch:
+        overrides["default_branch"] = args.default_branch
+    try:
+        results = refresh(args.root, overrides, check=args.check)
+    except (WireError, OSError) as exc:
+        print("agents_md: %s" % exc, file=sys.stderr)
+        return 2
+    for path, action, _ in results:
+        suffix = " (would change)" if args.check and action != "unchanged" else ""
+        print("%s | %s%s" % (path, action, suffix))
+    return 1 if args.check and results[0][1] != "unchanged" else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="agents_md.py",
@@ -512,7 +614,7 @@ def main(argv=None):
             action="append",
             help="repeat once per area in a monorepo, naming the area inside the value",
         )
-    parser.add_argument("--default-branch", default="main")
+    parser.add_argument("--default-branch", help="default: main")
     parser.add_argument(
         "--grumpy", action="store_true", help="grumpy plugin is installed"
     )
@@ -527,6 +629,13 @@ def main(argv=None):
         dest="claude",
         action="store_false",
         help="manage AGENTS.md only; do not create or edit CLAUDE.md",
+    )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="re-render only the existing managed block (and its docs-rules pointer) "
+        "from the facts it already states; flags given override them (--grumpy can "
+        "only turn grumpy on)",
     )
     parser.add_argument(
         "--check",
@@ -547,6 +656,8 @@ def main(argv=None):
             args.changelog,
         )
     )
+    if args.refresh:
+        return _refresh_main(args)
     if args.check and no_facts:
         try:
             results, drift = stamp_check(args.root, claude=args.claude)

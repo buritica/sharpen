@@ -38,6 +38,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agents_md as am  # noqa: E402
+import managed_block as mb  # noqa: E402
 
 OVERRIDE_KEY = "docs_override"
 _DECL = re.compile(r"^- changelog:\s*`([^`]+)`\s*$")
@@ -259,6 +260,10 @@ def run(root, base=None, branch=None, branch_data=None, out=print):
         out(f"gate docs: ok - {'; '.join(lines)}")
         return 0
     out("gate docs: FAIL")
+    found = mb.find_block(root)
+    rules = mb.pointer(found[1]) if found else []
+    if rules:  # the repo's own rule, as the block's pointer names it (#111)
+        lines.append("repo docs rules: " + "; ".join('%s "%s"' % r for r in rules))
     for line in lines:
         out(f"  {line}")
     return 1
