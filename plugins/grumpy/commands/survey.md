@@ -112,9 +112,10 @@ Each dimension's instructions:
   `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/commands/review.md`, applied to
   the scope instead of a diff. Use only that list; review's diff capture,
   sizing, receipt and report steps belong to the gate pass, not here. An
-  aspect's "Only if … added/modified" or "Only if docs changed" gate is about
-  a diff and does not apply: over a scope, run `types` when the scope has type
-  definitions and `docs` when it has docs or user-facing behavior. Read
+  aspect's "Only if … added/modified" gate is about a diff and does not apply:
+  over a scope, run `types` when the scope has type definitions, and run `docs`
+  (it always runs) without `docs_surface.py`, which reads a diff: check the
+  scope's public surface against its docs and the repo's docs rules. Read
   "the diff adds or changes" in the `tests` aspect as the scope's files, but
   report its gaps as one NOTE listing the untested files, not one per file,
   and a test setup problem (a suite that can't be collected, a missing config)

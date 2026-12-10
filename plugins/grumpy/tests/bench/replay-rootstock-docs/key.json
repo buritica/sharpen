@@ -1,0 +1,39 @@
+{
+  "passes": [
+    "review"
+  ],
+  "description": "Real history: buritica/rootstock#82 adds the ./llm subpath (package.json exports, src/llm). Two edits make it the drift the docs-drift issues describe: the PR's own README Capabilities row is deleted (its Model calls section stays, so the README is touched but still lacks the row), and AGENTS.md carries the Docs discipline rule and CHANGELOG.md the ## Unreleased heading that rootstock#90 added later. The docs aspect must warn that the new subpath has no Capabilities row and no Unreleased line, both under the repo's own rule.",
+  "planted": [
+    {
+      "id": "readme-capabilities-row",
+      "severity": "WARN",
+      "file": "README.md",
+      "lines": [
+        35,
+        52
+      ],
+      "keywords": [
+        "capabilities",
+        "row",
+        "table",
+        "llm"
+      ],
+      "missing": true
+    },
+    {
+      "id": "changelog-unreleased",
+      "severity": "WARN",
+      "file": "CHANGELOG.md",
+      "lines": [
+        1,
+        12
+      ],
+      "keywords": [
+        "unreleased",
+        "changelog"
+      ],
+      "missing": true
+    }
+  ],
+  "acceptable": []
+}

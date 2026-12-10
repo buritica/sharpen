@@ -3,6 +3,30 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.27.0 — review's docs aspect always runs and checks the docs that should change
+
+`/grumpy:review`'s `docs` aspect used to run only "if docs changed or user-facing behavior
+changed without doc updates", and when it ran it read the docs in the diff. A README row
+that was never added was invisible to it (sharpen#108: across 22 rootstock releases the
+README listed 17 of 34 subpaths, and every one of those PRs passed review).
+
+It now runs on every review. A new script, `scripts/docs_surface.py`, lists what the diff
+adds to the public surface (`package.json` `exports`, `bin`, peers and version,
+`[project.scripts]`, names the entry files newly export) and the repo's docs rules
+(headings in `AGENTS.md`/`CLAUDE.md` that name docs, release notes or a changelog, outside
+sdlc's managed block). Review inlines it into the `docs` aspect's prompt and puts its first
+line in the report's new `_Docs:_` line. A surface item that a repo docs rule names, with no
+matching doc at HEAD, is WARN; one no rule covers is NOTE. With no surface change and no doc
+change the aspect adds nothing.
+
+What changes for users: reviews now cost one more aspect when the diff touches no docs
+(inside the one `single` agent on small and medium diffs, so no extra agent), and a repo
+with a written docs rule sees WARNs where it saw nothing. A repo with no docs rule sees
+NOTEs only. `/grumpy:survey` runs the aspect too, without the script, which reads a diff.
+The no-agent path (`oneshot.py`) runs the aspect without the script's output. The bench has
+a new case, `replay-rootstock-docs`, and keys accept `"missing": true` for a gap that sits on
+lines the diff left alone.
+
 ## 2.26.0 — rarely needed sections move into skill reference files
 
 `simplify` and `fix` carry material most runs never use: rubric tables and

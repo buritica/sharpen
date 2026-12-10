@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""List what a diff adds to a repo's public surface, and the repo's docs rules.
+
+Usage:
+  docs_surface.py [--worktree <path>] [--base <ref>]
+
+`/grumpy:review`'s `docs` aspect runs on every review. Before it judges
+anything, it needs two facts a model should not have to guess: what the diff
+changed that a user of the code can see, and what the repo's own docs rules
+say a change like that must update. Both are mechanical, so this script
+collects them and the aspect inlines the output.
+
+Surface it reads (anything else is the reviewer's judgment):
+
+- every changed `package.json`: `exports` subpaths, `bin` names and
+  `peerDependencies` added, removed or retargeted, and the `version`;
+- every changed `pyproject.toml`: `[project.scripts]` names and the version;
+- the entry files `exports` points at, when the diff changes them: names
+  added or removed by top-level `export` statements (JS/TS).
+
+Docs rules: headings in the root `AGENTS.md` and `CLAUDE.md` that name docs,
+documentation, release notes or a changelog, outside sdlc's managed block.
+
+With `--base`, compares the merge base of that ref and HEAD against HEAD;
+without it, HEAD against the working tree. Output, first line always present:
+
+  docs|surface: <items or none>|rule: <file "heading" (line N), or none found>
+  surface:
+  - exports ./llm (new) at src/llm/index.ts
+  docs:
+  - README.md: touched | not touched
+  docs-only: yes          # only when every changed file is a doc
+
+Exit 0, or 2 when git can't produce the diff. Pure stdlib.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+DOC_NAMES = re.compile(
+    r"^(README|CHANGELOG|CHANGES|HISTORY|CONTRIBUTING|AGENTS|CLAUDE|UPDATE)(\.[A-Za-z]+)?$",
+    re.I,
+)
+DOC_EXT = (".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc")
+RULE_HEADING = re.compile(
+    r"^(#{1,6})\s+(.*\b(?:docs?|documentation|release notes?|changelog)\b.*?)\s*#*\s*$",
+    re.I,
+)
+EXPORT_DECL = re.compile(
+    r"^export\s+(?:declare\s+)?(?:default\s+)?(?:async\s+)?"
+    r"(?:const|let|var|function\*?|class|type|interface|enum|abstract\s+class)\s+([A-Za-z_$][\w$]*)"
+)
+EXPORT_LIST = re.compile(r"^export\s+(?:type\s+)?\{([^}]*)\}", re.M)
+EXPORT_STAR = re.compile(
+    r"""^export\s+\*\s+(?:as\s+(\w+)\s+)?from\s+['"]([^'"]+)['"]"""
+)
+ENTRY_EXT = (".ts", ".tsx", ".js", ".mjs", ".cjs", ".mts", ".cts")
+SUMMARY_CAP = 6
+
+
+class GitError(Exception):
+    pass
+
+
+def git(wt, *args, check=True):
+    proc = subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True)
+    if check and proc.returncode != 0:
+        raise GitError(proc.stderr.strip() or f"git {' '.join(args)} failed")
+    return proc.stdout
+
+
+def _old_text(wt, base, path):
+    """The file at `base` (a commit), or None when it didn't exist there."""
+    proc = subprocess.run(
+        ["git", "-C", wt, "show", f"{base}:{path}"], capture_output=True, text=True
+    )
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _new_text(wt, head, path):
+    if head is None:
+        try:
+            with open(os.path.join(wt, path), encoding="utf-8") as fh:
+                return fh.read()
+        except (OSError, UnicodeDecodeError):
+            return None
+    return _old_text(wt, head, path)
+
+
+def changed_files(wt, base, head):
+    """Repo-relative paths that differ between base and head (head None: the
+    working tree, untracked files included)."""
+    if head is None:
+        out = git(wt, "diff", "--name-only", base)
+        out += git(wt, "ls-files", "--others", "--exclude-standard")
+    else:
+        out = git(wt, "diff", "--name-only", base, head)
+    return sorted({p for p in out.splitlines() if p})
+
+
+def is_doc(path):
+    name = os.path.basename(path)
+    if DOC_NAMES.match(name):
+        return True
+    top = path.split("/", 1)[0]
+    return top in ("docs", "doc") and name.lower().endswith(DOC_EXT)
+
+
+def _json(text):
+    try:
+        data = json.loads(text) if text else {}
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _exports(pkg):
+    """{subpath: target string} from a package.json `exports` field. A
+    string or a conditions object at the top level is the "." subpath."""
+    raw = pkg.get("exports")
+    if raw is None:
+        return {}
+    if isinstance(raw, str) or (
+        isinstance(raw, dict) and raw and not any(k.startswith(".") for k in raw)
+    ):
+        raw = {".": raw}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: _target(v) for k, v in raw.items()}
+
+
+def _target(value):
+    """The file a subpath resolves to for a plain import, best effort."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        for key in ("bun", "import", "default", "node", "require", "types"):
+            if key in value:
+                return _target(value[key])
+        for v in value.values():
+            t = _target(v)
+            if t:
+                return t
+    return ""
+
+
+def _bin(pkg):
+    raw = pkg.get("bin")
+    if isinstance(raw, str):
+        name = pkg.get("name", "")
+        return {name.split("/")[-1] or "(bin)": raw}
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def _keyed_changes(label, old, new):
+    items = []
+    for key in sorted(set(old) | set(new)):
+        if key not in old:
+            items.append((f"{label} {key} (new)", new[key]))
+        elif key not in new:
+            items.append((f"{label} {key} (removed)", None))
+        elif old[key] != new[key]:
+            items.append((f"{label} {key} (changed)", new[key]))
+    return items
+
+
+def package_json_surface(path, old_text, new_text):
+    """[(item, entry target or None)], and the HEAD side's export targets."""
+    old, new = _json(old_text), _json(new_text)
+    if new is None:
+        return [(f"{path} (unparseable JSON)", None)], {}
+    old = old or {}
+    prefix = "" if path == "package.json" else f"{path} "
+    items = []
+    for label, getter in (
+        ("exports", _exports),
+        ("bin", _bin),
+        ("peer", lambda p: p.get("peerDependencies") or {}),
+    ):
+        for item, target in _keyed_changes(prefix + label, getter(old), getter(new)):
+            if target and label != "peer":
+                item += f" at {_resolve(path, target)}"
+            items.append((item, None))
+    if old.get("version") != new.get("version") and new.get("version"):
+        was = old.get("version") or "none"
+        items.append((f"{prefix}version {was} -> {new['version']}", None))
+    targets = {}
+    for sub, target in _exports(new).items():
+        if target:
+            targets[_resolve(path, target)] = sub
+    return items, targets
+
+
+def _resolve(manifest, target):
+    base = os.path.dirname(manifest)
+    return os.path.normpath(os.path.join(base, target)).replace(os.sep, "/")
+
+
+def _toml_section(text, name):
+    out, inside = {}, False
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            inside = stripped == f"[{name}]"
+            continue
+        if inside:
+            m = re.match(r"""^["']?([\w.\-]+)["']?\s*=\s*(.+)$""", stripped)
+            if m:
+                out[m.group(1)] = m.group(2).strip().strip("\"'")
+    return out
+
+
+def pyproject_surface(path, old_text, new_text):
+    prefix = "" if path == "pyproject.toml" else f"{path} "
+    items = [
+        (i, None)
+        for i, _ in _keyed_changes(
+            prefix + "script",
+            _toml_section(old_text, "project.scripts"),
+            _toml_section(new_text, "project.scripts"),
+        )
+    ]
+    old_v = _toml_section(old_text, "project").get("version")
+    new_v = _toml_section(new_text, "project").get("version")
+    if new_v and old_v != new_v:
+        items.append((f"{prefix}version {old_v or 'none'} -> {new_v}", None))
+    return items
+
+
+def exported_names(text):
+    """Names a JS/TS module exports at top level. `export { a, b as c }`
+    lists may span lines; `export *` counts as one name."""
+    text = text or ""
+    names = set()
+    for m in EXPORT_LIST.finditer(text):
+        for part in m.group(1).split(","):
+            part = re.sub(r"^type\s+", "", part.strip())
+            if part:
+                names.add(part.split(" as ")[-1].strip())
+    for line in text.splitlines():
+        m = EXPORT_DECL.match(line)
+        if m:
+            names.add(m.group(1))
+            continue
+        m = EXPORT_STAR.match(line)
+        if m:
+            names.add(m.group(1) or f"* from {m.group(2)}")
+    return names
+
+
+def entry_surface(path, subpath, old_text, new_text):
+    old, new = exported_names(old_text), exported_names(new_text)
+    items = []
+    added, removed = sorted(new - old), sorted(old - new)
+    where = f"{path} (subpath {subpath})"
+    for names, what in ((added, "new"), (removed, "removed")):
+        if names:
+            full = f"{where} exports {', '.join(names)} ({what})"
+            short = f"{path} {len(names)} {what} export{'s' if len(names) > 1 else ''}"
+            items.append((full, short))
+    return items
+
+
+def docs_rules(wt):
+    """[(file, heading, line)] for docs-rule headings in AGENTS.md and
+    CLAUDE.md, skipping fenced code and sdlc's own managed block."""
+    found = []
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        try:
+            with open(os.path.join(wt, name), encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        fenced = managed = False
+        for n, line in enumerate(lines, 1):
+            if line.strip() == "<!-- sdlc:begin -->":
+                managed = True
+            elif line.strip() == "<!-- sdlc:end -->":
+                managed = False
+                continue
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+                continue
+            if fenced or managed:
+                continue
+            m = RULE_HEADING.match(line)
+            if m:
+                found.append((name, m.group(2).strip(), n))
+    return found
+
+
+def collect(wt, base=None):
+    """The dict main() prints from; `surface` holds (full, brief) pairs.
+    Raises GitError when git can't diff."""
+    if base:
+        base_commit = git(wt, "merge-base", base, "HEAD").strip()
+        head = "HEAD"
+    else:
+        base_commit, head = "HEAD", None
+    files = changed_files(wt, base_commit, head)
+    items, targets = [], {}
+    for path in files:
+        name = os.path.basename(path)
+        if name not in ("package.json", "pyproject.toml"):
+            continue
+        old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
+        if new is None:
+            continue
+        if name == "package.json":
+            found, t = package_json_surface(path, old, new)
+            items += [(i, i.split(" at ")[0]) for i, _ in found]
+            targets.update(t)
+        else:
+            items += [(i, i) for i, _ in pyproject_surface(path, old, new)]
+    for path in files:
+        if path in targets and path.endswith(ENTRY_EXT):
+            old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
+            items += entry_surface(path, targets[path], old, new)
+    docs = []
+    for name in ("README.md", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md"):
+        if os.path.exists(os.path.join(wt, name)) or name in files:
+            docs.append((name, name in files))
+    for path in files:
+        if is_doc(path) and path not in dict(docs):
+            docs.append((path, True))
+    return {
+        "files": files,
+        "surface": items,
+        "rules": docs_rules(wt),
+        "docs": docs,
+        "docs_only": bool(files) and all(is_doc(p) for p in files),
+    }
+
+
+def render(result):
+    surface = result["surface"]
+    if surface:
+        short = "; ".join(brief for _, brief in surface[:SUMMARY_CAP])
+        if len(surface) > SUMMARY_CAP:
+            short += f"; +{len(surface) - SUMMARY_CAP} more"
+    else:
+        short = "none"
+    rules = "; ".join(f'{f} "{h}" (line {n})' for f, h, n in result["rules"])
+    out = [f"docs|surface: {short}|rule: {rules or 'none found'}"]
+    if surface:
+        out.append("surface:")
+        out += [f"- {full}" for full, _ in surface]
+    if result["docs"]:
+        out.append("docs:")
+        out += [
+            f"- {p}: {'touched' if t else 'not touched'}" for p, t in result["docs"]
+        ]
+    if result["docs_only"]:
+        out.append("docs-only: yes")
+    return "\n".join(out)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    wt, base = ".", None
+    while argv:
+        flag = argv.pop(0)
+        if flag in ("--worktree", "--path") and argv:
+            wt = argv.pop(0)
+        elif flag == "--base" and argv:
+            base = argv.pop(0)
+        else:
+            print(
+                f"usage: docs_surface.py [--worktree PATH] [--base REF] ({flag}?)",
+                file=sys.stderr,
+            )
+            return 2
+    try:
+        print(render(collect(wt, base)))
+    except GitError as exc:
+        print(f"[grumpy] docs_surface.py: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

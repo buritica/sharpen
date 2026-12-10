@@ -148,12 +148,37 @@ Based on the changed files, determine which review aspects apply:
 - **comments** - Comment accuracy: rot, lies, misleading docs.
 - **simplify** - Simplification: over-engineering, unnecessary abstractions,
   code that shouldn't exist.
-- **docs** - Documentation: accuracy vs code, writing quality, missing docs for
-  user-facing changes. Only if docs changed or user-facing behavior changed
-  without doc updates.
+- **docs** - Documentation. Always runs, on every review, even when no doc
+  changed. Start from the docs surface below when the prompt carries it. For
+  each surface item (an `exports` subpath, a `bin` name, a peer, a version,
+  new exported names; and by judgment CLI flags, env vars, config keys, MCP
+  tool names or schemas, migrations, event or error codes the diff adds or
+  changes), name the doc that should mention it (a README section or table,
+  AGENTS.md, CLAUDE.md, a CHANGELOG `## Unreleased` line, a file under
+  `docs/`) and check that the doc at HEAD does: a touched README can still
+  lack the row. Read the repo's docs rules (the `rule:` headings) and quote
+  the one an item falls under. A surface item a repo docs rule names, with no
+  matching doc at HEAD, is WARN; an item no rule covers is NOTE; a doc line
+  the code contradicts is WARN. Write the doc's own `file:line`: the table
+  row or heading the item belongs under. With no surface and no doc change,
+  this aspect is a checklist pass and returns no lines.
 
 If the user passed specific aspects in `$ARGUMENTS`, only run those. Otherwise
 run all applicable reviews.
+
+**Docs surface.** The `docs` aspect gets mechanical facts first, so it never
+has to guess what a reader can see. When `$BASE` resolved, run:
+
+```bash
+DOCS_SURFACE_PY="${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/docs_surface.py"
+DOCS_SURFACE=$(python3 "$DOCS_SURFACE_PY" --worktree "$WT" --base "$BASE") || DOCS_SURFACE="docs|surface: unknown (docs_surface.py failed)|rule: unknown"
+```
+
+(drop `--base "$BASE"` when the diff is staged or unstaged changes). Its first
+line, `docs|surface: ...|rule: ...`, goes into the report's `_Docs:_` line as
+is; the whole output goes into the `docs` aspect's prompt, under the diff,
+between `<<<DOCS_SURFACE>>>` and `<<<DOCS_SURFACE_END>>>`. If the script is
+missing, say so in the `_Docs:_` line and run the aspect without it.
 
 ## Step 3: Run Specialized Review Passes
 
@@ -361,6 +386,8 @@ _Model: [the model the passes ran on; the override file and entries, if one chan
 _[One grumpy sentence summarizing your overall impression]_
 
 _Base: [DIFF_BASE], from [the source the `base:` line named, or "the default branch fallback"]_
+
+_Docs: [the `docs|surface: ...|rule: ...` line, then "no gaps" or the number of docs findings]_
 
 ## Critical Issues 🚨
 
