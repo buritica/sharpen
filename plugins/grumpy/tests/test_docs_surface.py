@@ -139,6 +139,25 @@ class DocsSurfaceTest(unittest.TestCase):
         first = self.run_it().splitlines()[0]
         self.assertIn('rule: AGENTS.md "Docs discipline" (line 3)', first)
 
+    def test_block_pointer_adds_a_rule_in_another_file(self):
+        # sdlc 4.37's `- rules:` pointer (sharpen#111); a pointer to a heading
+        # the scan already found, or to one that doesn't exist, adds nothing.
+        self.write(
+            "AGENTS.md",
+            "# x\n\n## Docs discipline\n\nrule\n\n<!-- sdlc:begin -->\n### Docs\n"
+            '- rules: AGENTS.md "Docs discipline"; docs/STYLE.md "Writing rules"; '
+            'docs/STYLE.md "Gone"\n<!-- sdlc:end -->\n',
+        )
+        self.write("docs/STYLE.md", "# Style\n\n## Writing rules\n")
+        self.commit("pointer")
+        self.assertEqual(
+            ds.docs_rules(self.repo),
+            [
+                ("AGENTS.md", "Docs discipline", 3),
+                ("docs/STYLE.md", "Writing rules", 3),
+            ],
+        )
+
     def test_docs_only_diff(self):
         self.write("README.md", "# pkg\n\nmore words\n")
         self.write("docs/guide.md", "# guide\n")

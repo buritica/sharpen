@@ -3,10 +3,8 @@
 
 Usage: docs_surface.py [--worktree <path>] [--base <ref>]
 
-`/grumpy:review`'s `docs` aspect runs on every review and inlines this
-output: what the diff changed that a user of the code can see, and what the
-repo's own docs rules say such a change must update. Both are mechanical.
-
+`/grumpy:review`'s `docs` aspect inlines this output: what the diff changed
+that a user can see, and what the repo's docs rules say it must update.
 Surface it reads (anything else is the reviewer's judgment):
 
 - every changed `package.json`: `exports` subpaths, `bin` names and
@@ -16,15 +14,15 @@ Surface it reads (anything else is the reviewer's judgment):
   unchanged), when the diff changes them: names added or removed by
   top-level `export` statements (JS/TS); a git-ignored target (build output
   like `dist/index.js`) can't be read, so it is listed and counted instead;
-- a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new
-  subpath.
+- a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new subpath.
 
 Manifests under test or fixture directories (`tests/`, `fixtures/`,
 `node_modules/` and the like) are not surface. A changed manifest in a
 subdirectory adds its directory's README.md and CHANGELOG.md to the docs.
 
 Docs rules: headings in the root `AGENTS.md` and `CLAUDE.md` that name docs,
-documentation, release notes or a changelog, outside sdlc's managed block.
+documentation, release notes or a changelog, outside sdlc's managed block, and
+any heading the block's `- rules:` pointer names (in any file).
 
 With `--base`, compares the merge base of that ref and HEAD against HEAD;
 without it, HEAD against the working tree. Output, first line always present:
@@ -308,14 +306,11 @@ def entry_surface(path, subpath, old_text, new_text):
 
 def docs_rules(wt):
     """[(file, heading, line)] for docs-rule headings in AGENTS.md and
-    CLAUDE.md, skipping fenced code and sdlc's own managed block."""
-    found = []
+    CLAUDE.md, skipping fenced code and sdlc's own managed block, plus any
+    heading the block's `- rules: FILE "Heading"` pointer names (sdlc 4.37)."""
+    found, pointed = [], []
     for name in ("AGENTS.md", "CLAUDE.md"):
-        try:
-            with open(os.path.join(wt, name), encoding="utf-8") as fh:
-                lines = fh.read().splitlines()
-        except (OSError, UnicodeDecodeError):
-            continue
+        lines = (_new_text(wt, None, name) or "").splitlines()
         fenced = managed = False
         for n, line in enumerate(lines, 1):
             if line.strip() == "<!-- sdlc:begin -->":
@@ -327,11 +322,16 @@ def docs_rules(wt):
             if line.lstrip().startswith("```"):
                 fenced = not fenced
                 continue
-            if fenced or managed:
-                continue
-            m = RULE_HEADING.match(line)
+            if managed and line.startswith("- rules:"):
+                pointed += re.findall(r'(\S+) "([^"]+)"', line)
+            m = None if fenced or managed else RULE_HEADING.match(line)
             if m:
                 found.append((name, m.group(2).strip(), n))
+    for name, heading in pointed:
+        lines = (_new_text(wt, None, name) or "").splitlines()
+        hits = [n for n, x in enumerate(lines, 1) if x.lstrip("#").strip() == heading]
+        if (name, heading) not in [f[:2] for f in found] and hits:
+            found.append((name, heading, hits[0]))
     return found
 
 

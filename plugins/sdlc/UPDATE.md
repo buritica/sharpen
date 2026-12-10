@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.36.0
+# sdlc UPDATE — v4.37.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,33 +8,31 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## Changed in 4.36.0 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying
+## Added in 4.37.0 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`
 
-A docs-only diff still uses the `tiny` cycle (tests, lint and typecheck vacuous), but the
-cycle now also requires `grumpy-review`: run `/grumpy:review docs` once, then
-`record-gate.py --verify review`. With grumpy 2.28 that pass runs only the `docs` aspect, in
-one agent, and checks the diff's claims about the code against the tree at HEAD: paths,
-commands, flags, exported names, and tables that map files to modules. Three docs-only PRs
-on 2026-12-10 added "Shared code from rootstock" tables, two of them missing rows; no
-reviewer read them because the tiny cycle skipped review (sharpen#110).
+A repo keeps the managed block it was initialized with, so a rule added since never reaches
+it: rootstock's block was rendered by 4.13, and mycel and dian-tax-rag have none
+(sharpen#111). `record-gate.py --init` and `--status`, and the arming message on a branch's
+first commit, now print one line for each of these. None of them fails a gate:
 
-The cycle learns it is docs-only from the committed diff: at `--init tiny` when the diff
-already is, from auto-init on the first commit, or else at the next `--record`, the review's
-`--verify`, a push, or the PR hook, so recording the vacuous gates before the docs commit doesn't
-skip the review. A tiny cycle on a small code change is unchanged (tests, lint, typecheck).
-In a repo without grumpy a docs-only cycle can no longer complete: install grumpy before a
-docs-only PR.
+- `NOTE managed block rendered by sdlc 4.13.0; template changed in 4.14, ... Run
+  /sdlc:init --refresh.` when a template change landed after the block's stamp.
+- `NOTE repo docs rules found: AGENTS.md "Docs discipline" (not referenced from the managed
+  block)` when the repo has a docs-rules heading (docs, documentation, release notes or a
+  changelog, outside the markers) that the block doesn't point at.
+- `WARN no sdlc managed block in AGENTS.md or CLAUDE.md; gates run with generic rules only.
+  Run /sdlc:init.`
 
-`--carry` no longer treats README, CHANGELOG, CHANGES or HISTORY as safe docs: a
-capabilities row or a release note is a claim about the code. An edit to one after the
-review gates carries only as `manual` with `--reason` (the 30-line cap applies), or the
-review re-runs. LICENSE, NOTICE, COPYING, CONTRIBUTING, AUTHORS, prose under `docs/` and
-raster images still carry as `docs`. The managed block's wording changed for both; re-run
-`/sdlc:init` step 10 (or `agents_md.py`) to refresh it.
+`/sdlc:init --refresh` (`agents_md.py --root . --refresh`) re-renders only the existing
+block, from the facts it already states, and touches nothing outside the markers; a second
+run prints `unchanged`. The block now gets a `### Docs` section with a
+`- rules: AGENTS.md "Docs discipline"` pointer when the repo has docs rules. grumpy's docs
+surface (2.29) reads it, so a heading in another file counts too, and `docs_check.py` names
+it when it fails. A repo with no docs rules and no declared changelog renders exactly as
+before.
 
-Nothing to do otherwise, except for a docs PR already in flight: a `tiny` cycle armed before
-this version picks up the review at its next `--record`, `--verify review`, push or PR, so
-run `/grumpy:review docs` on it before opening the PR.
+To pick this up in a repo: run `/sdlc:init --refresh` where a block exists, or `/sdlc:init`
+where none does.
 
 ## Coming from 4.13 or earlier
 

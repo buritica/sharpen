@@ -1,6 +1,6 @@
 ---
 description: "Scaffold a repo's CI and deploy pipeline tailored to its stack — PR validation, path-gated jobs, the ci-pass required-check enforcement, changed-files pre-commit hooks, and a reversible deploy workflow (smoke check + rollback) when the repo ships a runtime. On an empty repo it first lays down the starting files (README, .gitignore, a 1Password .env.op template). Derives the idiomatic toolchain and the runtime-ownership model by reading the repo; assumes no language and no host. Idempotent."
-argument-hint: "[--stack <name>] [--self-hosted <label>] [--minimal] [--no-protect] [--deploy <target>]"
+argument-hint: "[--refresh] [--stack <name>] [--self-hosted <label>] [--minimal] [--no-protect] [--deploy <target>]"
 allowed-tools: ["Bash", "Read", "Grep", "Glob", "Edit", "Write", "WebSearch", "WebFetch"]
 ---
 
@@ -25,6 +25,25 @@ Read these first; they are the spec:
 The files under `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/templates/examples/node-bun/` are **one
 worked example** (bun/biome). Reuse them only if this repo actually is a
 bun/Node repo; otherwise generate the stack-correct equivalent.
+
+## --refresh: only the managed block
+
+With `--refresh`, skip every step below and run only this, then report its
+output and stop:
+
+```bash
+python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/agents_md.py" --root . --refresh
+```
+
+It re-renders the existing managed block with this version's template from
+the facts the block already states (commands, default branch, grumpy, deploy
+line, changelog), adds or updates the `### Docs` pointer to the repo's own docs
+rules, and changes nothing outside the markers. A second run prints
+`unchanged`. A repo with no block is refused (`run /sdlc:init`): a block needs
+the derived toolchain, which only the full command has. Any step 10 flag passed
+with `--refresh` overrides what the block says. This is the fix for the
+`/sdlc:gate` NOTE "managed block rendered by sdlc X; template changed in ...",
+and the cheap way to refresh many repos.
 
 ## 0. Read UPDATE.md
 
@@ -66,6 +85,7 @@ From `$ARGUMENTS`:
   secret-scan, dependabot, **and the deploy workflow (step 9)**.
 - `--no-protect` → skip the branch-protection step (still write the `ci-pass`
   aggregator job). Use for solo/scratch repos or where you lack admin.
+- `--refresh` → only the managed block (the section above); nothing else runs.
 - `--deploy <target>` → the repo deploys to `<target>` (e.g. `fly`, `render`, or
   a self-hosted box). Authoritative for step 9: skip runtime *detection*, but
   still determine which **ownership model** the target implies (a platform name →
@@ -439,7 +459,17 @@ the flag: leave it off there. On yes, pass the changelog the repo keeps
 (`CHANGELOG.md` unless it uses another), even if the file does not exist yet:
 the block then turns on `docs_check.py` at gate 1, which fails a version bump
 with no `## <version>` section and an `exports`/`bin` change with no changelog
-line. A repo that doesn't pass the flag gets no `### Docs` section and no check.
+line. A repo that doesn't pass the flag gets no changelog line and no check.
+
+**Docs rules pointer.** The script also looks for the repo's own docs rules:
+headings in the root AGENTS.md and CLAUDE.md, outside the markers and fenced
+code, that name docs, documentation, release notes or a changelog (a "Docs
+discipline" section). When it finds any, the block gets a `### Docs` section
+with a `- rules: AGENTS.md "Docs discipline"` line. `/grumpy:review`'s docs
+aspect reads it, so a PR that breaks the rule gets a WARN, and `docs_check.py`
+names it when it fails. Nothing to pass: rename the heading and re-run to
+change it. A repo with neither a changelog nor docs rules gets no `### Docs`
+section.
 
 Pass every command exactly as CI runs it (step 4), and omit a flag rather
 than inventing a command — the block renders "not configured" for it, which

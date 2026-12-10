@@ -200,9 +200,18 @@ python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/agents_md.py" --root
 ```
 
 `stale` means the block was rendered by an older sdlc than the one enforcing
-this cycle (tiers or the gate chain may have changed); say so in one line and
-suggest re-running `/sdlc:init` step 10. It does not block the chain. A repo
-with no block at all is simply pre-4.11; mention it once.
+this cycle. `--init` and `--status` also print one line each, and the arming
+message on a branch's first commit carries the same lines (`managed_block.py`).
+None of them fails a gate:
+
+- `NOTE managed block rendered by sdlc 4.13.0; template changed in 4.14, ...
+  Run /sdlc:init --refresh.` when a template change landed after the block's
+  stamp. Pass it on once and suggest `/sdlc:init --refresh`.
+- `NOTE repo docs rules found: AGENTS.md "Docs discipline" (not referenced from
+  the managed block)` when the repo has docs rules the block's `### Docs`
+  pointer doesn't name. The same refresh writes the pointer.
+- `WARN no sdlc managed block in AGENTS.md or CLAUDE.md; gates run with generic
+  rules only. Run /sdlc:init.` Mention it once per branch.
 
 ## Gate tracking
 

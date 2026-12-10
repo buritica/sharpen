@@ -59,6 +59,7 @@ import gate_base as gb
 import gate_convergence as gc
 import gate_receipts as rc
 import gate_store as gs
+import managed_block as mb
 import skill_gate_completion as completion
 
 
@@ -754,6 +755,8 @@ def main(argv):
                     f"({cross_repo_info['target_root']})"
                 )
             _log(f"[gate] initialized {tier} cycle for {branch} at {bd['created_at']}")
+            for line in mb.safe_notes():  # sharpen#111: stale or missing block
+                _log(f"[gate] {line}")
             if dropped:
                 _log(
                     f"[gate] this worktree no longer drives gates for "
@@ -855,6 +858,9 @@ def main(argv):
                     )
             if note:
                 out += f"\n\n{note}"
+            block_notes = mb.safe_notes()
+            if block_notes:
+                out += "\n\n" + "\n".join(block_notes)
             sys.stdout.write(out + "\n")
         elif command == "--oneline":
             bd = gs.load_store(path).get(branch)
