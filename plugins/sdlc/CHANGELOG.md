@@ -7,6 +7,31 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.35.0 — a changelog check at gate 1, for repos that publish versions
+
+Opt-in: nothing changes in a repo that doesn't declare a changelog. `/sdlc:init` step 10
+now asks whether the repo publishes versions from a root `package.json` or
+`pyproject.toml` (the only manifests the check reads) and, on yes, passes
+`--changelog CHANGELOG.md`, which adds a `### Docs` section to the managed block. In a
+repo with that section, `scripts/docs_check.py` runs at gate 1 with no model call:
+
+```
+gate docs: FAIL
+  package.json version 0.19.0 -> 0.20.0
+  CHANGELOG.md: file not found
+  fix: add CHANGELOG.md with a "## 0.20.0 (YYYY-MM-DD)" section (what changed, who should upgrade, breaking, migrations)
+```
+
+A version bump needs a non-empty `## <version>` section (no override); an `exports`/`bin`
+or `[project.scripts]` change needs the changelog to change too, normally a line under
+`## Unreleased`, unless `docs_check.py --reason "<why>"` waives it for that HEAD (`--status`
+shows the waiver). `record-gate.py --record tests` runs the same check and refuses on a
+failure, and `--carry` no longer carries a version bump as release bookkeeping while its
+section is missing.
+
+To opt an existing repo in, re-run step 10 with `--changelog <path>`, or run
+`/sdlc:init` again. Leaving the flag off on a later re-run removes the section.
+
 ## 4.34.1 — hooks read Codex's shell payload, and can record what a host sends
 
 Nothing to do. The live Codex run on 4.33.1 committed in a `/sdlc:plan` worktree and

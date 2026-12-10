@@ -84,6 +84,9 @@ ALL_GATE_NAMES = [
 
 GATES_BY_TIER = {
     "tiny": ["tests", "lint", "typecheck"],
+    # A tiny cycle on a docs-only diff: one docs review, nothing else from
+    # grumpy. The text is the change, so it gets read (sharpen#110).
+    "tiny+docs": ["tests", "grumpy-review", "lint", "typecheck"],
     "small-medium": ALL_GATE_NAMES,
     "significant": ALL_GATE_NAMES,
 }
@@ -585,7 +588,20 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def init_gates(data, branch, tier, tier_reason=None):
+# Cycle key: a tiny cycle armed on a docs-only diff, which requires one
+# `/grumpy:review docs` pass (GATES_BY_TIER["tiny+docs"]).
+DOCS_REVIEW_KEY = "docs_review"
+
+
+def require_docs_review(data, branch):
+    """Mark a tiny cycle as docs-only, so it requires one docs review."""
+    bd = data.get(branch)
+    if isinstance(bd, dict) and bd.get("tier") == "tiny":
+        bd[DOCS_REVIEW_KEY] = True
+    return bd
+
+
+def init_gates(data, branch, tier, tier_reason=None, docs_review=False):
     """Initialize a branch cycle while preserving legacy state shape by default.
 
     `tier_reason` records WHY this tier was picked, e.g. by
@@ -609,6 +625,8 @@ def init_gates(data, branch, tier, tier_reason=None):
     entry = {"tier": tier, "created_at": _now(), "gates": {}}
     if tier_reason:
         entry["tier_reason"] = tier_reason
+    if docs_review and tier == "tiny":
+        entry[DOCS_REVIEW_KEY] = True
     # `--init` doubles as the post-gate reset, so it clears every timestamp. The
     # route is not gate state — it says WHO is driving this branch's cycle — so
     # it survives a reset. Otherwise the mandatory "reset and re-run from gate 1"
@@ -932,7 +950,10 @@ def _gate_marker(stamped, attested):
 
 
 def required_gates(branch_data):
-    return GATES_BY_TIER.get(branch_data.get("tier", "small-medium"), ALL_GATE_NAMES)
+    tier = branch_data.get("tier", "small-medium")
+    if tier == "tiny" and branch_data.get(DOCS_REVIEW_KEY):
+        tier = "tiny+docs"
+    return GATES_BY_TIER.get(tier, ALL_GATE_NAMES)
 
 
 def missing_gates(branch_data):
@@ -990,6 +1011,8 @@ def format_status(branch_data, branch=None):
     tier_reason = branch_data.get("tier_reason")
     if tier_reason:
         lines.append(f"  reason: {tier_reason}")
+    if branch_data.get(DOCS_REVIEW_KEY):
+        lines.append("  docs-only: one `/grumpy:review docs` pass is required")
     sources = route_sources(branch_data)
     if sources:
         # A wrong route is the failure mode that used to be invisible; print it.

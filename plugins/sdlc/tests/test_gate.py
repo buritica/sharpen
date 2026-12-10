@@ -1659,6 +1659,9 @@ class AutoInitTest(unittest.TestCase):
         # Provenance: a reader six months later shouldn't have to re-derive
         # "why tiny" from git history that's moved on since.
         self.assertIn("docs-only", data["feat/docs"]["tier_reason"])
+        # sharpen#110: a docs-only tiny cycle still needs one docs review.
+        self.assertTrue(data["feat/docs"]["docs_review"])
+        self.assertIn(b"/grumpy:review docs", r.stderr + r.stdout)
 
     def test_manual_init_via_cli_has_no_tier_reason(self):
         # Absence of the key is how a reader tells "manually chosen" apart

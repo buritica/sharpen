@@ -179,6 +179,16 @@ is; the whole output goes into the `docs` aspect's prompt, under the diff,
 between `<<<DOCS_SURFACE>>>` and `<<<DOCS_SURFACE_END>>>`. If the script is
 missing, say so in the `_Docs:_` line and run the aspect without it.
 
+**Docs-only diff.** When the script prints `docs-only: yes` and no aspects were
+passed, run only the `docs` aspect, in one agent, whatever the size: a docs-only
+cycle gets exactly this one review (sdlc 4.36+ requires it before the PR opens).
+Tell the agent to check every factual claim the diff makes about the code against
+the tree at HEAD: file paths, commands, flags, exported names, and tables that map
+files to modules (search the tree for what a table lists and for what it should
+list, e.g. every file importing the package a table describes). A claim the tree
+contradicts, a missing table row and a broken path or link are WARN; wording is
+NOTE. Put the count in the `_Docs:_` line (`claims checked: 13 rows, 21 paths`).
+
 ## Step 3: Run Specialized Review Passes
 
 Run one specialized review pass per applicable review aspect. Each pass MUST

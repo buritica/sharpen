@@ -107,7 +107,7 @@ The declared commands are the ones `/sdlc:init` writes into the AGENTS.md manage
 
 Tiny changes (≤3 lines of code): test + lint + typecheck.
 
-Docs-only changes (no executable files, any size): test + lint + typecheck, all vacuously satisfied (nothing executable to verify). Skip the simplify/grumpy chain. Size does not promote a docs-only change to a code tier.
+Docs-only changes (no executable files, any size): test + lint + typecheck, all vacuously satisfied (nothing executable to verify), plus one `/grumpy:review docs` pass that checks the docs' claims (paths, commands, table rows) against the code. Simplify, imagine and the fix passes don't run. Size does not promote a docs-only change to a code tier.
 
 ## Gate tracking (JSON, pure python)
 

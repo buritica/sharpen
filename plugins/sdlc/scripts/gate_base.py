@@ -36,6 +36,55 @@ import tempfile
 import gate_convergence as gc
 from artifact_dirs import LEGACY_SDLC_ROOT, SDLC_ROOT, ensure_self_ignored
 
+# Allowlist, not a denylist: an unrecognized extension (or none at all) is
+# NOT docs. See auto-init's _pick_tier — under-classifying silently skips gates 2-6,
+# over-classifying is one `--init tiny` away from being right, so ties go to
+# the bigger tier.
+DOCS_EXTENSIONS = {
+    ".md",
+    ".mdx",
+    ".txt",
+    ".rst",
+    ".adoc",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    # NOT .svg: unlike the raster formats above, SVG is XML and can carry
+    # <script>/event-handler payloads — a "docs-only" diff whose only file is
+    # a crafted .svg would otherwise skip the review gate for exactly the
+    # kind of content that needs it.
+    ".ico",
+    ".webp",
+    ".pdf",
+}
+DOCS_BASENAMES = {"LICENSE", "NOTICE", "CHANGELOG", "COPYING"}
+
+
+def is_docs_path(path):
+    """True for a file a docs-only diff may hold: a docs, text or raster
+    asset extension, or a LICENSE/NOTICE/CHANGELOG/COPYING basename."""
+    base = os.path.basename(path)
+    if base in DOCS_BASENAMES:
+        return True
+    _, ext = os.path.splitext(path)
+    return ext.lower() in DOCS_EXTENSIONS
+
+
+def docs_only(base_commit, head, cwd=None, empty=False):
+    """True when every file changed from `base_commit` to `head` is docs. A
+    git failure is never docs-only; an empty diff is `empty`."""
+    if not (base_commit and head):
+        return empty
+    out = gc._run(["diff", "--name-only", f"{base_commit}..{head}"], cwd=cwd)
+    if out is None:
+        return False
+    paths = [p for p in out.decode(errors="replace").splitlines() if p]
+    if not paths:
+        return empty
+    return all(is_docs_path(p) for p in paths)
+
+
 CONFIG_KEY = "sdlcBase"
 BASE_FILE = "base.json"
 GH_TIMEOUT = 10
