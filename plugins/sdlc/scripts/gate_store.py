@@ -1023,6 +1023,12 @@ def format_status(branch_data, branch=None):
                 )
             else:
                 lines.append(f"  {mark} {g}")
+    waived = branch_data.get("docs_override")
+    if isinstance(waived, dict) and waived.get("reason"):
+        # docs_check.py --reason: the changelog-line rule waived for one HEAD.
+        lines.append(
+            f"  Docs check waived at {str(waived.get('head', ''))[:12]}: {waived['reason']}"
+        )
     missing = missing_gates(branch_data)
     lines += [
         "",

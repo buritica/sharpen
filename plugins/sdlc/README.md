@@ -94,7 +94,7 @@ failure becomes the one required context.
 
 Default order for Small-medium+ changes:
 
-1. **Test** — the `test` command AGENTS.md declares, else auto-detects the runner (bun/npm/pytest/cargo/go)
+1. **Test** — the `test` command AGENTS.md declares, else auto-detects the runner (bun/npm/pytest/cargo/go). In a repo whose managed block declares a changelog (`/sdlc:init` asks), the docs check runs here too: `scripts/docs_check.py`, no model call, fails a version bump with no `## <version>` changelog section and an `exports`/`bin` change with no changelog line
 2. **Simplify** — review for dead code, over-abstraction, complexity — thresholds are judged against the merge base, so pre-existing debt is reported rather than failed
 3. **Review** — correctness bugs, edge cases, security (uses grumpy if installed)
 4. **Fix** — resolve review findings (a non-critical finding may instead be deferred with a `ponytail:` comment, per `/grumpy:fix`'s eligibility table; critical findings are never deferred)

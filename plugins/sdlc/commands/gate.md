@@ -266,7 +266,7 @@ review base (below), and carries the gates only for one of these:
 | `rebase` | HEAD is exactly what git produces replaying the reviewed commits onto the new base with no conflicts and no hand edits (`git merge-tree`), or the branch's own changed lines are byte-for-byte unchanged and in the same order, file by file, each side taken against its own base. Context lines, and so a line's position within its file, are not compared. A clean restack after the layer below was rewritten or squash-merged qualifies | nothing |
 | `format` | Only trailing whitespace and blank lines changed; re-indenting, whitespace inside a line, and renames are not format | nothing |
 | `docs` | Every changed file is on the docs safe list: README, CHANGELOG, CHANGES, HISTORY, LICENSE, NOTICE, COPYING, CONTRIBUTING or AUTHORS by name, a prose file under `docs/`, or a raster image. `UPDATE.md` is not on it: the sdlc commands read it | nothing |
-| `bookkeeping` | The patch differs only in release bookkeeping: the `"version"` field of `.claude-plugin/marketplace.json`, `package.json`, `plugins/*/.claude-plugin/plugin.json` and `plugins/*/package.json`; the render stamp in `AGENTS.md`/`CLAUDE.md`; and `plugins/*/UPDATE.md`/`CHANGELOG.md`, which may renumber and pick up text already on the review base but must keep every reviewed line. Everything else is compared exactly | nothing |
+| `bookkeeping` | The patch differs only in release bookkeeping: the `"version"` field of `.claude-plugin/marketplace.json`, `package.json`, `plugins/*/.claude-plugin/plugin.json` and `plugins/*/package.json`; the render stamp in `AGENTS.md`/`CLAUDE.md`; and `plugins/*/UPDATE.md`/`CHANGELOG.md`, which may renumber and pick up text already on the review base but must keep every reviewed line. Everything else is compared exactly. In a repo that declares a changelog, refused when the docs check fails (a bumped version with no changelog section) | nothing |
 | `manual` | A comment, docstring or wording fix, or a restack that had to resolve a conflict mechanically (two stack layers edited the same line and the resolution kept both): at most 30 changed lines (added plus deleted) across all manual carries in the cycle, no new files (moving a file counts as one), no binary files. On commits added on top, the lines are the diff from the reviewed commit. On a restack, they are the lines where the branch's own +/- lines differ from the reviewed ones, so what the layers below changed elsewhere never counts; a line both layers edited counts on both sides (the branch's - line changed too, so one conflicting line is 4), and renumbered release bookkeeping that would carry on its own is left out. It may touch code or agent-executed files; the reason is what makes it honest | `--reason` |
 
 The docs safe list never covers a file an agent executes: anything under
@@ -386,6 +386,24 @@ grumpy, self-review against the `tests` bullet in [grumpy's review command](http
 nothing records or enforces it.
 `/sdlc:test-flake` is for a suite that passes inconsistently; run it when a gate-1
 failure doesn't reproduce.
+
+**Gate 1 also runs the docs check, in a repo that declares a changelog.** When the
+AGENTS.md managed block has a `### Docs` section with `- changelog: \`<path>\``
+(`/sdlc:init` writes it for a repo that publishes versions), run it before you
+record `tests`:
+
+```bash
+python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/docs_check.py" --root "$(git -C "${WT:-.}" rev-parse --show-toplevel)"
+```
+
+No model call. It fails when the root `package.json` or `pyproject.toml` version
+changed and the changelog has no non-empty `## <version>` section (no override:
+write the section), and when `exports`/`bin` or `[project.scripts]` changed and the
+changelog didn't (add a line under `## Unreleased`, or waive it for this HEAD with
+`--reason "<why>"`, which `--status` then shows; mention it in the PR body).
+`record-gate.py --record tests` runs the same check and refuses to record on a
+failure. In a repo with no `### Docs` section it prints `gate docs: skipped` and
+nothing changes.
 
 ### A gate fails for reasons unrelated to your diff (sharpen#4)
 
