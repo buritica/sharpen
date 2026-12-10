@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """List what a diff adds to a repo's public surface, and the repo's docs rules.
 
-Usage:
-  docs_surface.py [--worktree <path>] [--base <ref>]
+Usage: docs_surface.py [--worktree <path>] [--base <ref>]
 
-`/grumpy:review`'s `docs` aspect runs on every review. Before it judges
-anything, it needs two facts a model should not have to guess: what the diff
-changed that a user of the code can see, and what the repo's own docs rules
-say a change like that must update. Both are mechanical, so this script
-collects them and the aspect inlines the output.
+`/grumpy:review`'s `docs` aspect runs on every review and inlines this
+output: what the diff changed that a user of the code can see, and what the
+repo's own docs rules say such a change must update. Both are mechanical.
 
 Surface it reads (anything else is the reviewer's judgment):
 
@@ -17,19 +14,14 @@ Surface it reads (anything else is the reviewer's judgment):
 - every changed `pyproject.toml`: `[project.scripts]` names and the version;
 - the entry files `exports` points at (the root manifest's, even when it is
   unchanged), when the diff changes them: names added or removed by
-  top-level `export` statements (JS/TS);
+  top-level `export` statements (JS/TS); a git-ignored target (build output
+  like `dist/index.js`) can't be read, so it is listed and counted instead;
 - a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new
   subpath.
 
-An `exports` target git doesn't track (a built `dist/index.js`) can't be
-read, so it is listed under `untracked export targets` and counted on the
-first line instead of passing for "no new names". Only the root manifest's
-entries are read when the manifest itself is unchanged.
-
 Manifests under test or fixture directories (`tests/`, `fixtures/`,
-`testdata/`, `node_modules/` and the like) are not surface. A changed
-manifest in a subdirectory adds that directory's README.md and CHANGELOG.md
-to the docs list.
+`node_modules/` and the like) are not surface. A changed manifest in a
+subdirectory adds its directory's README.md and CHANGELOG.md to the docs.
 
 Docs rules: headings in the root `AGENTS.md` and `CLAUDE.md` that name docs,
 documentation, release notes or a changelog, outside sdlc's managed block.
@@ -40,8 +32,7 @@ without it, HEAD against the working tree. Output, first line always present:
   docs|surface: <items or none>|rule: <file "heading" (line N), or none found>
   surface:
   - exports ./llm (new) at src/llm/index.ts
-  untracked export targets (...):   # only when there are some
-  - ./cli -> dist/cli.js
+  git-ignored export targets (...):   # when there are some
   docs:
   - README.md: touched | not touched
   docs-only: yes          # only when every changed file is a doc
@@ -404,16 +395,18 @@ def _docs_list(wt, files, doc_dirs):
     return docs
 
 
-def _untracked_targets(wt, targets):
-    """[(subpath, target)] for export targets git doesn't track, such as
-    built `dist/` files: source changes behind them never show as names."""
+def _built_targets(wt, targets):
+    """[(subpath, target)] for export targets git ignores (build output);
+    one merely absent, or a folder export, is not build output."""
     plain = sorted(t for t in targets if "*" not in t)
     if not plain:
         return []
-    tracked = set(
-        git(wt, "ls-files", "--", *(f":(literal){t}" for t in plain)).split("\n")
-    )
-    return [(targets[t], t) for t in plain if t not in tracked]
+    proc = _run_git(wt, "check-ignore", "--", *plain)
+    # Exit 1 is "none ignored"; only 128 is a failure.
+    if proc.returncode not in (0, 1):
+        raise GitError(proc.stderr.strip() or "git check-ignore failed")
+    ignored = set(proc.stdout.splitlines())
+    return [(targets[t], t) for t in plain if t in ignored]
 
 
 def collect(wt, base=None):
@@ -439,7 +432,7 @@ def collect(wt, base=None):
     return {
         "files": files,
         "surface": items,
-        "untracked": _untracked_targets(wt, targets),
+        "built": _built_targets(wt, targets),
         "rules": docs_rules(wt),
         "docs": docs,
         "docs_only": bool(files) and all(is_doc(p) for p in files),
@@ -454,9 +447,9 @@ def render(result):
             short += f"; +{len(surface) - SUMMARY_CAP} more"
     else:
         short = "none"
-    unread = result.get("untracked", [])
+    unread = result.get("built", [])
     if unread:
-        short += f"; {len(unread)} export target{'s' if len(unread) > 1 else ''} untracked, names not read"
+        short += f"; {len(unread)} export target{'s' if len(unread) > 1 else ''} git-ignored, names not read"
     rules = "; ".join(f'{f} "{h}" (line {n})' for f, h, n in result["rules"])
     out = [f"docs|surface: {short}|rule: {rules or 'none found'}"]
     if surface:
@@ -464,7 +457,7 @@ def render(result):
         out += [f"- {full}" for full, _ in surface]
     if unread:
         out.append(
-            "untracked export targets (built files? new names behind them are not listed):"
+            "git-ignored export targets (build output; new names behind them are not listed):"
         )
         out += [f"- {sub} -> {target}" for sub, target in unread[:SUMMARY_CAP]]
         if len(unread) > SUMMARY_CAP:
