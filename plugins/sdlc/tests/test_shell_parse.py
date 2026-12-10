@@ -440,7 +440,8 @@ def _parse_only(command, name):
 
 
 class EnterToolWorkdirTest(unittest.TestCase):
-    """The hooks chdir into Codex's `tool_input.workdir` before judging. The
+    """The hooks chdir into the directory the payload names (tool_input's
+    `workdir`/`cwd`, else the top-level `cwd` Codex sends) before judging. The
     hook tests in test_gate.py drive the directory cases through the real
     hooks; these pin the refusals a hook payload can't reach: a payload that
     isn't an object, a directory that exists but can't be entered, and a
@@ -520,6 +521,33 @@ class EnterToolWorkdirTest(unittest.TestCase):
             self.assertIn("could not be entered", problems[0])
             if "gone" in str(tool_input):
                 self.assertIn(gone, problems[0])
+        self.assertEqual(os.getcwd(), self.cwd)
+
+    def test_the_top_level_cwd_is_entered_when_tool_input_names_none(self):
+        # Codex 0.175.0's real shape: no directory in tool_input, the call's
+        # directory as top-level cwd, sometimes as a file:// URI.
+        sub = os.path.join(self.d, "wt")
+        os.mkdir(sub)
+        for cwd in (sub, "file://" + sub):
+            os.chdir(self.cwd)
+            payload = {"tool_input": {"command": "ls"}, "cwd": cwd}
+            self.assertEqual(sp.enter_tool_workdir(payload, []), sub, cwd)
+            self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(sub))
+
+    def test_a_top_level_cwd_that_names_nothing_is_reported_only_when_given(self):
+        gone = os.path.join(self.d, "gone")
+        problems = []
+        payload = {"tool_input": {"command": "ls"}, "cwd": gone}
+        self.assertIsNone(sp.enter_tool_workdir(payload, problems))
+        self.assertEqual(len(problems), 1)
+        self.assertIn(gone, problems[0])
+        # Absent, empty or not a string: no directory was named, so nothing
+        # moves and nothing is reported.
+        problems = []
+        for cwd in (None, "", 7, ["x"]):
+            payload = {"tool_input": {"command": "ls"}, "cwd": cwd}
+            self.assertIsNone(sp.enter_tool_workdir(payload, problems), cwd)
+        self.assertEqual(problems, [])
         self.assertEqual(os.getcwd(), self.cwd)
 
     def test_nothing_is_reported_when_no_directory_was_named_or_it_was_entered(self):

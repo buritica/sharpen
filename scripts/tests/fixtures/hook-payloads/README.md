@@ -20,7 +20,10 @@ provenance (`transcribed/codex`, `recorded/codex`):
   `SHARPEN_HOOK_DUMP` capture of a commit in a `/sdlc:plan` worktree
   (2026-12-10): no directory in `tool_input`, the worktree as top-level `cwd`
   (here `__REPO__`), `tool_response` a string. Its ids and output are
-  placeholders; the shape and command are as captured. More are expected from a live
+  placeholders; the shape and command are as captured. The replay starts the
+  hook in `__REPO__` too, so it pins the shape, not the captured topology (the
+  hook started in the main checkout); `ToolWorkdirTest` in
+  `plugins/sdlc/tests/test_gate.py` pins that. More are expected from a live
   Codex run.
 
 | Host | Transcribed from | Notes |

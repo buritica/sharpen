@@ -42,10 +42,11 @@ Public API:
         tool_name "Bash" and tool_input.command a string.
 
     enter_tool_workdir(payload, problems=None) -> str | None
-        chdir into the directory a host ran the shell tool in, when the host
-        passes it beside the command (Codex's `workdir`), so every "this
-        process's cwd" fallback means the directory the command ran in. A
-        named directory it could not enter is reported into `problems`.
+        chdir into the directory a host ran the shell tool in, when the
+        payload names one (tool_input's `workdir`/`cwd`, else the top-level
+        `cwd`, which is where Codex reports it), so every "this process's
+        cwd" fallback means the directory the command ran in. A named
+        directory it could not enter is reported into `problems`.
 
 ## Scope: this is a lexer, not a security boundary
 

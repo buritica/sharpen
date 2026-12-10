@@ -1288,10 +1288,12 @@ class RenamedSkillRedirectTest(unittest.TestCase):
 
 
 class ToolWorkdirTest(unittest.TestCase):
-    """Codex runs a shell call in `tool_input.workdir` instead of a `cd` in
-    the command. The first live Codex run committed in a /sdlc:plan worktree
-    that way, and the hooks, judging from their own cwd (the main checkout,
-    on main), stamped nothing. Both hooks now judge the tool's directory."""
+    """Codex runs a shell call in its own directory instead of a `cd` in the
+    command, and starts the hook in the main checkout. The first live Codex
+    run committed in a /sdlc:plan worktree that way, and the hooks, judging
+    from their own cwd (on main), stamped nothing. The hooks now judge the
+    directory the payload names: tool_input's `workdir`/`cwd`, else the
+    top-level `cwd`, which is where Codex 0.175.0 sends it."""
 
     def setUp(self):
         self.repo = make_repo("main")

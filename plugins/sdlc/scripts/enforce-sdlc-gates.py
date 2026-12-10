@@ -245,7 +245,10 @@ def main():
         data = sp.normalize_shell_payload(ho.read_payload())
     except Exception:
         return fail_open("could not parse hook stdin — not enforcing this call.")
-    # ponytail: runs before the tool-name check, so an MCP PR tool whose input carries cwd/workdir would move this process too; gate it behind the shell tools if one ever does
+    # Runs before the tool-name check, so an MCP PR tool's call moves this
+    # process too: into its top-level cwd (the session's directory, which is
+    # the checkout to judge), or into a cwd/workdir its input carries.
+    # ponytail: gate the tool_input keys behind the shell tools if an MCP PR tool's input ever carries a cwd/workdir naming another checkout
     workdir_problems = []
     sp.enter_tool_workdir(data, workdir_problems)
     try:

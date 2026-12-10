@@ -16,7 +16,8 @@ directory in `tool_input`, and the directory the call ran in as the payload's to
 `cwd`, while the hook process starts in the session's main checkout. A commit in a
 `/sdlc:plan` worktree therefore armed nothing on every Codex run so far. `auto-init-gate-cycle.py`,
 `enforce-sdlc-gates.py` and `block-direct-gate-record.py` now start in that `cwd` when
-`tool_input` names no directory, and say so when it can't be entered. On Claude Code the
+`tool_input` names no directory. When that `cwd` can't be entered, auto-init and enforce say
+so; block-direct, which only refuses hand-recorded gates, falls back quietly. On Claude Code the
 top-level `cwd` is where the hook already runs, so nothing changes there.
 
 ## Coming from 4.13 or earlier
