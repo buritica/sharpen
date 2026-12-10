@@ -200,6 +200,18 @@ class DocsSurfaceTest(unittest.TestCase):
         self.assertIn("- packages/sub/package.json version 1.0.0 -> 1.1.0", out)
         self.assertIn("- packages/sub/README.md: not touched", out)
 
+    def test_non_ascii_manifest_path_is_read(self):
+        self.write("pkg é/package.json", {"name": "e", "version": "1.0.0"})
+        self.commit("accented")
+        self.assertIn("- pkg é/package.json version none -> 1.0.0", self.run_it())
+
+    def test_invalid_utf8_manifest_does_not_crash(self):
+        path = os.path.join(self.repo, "package.json")
+        with open(path, "wb") as fh:
+            fh.write(b'{"name": "@x/pkg", "version": "0.3.0", "description": "\xe9"}')
+        self.commit("latin-1 byte")
+        self.assertIn("- version 0.1.0 -> 0.3.0", self.run_it())
+
     def test_bad_base_exits_2(self):
         self.assertEqual(ds.main(["--worktree", self.repo, "--base", "nope"]), 2)
 
