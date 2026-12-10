@@ -95,6 +95,32 @@ class DocsSurfaceTest(unittest.TestCase):
         self.assertIn("- README.md: not touched", out)
         self.assertNotIn("docs-only", out)
 
+    def test_new_name_in_existing_entry_with_unchanged_manifest(self):
+        # rootstock#71: ./retrieval gained builders, package.json untouched.
+        self.write(
+            "src/a.ts", "export const a = 1;\nexport function lexicalRanked() {}\n"
+        )
+        self.commit("builders")
+        out = self.run_it()
+        self.assertIn("src/a.ts (subpath ./a) exports lexicalRanked (new)", out)
+
+    def test_new_module_under_pattern_subpath(self):
+        self.write(
+            "package.json",
+            {
+                "name": "@x/pkg",
+                "version": "0.1.0",
+                "exports": {"./a": "./src/a.ts", "./*": "./src/mods/*.ts"},
+            },
+        )
+        self.commit("pattern")
+        git(self.repo, "branch", "-f", "main", "HEAD")
+        self.write("src/mods/llm.ts", "export const x = 1;\n")
+        self.commit("llm module")
+        out = self.run_it()
+        self.assertIn("- exports ./llm (new, under ./*) at src/mods/llm.ts", out)
+        self.assertIn("docs|surface: exports ./llm (new, under ./*)|", out)
+
     def test_refactor_has_no_surface(self):
         self.write("src/a.ts", "const inner = 1;\nexport const a = inner;\n")
         self.commit("refactor")

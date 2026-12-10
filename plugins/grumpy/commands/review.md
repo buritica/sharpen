@@ -174,7 +174,9 @@ DOCS_SURFACE_PY="${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/docs_surfa
 DOCS_SURFACE=$(python3 "$DOCS_SURFACE_PY" --worktree "$WT" --base "$BASE") || DOCS_SURFACE="docs|surface: unknown (docs_surface.py failed)|rule: unknown"
 ```
 
-(drop `--base "$BASE"` when the diff is staged or unstaged changes). Its first
+(drop `--base "$BASE"` when the diff is staged or unstaged changes, where the
+script compares HEAD with the working tree; pass `--base HEAD~1` for the
+`HEAD~1` fallback). Its first
 line, `docs|surface: ...|rule: ...`, goes into the report's `_Docs:_` line as
 is; the whole output goes into the `docs` aspect's prompt, under the diff,
 between `<<<DOCS_SURFACE>>>` and `<<<DOCS_SURFACE_END>>>`. If the script is
