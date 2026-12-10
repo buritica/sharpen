@@ -20,7 +20,7 @@ Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-runni
 - format: {format_cmd}
 - typecheck: {typecheck_cmd}
 {deploy_line}- CI runs these commands, and may run more; `ci-pass` is the single required check on `{default_branch}`. CI checks the code; it never reads gate state.
-
+{docs_section}
 ### Pull requests
 - Title: conventional-commit prefix (`feat`, `fix`, `chore`, `docs`, `refactor`) with a scope, under 70 characters.
 - Body: `## Summary` and `## Verification`; `Closes #N` when an issue exists. (Consumer repos that run a post-merge confirmation window own that in their own `.claude/skills/sdlc/SKILL.md` overlay — generic sdlc does not mandate one.)

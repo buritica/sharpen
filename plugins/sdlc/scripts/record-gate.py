@@ -347,6 +347,31 @@ def _set_base(path, branch, ref):
     return 0
 
 
+def _docs_check_fails(path, branch, cwd=None):
+    """Run docs_check.py's check for `branch` (a no-op in a repo that
+    declares no changelog). True, after printing why, when it fails: gate 1
+    does not record past a version bump with no changelog section."""
+    import docs_check as dc
+
+    root = gs.git_root(cwd)
+    try:
+        declared = root and dc.declared_changelog(root)
+    except dc.CheckError as exc:
+        # An unreadable or half-marked AGENTS.md declares nothing we can
+        # read: skip, as a repo with no declaration does.
+        _log(f"[gate] docs check skipped: {exc}")
+        return False
+    if not declared:
+        return False
+    bd = gs.load_store(path).get(branch)
+    try:
+        code = dc.run(root, branch=branch, branch_data=bd, out=_log)
+    except dc.CheckError as exc:
+        _log(f"[gate] docs check could not run: {exc}")
+        return True
+    return bool(code)
+
+
 def _carry(path, branch, reason, reviewed_base_ref=None):
     """`--carry`: carry the skill gates over commits classify_carry allows."""
     bd = gs.load_store(path).get(branch)
@@ -444,6 +469,15 @@ def _carry(path, branch, reason, reviewed_base_ref=None):
             )
             + f"a re-run of the chain: --init {bd.get('tier')} (with the same "
             "--branch/--route-from you started the cycle with)"
+        )
+        return 1
+    if klass == "bookkeeping" and _docs_check_fails(path, branch):
+        _log(
+            "[gate] cannot carry: a version bump carries as release bookkeeping "
+            "only when its changelog section exists. Renumbering a heading in a "
+            "plugins/*/CHANGELOG.md still carries; writing the section anywhere "
+            "else (a root CHANGELOG.md included) is not bookkeeping, so it needs a "
+            f"re-run of the chain: --init {bd.get('tier')}"
         )
         return 1
     note = reason.strip() if reason and reason.strip() else None
@@ -740,6 +774,9 @@ def main(argv):
                 _log("Usage: --record <gate-name>")
                 return 1
             gate = rest[1]
+            if gate == "tests" and _docs_check_fails(path, branch):
+                _log("[gate] tests not recorded: fix the docs check above first")
+                return 1
             bd = gs.update_store(path, lambda d: gs.record_gate(d, branch, gate))
             remaining = gs.missing_gates(bd)
             done = (
