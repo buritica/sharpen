@@ -146,15 +146,19 @@ class DocsSurfaceTest(unittest.TestCase):
             "AGENTS.md",
             "# x\n\n## Docs discipline\n\nrule\n\n<!-- sdlc:begin -->\n### Docs\n"
             '- rules: AGENTS.md "Docs discipline"; docs/STYLE.md "Writing rules"; '
-            'docs/STYLE.md "Gone"\n<!-- sdlc:end -->\n',
+            'docs/STYLE.md "Gone"; docs/STYLE.md "The "docs" list"\n<!-- sdlc:end -->\n'
+            "\n~~~md\n## Fenced docs example\n~~~\n",
         )
-        self.write("docs/STYLE.md", "# Style\n\n## Writing rules\n")
+        self.write(
+            "docs/STYLE.md", '# Style\n\n## Writing rules\n\n## The "docs" list\n'
+        )
         self.commit("pointer")
         self.assertEqual(
             ds.docs_rules(self.repo),
             [
                 ("AGENTS.md", "Docs discipline", 3),
                 ("docs/STYLE.md", "Writing rules", 3),
+                ("docs/STYLE.md", 'The "docs" list', 5),
             ],
         )
 

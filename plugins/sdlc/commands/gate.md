@@ -200,7 +200,7 @@ python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/agents_md.py" --root
 ```
 
 `stale` means the block was rendered by an older sdlc than the one enforcing
-this cycle. `--init` and `--status` also print one line each, and the arming
+this cycle; it never blocks, and `/sdlc:init --refresh` clears it. `--init` and `--status` also print one line each, and the arming
 message on a branch's first commit carries the same lines (`managed_block.py`).
 None of them fails a gate:
 

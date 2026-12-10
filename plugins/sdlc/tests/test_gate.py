@@ -1557,6 +1557,12 @@ class AutoInitTest(unittest.TestCase):
         self.assertEqual(data["feat/x"]["tier"], "small-medium")
         self.assertNotIn("profile", data["feat/x"])
 
+    def test_arming_message_carries_the_managed_block_notes(self):
+        # sharpen#111: the one notice a user who never runs /sdlc:gate gets.
+        r = self._commit()
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("WARN no sdlc managed block", r.stderr.decode())
+
     def test_arming_installs_the_pre_push_floor_once(self):
         # The default path (auto-armed, /sdlc:gate never run) gets the floor
         # too. The first install is named in the arming message; later arms

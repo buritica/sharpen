@@ -150,7 +150,18 @@ class NotesTest(Repo):
             "templates/agents-sdlc.md changed: add this sdlc version to "
             "managed_block.TEMPLATE_CHANGES and update TEMPLATE_SHA",
         )
-        self.assertEqual(mb.TEMPLATE_CHANGES[-1], am.plugin_version())
+        # <=, not ==: a release that leaves the render alone must not need an
+        # entry, or every repo would hear "template changed" for nothing.
+        self.assertLessEqual(
+            mb._ver(mb.TEMPLATE_CHANGES[-1]), mb._ver(am.plugin_version())
+        )
+
+    def test_heading_with_a_quote_round_trips(self):
+        self.write("AGENTS.md", '# x\n\n## Docs "house" rules\n\n' + OLD_BLOCK)
+        self.assertEqual(self.agents_md("--refresh").returncode, 0)
+        self.assertEqual(mb.notes(self.repo), [])
+        block = mb.find_block(self.repo)[1]
+        self.assertEqual(mb.pointer(block), [("AGENTS.md", 'Docs "house" rules')])
 
 
 class RefreshTest(Repo):
@@ -202,6 +213,21 @@ class RefreshTest(Repo):
         self.write("AGENTS.md", OLD_BLOCK)
         self.agents_md("--refresh", "--lint-cmd", "biome check .")
         self.assertIn("- lint: `biome check .`", self.read("AGENTS.md"))
+
+    def test_default_branch_flag_overrides_even_main(self):
+        self.write("AGENTS.md", OLD_BLOCK)
+        self.agents_md("--refresh", "--default-branch", "main")
+        self.assertIn("off `origin/main`", self.read("AGENTS.md"))
+
+    def test_unquoted_hand_edited_command_survives(self):
+        self.write("AGENTS.md", OLD_BLOCK.replace("`bun run lint`", "bun run lint"))
+        self.agents_md("--refresh")
+        self.assertIn("- lint: `bun run lint`", self.read("AGENTS.md"))
+
+    def test_grumpy_off_block_names_no_grumpy_command(self):
+        block = am.render({"test_cmd": "x", "docs_rules": [("AGENTS.md", "Docs")]})
+        self.assertIn('- rules: AGENTS.md "Docs"', block)
+        self.assertNotIn("`/grumpy:review`'s docs aspect", block)
 
     def test_no_block_is_refused(self):
         self.write("AGENTS.md", "# x\n")

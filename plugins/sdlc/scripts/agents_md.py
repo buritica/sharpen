@@ -190,9 +190,10 @@ def _docs_section(facts):
         return ""
     section = "\n### Docs\n" + rules
     if rules:
-        section += (
-            "- Those headings are this repo's docs rules; `/grumpy:review`'s docs aspect "
-            "gives a WARN when a PR breaks one.\n"
+        section += "- Those headings are this repo's docs rules; %s.\n" % (
+            "`/grumpy:review`'s docs aspect gives a WARN when a PR breaks one"
+            if facts.get("grumpy")
+            else "a docs review from `grumpy` checks a PR against them, once installed"
         )
     if not changelog:
         return section
@@ -450,8 +451,8 @@ def stamp_check(root, claude=True):
                 (
                     "AGENTS.md",
                     "stale",
-                    "rendered by sdlc %s, installed %s — re-run /sdlc:init (would change)"
-                    % (found or "an unstamped version", installed),
+                    "rendered by sdlc %s, installed %s — run /sdlc:init --refresh "
+                    "(would change)" % (found or "an unstamped version", installed),
                 )
             )
             drift = True
@@ -531,6 +532,8 @@ def block_facts(block_lines):
             current = key
             if value.startswith("`") and value.endswith("`"):
                 facts[key] = [value[1:-1]]
+            elif value and not value.startswith("not configured"):
+                facts[key] = [value]  # hand-edited, unquoted: keep it, don't drop it
             continue
         nested = _NESTED.match(line)
         if nested and current:
@@ -586,7 +589,7 @@ def _refresh_main(args):
         "changelog": args.changelog,
         "grumpy": args.grumpy,
     }
-    if args.default_branch != "main":
+    if args.default_branch:
         overrides["default_branch"] = args.default_branch
     try:
         results = refresh(args.root, overrides, check=args.check)
@@ -611,7 +614,7 @@ def main(argv=None):
             action="append",
             help="repeat once per area in a monorepo, naming the area inside the value",
         )
-    parser.add_argument("--default-branch", default="main")
+    parser.add_argument("--default-branch", help="default: main")
     parser.add_argument(
         "--grumpy", action="store_true", help="grumpy plugin is installed"
     )
@@ -631,7 +634,8 @@ def main(argv=None):
         "--refresh",
         action="store_true",
         help="re-render only the existing managed block (and its docs-rules pointer) "
-        "from the facts it already states; flags given override them",
+        "from the facts it already states; flags given override them (--grumpy can "
+        "only turn grumpy on)",
     )
     parser.add_argument(
         "--check",

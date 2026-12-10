@@ -318,12 +318,11 @@ def docs_rules(wt):
             elif line.strip() == "<!-- sdlc:end -->":
                 managed = False
                 continue
-            # ponytail: backtick fences only; handle ~~~ fences if a rule: line ever quotes a heading from inside one
-            if line.lstrip().startswith("```"):
+            if line.lstrip().startswith(("```", "~~~")):
                 fenced = not fenced
                 continue
             if managed and line.startswith("- rules:"):
-                pointed += re.findall(r'(\S+) "([^"]+)"', line)
+                pointed += re.findall(r'(\S+) "(.+?)"(?=;|\s*$)', line)
             m = None if fenced or managed else RULE_HEADING.match(line)
             if m:
                 found.append((name, m.group(2).strip(), n))

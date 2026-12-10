@@ -34,12 +34,16 @@ RULE_HEADING = re.compile(
     re.I,
 )
 POINTER_RE = re.compile(r"^- rules:\s*(.+)$")
-POINTER_ITEM = re.compile(r'(\S+) "([^"]+)"')
+# A heading may itself hold a quote, so an item ends at the `"` before `;` or
+# the line's end, not at the first `"`.
+POINTER_ITEM = re.compile(r'(\S+) "(.+?)"(?=;|\s*$)')
 
 # sdlc versions whose release changed what agents_md.py renders. A block
 # stamped older than the newest entry is missing a rule. Add the new version
-# here in the PR that changes templates/agents-sdlc.md or the render;
-# test_managed_block.py pins the template's hash to the last entry.
+# here in the PR that changes templates/agents-sdlc.md or the render code in
+# agents_md.py. test_managed_block.py pins the template file's hash to the
+# last entry, so it catches a template edit; a change to the render code
+# alone it cannot see, so that one is on the author.
 TEMPLATE_CHANGES = (
     "4.11.0",
     "4.13.0",
