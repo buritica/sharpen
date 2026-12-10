@@ -79,8 +79,19 @@ class GitError(Exception):
     pass
 
 
+def _run_git(wt, *args):
+    # Unquoted non-ASCII paths, and a bad byte in a file read as U+FFFD
+    # instead of a crash.
+    return subprocess.run(
+        ["git", "-c", "core.quotePath=false", "-C", wt, *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
 def git(wt, *args, check=True):
-    proc = subprocess.run(["git", "-C", wt, *args], capture_output=True, text=True)
+    proc = _run_git(wt, *args)
     if check and proc.returncode != 0:
         raise GitError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout
@@ -88,9 +99,7 @@ def git(wt, *args, check=True):
 
 def _old_text(wt, base, path):
     """The file at `base` (a commit), or None when it didn't exist there."""
-    proc = subprocess.run(
-        ["git", "-C", wt, "show", f"{base}:{path}"], capture_output=True, text=True
-    )
+    proc = _run_git(wt, "show", f"{base}:{path}")
     # ponytail: no rename detection, so a renamed entry file reads as all-new exports; diff with -M and map old paths if a review reports a renamed entry's exports as new
     return proc.stdout if proc.returncode == 0 else None
 
