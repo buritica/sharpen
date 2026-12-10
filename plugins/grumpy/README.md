@@ -62,6 +62,12 @@ and the report's `_Docs:_` line carries its first line:
 docs|surface: exports ./llm (new); src/llm/index.ts 41 new exports|rule: AGENTS.md "Docs discipline" (line 65)
 ```
 
+It reads names only from entry files git tracks. A package whose `exports` point at built
+files (`./dist/index.js`) gets those targets listed as untracked and counted on the first
+line (`...; 2 export targets untracked, names not read`), so "none" never stands in for a
+source change it could not see. An unchanged nested manifest is not read at all, only the
+root one.
+
 A surface item that a repo docs rule covers, with no matching doc at HEAD, is a WARN (a
 missing README row, a missing `## Unreleased` line); an item no rule covers is a NOTE. With
 no surface change and no doc change the aspect is a checklist and adds no findings.
