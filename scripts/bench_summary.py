@@ -96,6 +96,9 @@ def _score_stats(scored):
         "unlocated": _mean(s.get("unlocated", 0) for s in scored),
         "duplicates": _mean(s.get("duplicates", 0) for s in scored),
         "findings": _mean(s["findings"] for s in scored),
+        # A fix run's changed files outside the ones it may touch; a findings
+        # pass records none.
+        "collateral": _mean(len(s["collateral"]) for s in scored if "collateral" in s),
     }
 
 
@@ -249,6 +252,7 @@ _QUALITY = (
     ("recall", "recall", "{:.0%}", "recall", True),
     ("noise_blocking", "blocking noise", "{:.1f}", "noise", False),
     ("precision", "precision", "{:.0%}", "precision", True),
+    ("collateral", "files changed outside scope", "{:.1f}", "noise", False),
 )
 
 
