@@ -174,6 +174,32 @@ class DocsSurfaceTest(unittest.TestCase):
         self.commit("broken")
         self.assertIn("package.json (unparseable JSON)", self.run_it())
 
+    def test_comments_in_export_list_are_not_names(self):
+        names = ds.exported_names(
+            "export {\n  a, // the first\n  /* old, */ b,\n} from './x';\n"
+        )
+        self.assertEqual(names, {"a", "b"})
+
+    def test_fixture_manifest_is_not_surface(self):
+        self.write(
+            "tests/fixtures/app/package.json",
+            {"name": "f", "version": "9.9.9", "exports": {"./x": "./x.ts"}},
+        )
+        self.commit("fixture")
+        out = self.run_it()
+        self.assertTrue(out.startswith("docs|surface: none|"), out)
+
+    def test_nested_manifest_lists_its_own_readme(self):
+        self.write("packages/sub/README.md", "# sub\n")
+        self.write("packages/sub/package.json", {"name": "sub", "version": "1.0.0"})
+        self.commit("sub")
+        git(self.repo, "checkout", "-q", "-b", "sub2")
+        self.write("packages/sub/package.json", {"name": "sub", "version": "1.1.0"})
+        self.commit("bump sub")
+        out = self.run_it(base="feature")
+        self.assertIn("- packages/sub/package.json version 1.0.0 -> 1.1.0", out)
+        self.assertIn("- packages/sub/README.md: not touched", out)
+
     def test_bad_base_exits_2(self):
         self.assertEqual(ds.main(["--worktree", self.repo, "--base", "nope"]), 2)
 
