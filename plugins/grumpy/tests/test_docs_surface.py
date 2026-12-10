@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """docs_surface.py: what review's docs aspect is told the diff exposes."""
 
+import io
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "scripts")))
@@ -240,6 +243,56 @@ class DocsSurfaceTest(unittest.TestCase):
 
     def test_bad_base_exits_2(self):
         self.assertEqual(ds.main(["--worktree", self.repo, "--base", "nope"]), 2)
+
+    def test_main_prints_and_rejects_unknown_flags(self):
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(ds.main(["--path", self.repo, "--base", "main"]), 0)
+        self.assertTrue(out.getvalue().startswith("docs|surface: none|"))
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(ds.main(["--bogus"]), 2)
+        self.assertIn("(--bogus?)", err.getvalue())
+
+    def test_script_entry_point_exits_with_main(self):
+        script = os.path.join(HERE, "..", "scripts", "docs_surface.py")
+        argv = ["docs_surface.py", "--worktree", self.repo, "--base", "nope"]
+        with mock.patch("sys.argv", argv), mock.patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                runpy.run_path(script, run_name="__main__")
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_conditions_without_known_keys_and_bad_exports(self):
+        self.assertEqual(ds._target({"deno": {"x": "./d.ts"}}), "./d.ts")
+        self.assertEqual(ds._target({"deno": 3}), "")
+        self.assertEqual(ds._exports({"exports": ["./a.js"]}), {})
+
+    def test_retargeted_subpath_and_export_star(self):
+        self.write(
+            "package.json",
+            {"name": "@x/pkg", "version": "0.1.0", "exports": {"./a": "./src/b.ts"}},
+        )
+        self.write(
+            "src/b.ts", "export * from './a';\nexport * as extra from './extra';\n"
+        )
+        self.commit("retarget")
+        out = self.run_it()
+        self.assertIn("- exports ./a (changed) at src/b.ts", out)
+        self.assertIn("exports * from ./a, extra (new)", out)
+
+    def test_many_items_summarize_the_rest(self):
+        subs = {f"./s{i}": f"./s{i}.ts" for i in range(8)}
+        self.write(
+            "package.json", {"name": "@x/pkg", "version": "0.1.0", "exports": subs}
+        )
+        self.commit("many")
+        first = self.run_it().splitlines()[0]
+        self.assertIn(f"; +{9 - ds.SUMMARY_CAP} more|", first)
+
+    def test_deleted_manifest_in_working_tree_is_skipped(self):
+        self.write("packages/sub/package.json", {"name": "sub", "version": "1.0.0"})
+        self.commit("sub")
+        os.remove(os.path.join(self.repo, "packages/sub/package.json"))
+        out = ds.render(ds.collect(self.repo))
+        self.assertTrue(out.startswith("docs|surface: none|"), out)
 
 
 if __name__ == "__main__":

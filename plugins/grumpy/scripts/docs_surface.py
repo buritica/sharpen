@@ -118,17 +118,6 @@ def _new_text(wt, head, path):
     return _old_text(wt, head, path)
 
 
-def added_files(wt, base, head):
-    """Paths that are new between base and head (head None: the working
-    tree, untracked files included)."""
-    if head is None:
-        out = git(wt, "diff", "--name-only", "--diff-filter=A", base)
-        out += git(wt, "ls-files", "--others", "--exclude-standard")
-    else:
-        out = git(wt, "diff", "--name-only", "--diff-filter=A", base, head)
-    return [p for p in out.splitlines() if p]
-
-
 def _pattern_subpath(sub, target, path):
     """`./*` + `src/*.ts` + `src/llm.ts` -> `./llm`."""
     head, _, tail = target.partition("*")
@@ -136,14 +125,15 @@ def _pattern_subpath(sub, target, path):
     return sub.replace("*", stem, 1)
 
 
-def changed_files(wt, base, head):
+def changed_files(wt, base, head, *filters):
     """Repo-relative paths that differ between base and head (head None: the
-    working tree, untracked files included)."""
+    working tree, untracked files included). `filters` go to git diff, e.g.
+    `--diff-filter=A` for added files only."""
     if head is None:
-        out = git(wt, "diff", "--name-only", base)
+        out = git(wt, "diff", "--name-only", *filters, base)
         out += git(wt, "ls-files", "--others", "--exclude-standard")
     else:
-        out = git(wt, "diff", "--name-only", base, head)
+        out = git(wt, "diff", "--name-only", *filters, base, head)
     return sorted({p for p in out.splitlines() if p})
 
 
@@ -347,15 +337,8 @@ def docs_rules(wt):
     return found
 
 
-def collect(wt, base=None):
-    """The dict main() prints from; `surface` holds (full, brief) pairs.
-    Raises GitError when git can't diff."""
-    if base:
-        base_commit = git(wt, "merge-base", base, "HEAD").strip()
-        head = "HEAD"
-    else:
-        base_commit, head = "HEAD", None
-    files = changed_files(wt, base_commit, head)
+def _manifest_surface(wt, files, base_commit, head):
+    """(items, export targets, doc dirs) from the changed manifests."""
     items, targets, doc_dirs = [], {}, [""]
     for path in files:
         name = os.path.basename(path)
@@ -372,27 +355,33 @@ def collect(wt, base=None):
             targets.update(t)
         else:
             items += [(i, i) for i in pyproject_surface(path, old, new)]
-    # The root manifest's subpaths count even when it is unchanged: a new
-    # name in an existing entry file (rootstock#71) or a new module under a
-    # pattern subpath (`"./*": "./src/*.ts"`) changes the surface on its own.
-    root_pkg = _new_text(wt, head, "package.json")
-    if root_pkg is not None and "package.json" not in files:
-        for sub, target in _exports(_json(root_pkg) or {}).items():
-            if target:
-                targets.setdefault(_resolve("package.json", target), sub)
-    added = set(added_files(wt, base_commit, head))
+    return items, targets, doc_dirs
+
+
+def _entry_surface_items(wt, files, targets, base_commit, head):
+    """Items for changed entry files and new modules under pattern subpaths."""
+    items = []
+    added = set(changed_files(wt, base_commit, head, "--diff-filter=A"))
     for path in files:
         if path in targets and path.endswith(ENTRY_EXT):
             old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
             items += entry_surface(path, targets[path], old, new)
             continue
+        if path not in added:
+            continue
         for target, sub in targets.items():
-            if "*" in target and path in added and fnmatch.fnmatchcase(path, target):
+            if "*" in target and fnmatch.fnmatchcase(path, target):
                 item = (
                     f"exports {_pattern_subpath(sub, target, path)} (new, under {sub})"
                 )
                 items.append((f"{item} at {path}", item))
                 break
+    return items
+
+
+def _docs_list(wt, files, doc_dirs):
+    """[(doc path, touched)]: each manifest dir's README/CHANGELOG, the root's
+    AGENTS/CLAUDE, and every other changed doc."""
     docs = []
     for d in doc_dirs:
         names = ("README.md", "CHANGELOG.md") + (
@@ -405,6 +394,29 @@ def collect(wt, base=None):
     for path in files:
         if is_doc(path) and path not in dict(docs):
             docs.append((path, True))
+    return docs
+
+
+def collect(wt, base=None):
+    """The dict main() prints from; `surface` holds (full, brief) pairs.
+    Raises GitError when git can't diff."""
+    if base:
+        base_commit = git(wt, "merge-base", base, "HEAD").strip()
+        head = "HEAD"
+    else:
+        base_commit, head = "HEAD", None
+    files = changed_files(wt, base_commit, head)
+    items, targets, doc_dirs = _manifest_surface(wt, files, base_commit, head)
+    # The root manifest's subpaths count even when it is unchanged: a new
+    # name in an existing entry file (rootstock#71) or a new module under a
+    # pattern subpath (`"./*": "./src/*.ts"`) changes the surface on its own.
+    root_pkg = _new_text(wt, head, "package.json")
+    if root_pkg is not None and "package.json" not in files:
+        for sub, target in _exports(_json(root_pkg) or {}).items():
+            if target:
+                targets.setdefault(_resolve("package.json", target), sub)
+    items += _entry_surface_items(wt, files, targets, base_commit, head)
+    docs = _docs_list(wt, files, doc_dirs)
     return {
         "files": files,
         "surface": items,
