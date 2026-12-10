@@ -16,6 +16,7 @@ import gate_base as gb  # noqa: E402
 import gate_store as gs  # noqa: E402
 
 RECORD = os.path.join(SCRIPTS, "record-gate.py")
+ENFORCE = os.path.join(SCRIPTS, "enforce-sdlc-gates.py")
 
 
 def git(repo, *args):
@@ -89,6 +90,60 @@ class DocsReviewTest(unittest.TestCase):
         self.cli("--init", "tiny")
         r = self.cli("--record", "grumpy-review")
         self.assertNotEqual(r.returncode, 0)
+        self.assertIn("skill-gated", r.stderr)
+
+    def run_py(self, code, stdin=None):
+        env = dict(os.environ, SDLC_GATES_PATH=self.store)
+        return subprocess.run(
+            [sys.executable, *(["-c", code] if code else [ENFORCE])],
+            cwd=self.repo,
+            env=dict(env, PYTHONPATH=SCRIPTS),
+            input=stdin,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_gates_recorded_before_the_docs_commit_still_block_the_pr(self):
+        # The sharpen#110 hole: vacuous gates recorded first, docs after.
+        self.cli("--init", "tiny")
+        for g in ("tests", "lint", "typecheck"):
+            self.assertEqual(self.cli("--record", g).returncode, 0)
+        self.commit_file("CLAUDE.md", "| module | files |\n")
+        payload = {"tool_name": "Bash", "tool_input": {"command": "gh pr create"}}
+        r = self.run_py(None, stdin=json.dumps(payload))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("grumpy-review", r.stderr)
+        self.assertTrue(self.bd().get(gs.DOCS_REVIEW_KEY))
+
+    def test_review_records_on_a_cycle_armed_before_the_commit(self):
+        # No --record since the commit: the review's own record decides.
+        self.cli("--init", "tiny")
+        self.commit_file("CLAUDE.md", "| module | files |\n")
+        report = os.path.join(self.repo, ".sharpen", "grumpy", "feature")
+        os.makedirs(report)
+        with open(os.path.join(self.repo, ".sharpen", ".gitignore"), "w") as fh:
+            fh.write("*\n")
+        with open(os.path.join(report, "review.md"), "w") as fh:
+            fh.write("# Code Review\n")
+        receipt = os.path.join(HERE, "..", "..", "grumpy", "scripts", "receipt.py")
+        subprocess.run(
+            [sys.executable, receipt, "review", "--worktree", self.repo], check=True
+        )
+        r = self.run_py(
+            "import skill_gate_completion as c, os;"
+            "print(c.record_skill_completion(skill='grumpy:review',"
+            " cwd=os.path.realpath(os.getcwd()), succeeded=True, host='test',"
+            " require_receipt=True))"
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.bd()["gates"].get("grumpy-review"), r.stdout)
+
+    def test_managed_block_names_the_docs_review(self):
+        import agents_md as am
+
+        facts = {"test_cmd": "t", "lint_cmd": "l", "grumpy": True}
+        self.assertIn(am.DOCS_REVIEW_ON, am.render(facts))
+        self.assertIn(am.DOCS_REVIEW_OFF, am.render(dict(facts, grumpy=False)))
 
     def test_small_medium_ignores_the_flag(self):
         bd = {"tier": "small-medium", gs.DOCS_REVIEW_KEY: True}

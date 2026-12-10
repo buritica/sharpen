@@ -18,9 +18,12 @@ commands, flags, exported names, and tables that map files to modules. Three doc
 on 2026-12-10 added "Shared code from rootstock" tables, two of them missing rows; no
 reviewer read them because the tiny cycle skipped review (sharpen#110).
 
-The cycle learns it is docs-only from the diff: at `--init tiny` when the diff already is,
-from auto-init on the first commit, or when the first gate is recorded. A tiny cycle on a
-small code change is unchanged (tests, lint, typecheck).
+The cycle learns it is docs-only from the committed diff: at `--init tiny` when the diff
+already is, from auto-init on the first commit, or else at the next `--record`, the review's
+`--verify`, or the PR hook, so recording the vacuous gates before the docs commit doesn't
+skip the review. A tiny cycle on a small code change is unchanged (tests, lint, typecheck).
+In a repo without grumpy a docs-only cycle can no longer complete: install grumpy before a
+docs-only PR.
 
 `--carry` no longer treats README, CHANGELOG, CHANGES or HISTORY as safe docs: a
 capabilities row or a release note is a claim about the code. An edit to one after the

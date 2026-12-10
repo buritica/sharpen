@@ -179,8 +179,8 @@ is; the whole output goes into the `docs` aspect's prompt, under the diff,
 between `<<<DOCS_SURFACE>>>` and `<<<DOCS_SURFACE_END>>>`. If the script is
 missing, say so in the `_Docs:_` line and run the aspect without it.
 
-**Docs-only diff.** When the script prints `docs-only: yes` and no aspects were
-passed, run only the `docs` aspect, in one agent, whatever the size: a docs-only
+**Docs-only diff.** When the script prints `docs-only: yes` and no aspect other
+than `docs` was passed (sdlc tells people to run `/grumpy:review docs`), run only the `docs` aspect, in one agent, whatever the size: a docs-only
 cycle gets exactly this one review (sdlc 4.36+ requires it before the PR opens).
 Tell the agent to check every factual claim the diff makes about the code against
 the tree at HEAD: file paths, commands, flags, exported names, and tables that map

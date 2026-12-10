@@ -965,8 +965,8 @@ def determine_gate(skill, branch_data):
         return None
     if mapped != "grumpy-fix":
         # A tier that doesn't require this gate has no business recording it.
-        # This is what keeps a `tiny` cycle from looking like a candidate for
-        # `grumpy-review` when the auto-record hook scans other worktrees.
+        # This keeps a `tiny` cycle (one not marked docs-only) from looking like
+        # a candidate for `grumpy-review` when the hook scans other worktrees.
         if branch_data is not None and mapped not in required_gates(branch_data):
             return None
         return mapped
@@ -999,7 +999,7 @@ def format_status(branch_data, branch=None):
     if tier_reason:
         lines.append(f"  reason: {tier_reason}")
     if branch_data.get(DOCS_REVIEW_KEY):
-        lines.append("  docs-only: one `/grumpy:review docs` pass is required")
+        lines.append("  docs-only: the cycle includes one `/grumpy:review docs` pass")
     sources = route_sources(branch_data)
     if sources:
         # A wrong route is the failure mode that used to be invisible; print it.

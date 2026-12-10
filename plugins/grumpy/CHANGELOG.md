@@ -5,7 +5,7 @@ past release's behavior change stays discoverable without bloating the current R
 
 ## 2.28.0 — review on a docs-only diff checks the docs' claims against the code
 
-When `docs_surface.py` reports `docs-only: yes` and no aspects were passed, `/grumpy:review`
+When `docs_surface.py` reports `docs-only: yes` and no aspect but `docs` was passed, `/grumpy:review`
 runs only the `docs` aspect, in one agent, whatever the diff's size. The aspect checks every
 factual claim the diff makes about the code against the tree at HEAD (file paths, commands,
 flags, exported names, tables that map files to modules, searching the tree for what a

@@ -34,6 +34,7 @@ import subprocess
 import tempfile
 
 import gate_convergence as gc
+import gate_store as gs
 from artifact_dirs import LEGACY_SDLC_ROOT, SDLC_ROOT, ensure_self_ignored
 
 # Allowlist, not a denylist: an unrecognized extension (or none at all) is
@@ -76,6 +77,7 @@ def docs_only(base_commit, head, cwd=None, empty=False):
     git failure is never docs-only; an empty diff is `empty`."""
     if not (base_commit and head):
         return empty
+    # ponytail: borrows gc._run for its None-on-failure (_git folds it into ""); give gate_base its own if gc._run's return contract changes
     out = gc._run(["diff", "--name-only", f"{base_commit}..{head}"], cwd=cwd)
     if out is None:
         return False
@@ -83,6 +85,32 @@ def docs_only(base_commit, head, cwd=None, empty=False):
     if not paths:
         return empty
     return all(is_docs_path(p) for p in paths)
+
+
+def require_docs_review(path, branch, cwd=None):
+    """True when `branch`'s tiny cycle requires one docs review, marking it
+    first if its committed diff from the cycle's base is docs only
+    (sharpen#110). Every path that can finish a tiny cycle calls this:
+    `--record`, a recorded review (`--verify`, the sweep, the Skill hook) and
+    the PR hook, so recording the vacuous gates before the docs commit cannot
+    skip the review. git runs before update_store takes the lock."""
+    bd = gs.load_store(path).get(branch)
+    if not isinstance(bd, dict) or bd.get("tier") != "tiny":
+        return False
+    if bd.get(gs.DOCS_REVIEW_KEY):
+        return True
+    base = (bd.get(gc.BASE_KEY) or {}).get("commit")
+    head = _git(["rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd)
+    if not docs_only(base, head, cwd=cwd):
+        return False
+
+    def mark(data):
+        entry = data.get(branch)
+        if isinstance(entry, dict) and entry.get("tier") == "tiny":
+            entry[gs.DOCS_REVIEW_KEY] = True
+
+    gs.update_store(path, mark)
+    return True
 
 
 CONFIG_KEY = "sdlcBase"
