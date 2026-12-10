@@ -279,7 +279,8 @@ class DocsSurfaceTest(unittest.TestCase):
         self.assertIn("exports * from ./a, extra (new)", out)
 
     def test_many_items_summarize_the_rest(self):
-        subs = {f"./s{i}": f"./s{i}.ts" for i in range(8)}
+        self.write(".gitignore", "*.js\n")
+        subs = {f"./s{i}": f"./s{i}.js" for i in range(8)}
         self.write(
             "package.json", {"name": "@x/pkg", "version": "0.1.0", "exports": subs}
         )
@@ -288,14 +289,20 @@ class DocsSurfaceTest(unittest.TestCase):
         self.assertIn(f"; +{9 - ds.SUMMARY_CAP} more;", first)
         self.assertIn(f"- +{8 - ds.SUMMARY_CAP} more", self.run_it())
 
-    def test_untracked_export_target_is_named_not_silent(self):
+    def test_ignored_export_target_is_named_not_silent(self):
         # A built dist/ entry: source changes behind it never show as names.
+        # A target that is merely absent (./gone) is not build output.
+        self.write(".gitignore", "dist/\n")
         self.write(
             "package.json",
             {
                 "name": "@x/pkg",
                 "version": "0.1.0",
-                "exports": {"./a": "./src/a.ts", "./cli": "./dist/cli.js"},
+                "exports": {
+                    "./a": "./src/a.ts",
+                    "./cli": "./dist/cli.js",
+                    "./gone": "./src/gone.ts",
+                },
             },
         )
         self.commit("dist entry")
@@ -305,11 +312,18 @@ class DocsSurfaceTest(unittest.TestCase):
         out = self.run_it()
         self.assertTrue(
             out.startswith(
-                "docs|surface: none; 1 export target untracked, names not read|"
+                "docs|surface: none; 1 export target git-ignored, names not read|"
             ),
             out,
         )
         self.assertIn("- ./cli -> dist/cli.js", out)
+        self.assertNotIn("./gone ->", out)
+
+    def test_check_ignore_failure_is_a_git_error(self):
+        proc = subprocess.CompletedProcess([], 128, "", "fatal: boom")
+        with mock.patch.object(ds, "_run_git", return_value=proc):
+            with self.assertRaises(ds.GitError):
+                ds._built_targets(self.repo, {"dist/a.js": "./a"})
 
     def test_deleted_manifest_in_working_tree_is_skipped(self):
         self.write("packages/sub/package.json", {"name": "sub", "version": "1.0.0"})
