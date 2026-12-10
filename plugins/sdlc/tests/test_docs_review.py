@@ -138,6 +138,37 @@ class DocsReviewTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.bd()["gates"].get("grumpy-review"), r.stdout)
 
+    def test_push_reports_the_owed_review(self):
+        self.cli("--init", "tiny")
+        for g in ("tests", "lint", "typecheck"):
+            self.cli("--record", g)
+        self.commit_file("CLAUDE.md", "| module | files |\n")
+        sha = git(self.repo, "rev-parse", "HEAD")
+        line = f"refs/heads/feature {sha} refs/heads/feature {'0' * 40}\n"
+        env = dict(os.environ, SDLC_GATES_PATH=self.store)
+        r = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "pre-push.py")],
+            cwd=self.repo,
+            env=env,
+            input=line,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("grumpy-review", r.stderr)
+
+    def test_corrupt_store_is_an_answer_not_a_traceback(self):
+        self.cli("--init", "tiny")
+        self.commit_file("CLAUDE.md", "x\n")
+        with open(self.store, "w") as fh:
+            fh.write("{not json")
+        r = self.run_py(
+            "import skill_gate_completion as c, os;"
+            "print(c.record_skill_completion(skill='grumpy:review',"
+            " cwd=os.path.realpath(os.getcwd()), succeeded=True, host='test'))"
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("gate store unreadable", r.stdout)
+
     def test_managed_block_names_the_docs_review(self):
         import agents_md as am
 

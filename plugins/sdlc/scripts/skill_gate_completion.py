@@ -352,7 +352,14 @@ def record_skill_completion(
     if skill == "grumpy:review" and branch:
         # A docs-only tiny cycle requires this review even when no gate was
         # recorded since the commit (sharpen#110). git runs before the lock.
-        gb.require_docs_review(path, branch, cwd=git_cwd)
+        try:
+            gb.require_docs_review(path, branch, cwd=git_cwd)
+        except gs.StoreCorruptError as e:
+            return {
+                "recorded": False,
+                "error": f"gate store unreadable ({e})",
+                **result_metadata,
+            }
     holder = {}
 
     def mutate(store):

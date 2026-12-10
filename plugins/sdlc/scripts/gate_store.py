@@ -159,7 +159,7 @@ def skill_gated_message(gate):
         + (
             f"\n\nDon't have {SKILL_FOR_GATE[gate]}? Then this cycle cannot "
             "complete: install it, or re-init as `tiny` if the change genuinely "
-            "qualifies (≤3 lines, no executable code)."
+            "qualifies (≤3 lines of code; a docs-only tiny cycle needs it too)."
         )
         # Deliberately NOT mentioning --attest here. This message fires on
         # every manual --record of a skill-gated gate, including the very

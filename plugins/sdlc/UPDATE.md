@@ -20,7 +20,7 @@ reviewer read them because the tiny cycle skipped review (sharpen#110).
 
 The cycle learns it is docs-only from the committed diff: at `--init tiny` when the diff
 already is, from auto-init on the first commit, or else at the next `--record`, the review's
-`--verify`, or the PR hook, so recording the vacuous gates before the docs commit doesn't
+`--verify`, a push, or the PR hook, so recording the vacuous gates before the docs commit doesn't
 skip the review. A tiny cycle on a small code change is unchanged (tests, lint, typecheck).
 In a repo without grumpy a docs-only cycle can no longer complete: install grumpy before a
 docs-only PR.
@@ -32,7 +32,9 @@ review re-runs. LICENSE, NOTICE, COPYING, CONTRIBUTING, AUTHORS, prose under `do
 raster images still carry as `docs`. The managed block's wording changed for both; re-run
 `/sdlc:init` step 10 (or `agents_md.py`) to refresh it.
 
-Nothing to do otherwise. A tiny cycle armed before this version keeps its old gate list.
+Nothing to do otherwise, except for a docs PR already in flight: a `tiny` cycle armed before
+this version picks up the review at its next `--record`, `--verify review`, push or PR, so
+run `/grumpy:review docs` on it before opening the PR.
 
 ## Coming from 4.13 or earlier
 
