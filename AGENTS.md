@@ -232,9 +232,9 @@ there first (steps in that section), or a branch change passes against the old i
 `run-tests.py` also runs two contract suites that sit outside any plugin:
 
 - `scripts/tests/test_hook_payloads.py` replays full Claude and Codex hook payloads
-  (`scripts/tests/fixtures/hook-payloads/`) through the real hooks. All of them are
-  `transcribed/` from the hosts' docs today; captures from live sessions go in `recorded/`
-  (steps in that README).
+  (`scripts/tests/fixtures/hook-payloads/`) through the real hooks. Most are
+  `transcribed/` from the hosts' docs; captures from live sessions go in `recorded/`, which
+  holds one so far, Codex 0.175.0's PostToolUse commit (steps in that README).
 - `scripts/tests/test_ts_adapters.py` runs `scripts/tests/pi/extensions.test.mjs` and
   `scripts/tests/opencode/plugins.test.mjs`, which load the pi extensions and the OpenCode
   plugins against stub host APIs and drive them through the real hooks. Node 22.6+ with
@@ -258,7 +258,7 @@ fails a push), and `.claude/settings.json`, which runs `scripts/pre-merge-check.
 `gh pr create` / `gh pr merge` under Claude Code.
 
 <!-- sdlc:begin -->
-<!-- rendered by sdlc 4.34.1 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
+<!-- rendered by sdlc 4.34.2 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
 ## SDLC
 
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.

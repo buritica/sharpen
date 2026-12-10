@@ -42,10 +42,11 @@ Public API:
         tool_name "Bash" and tool_input.command a string.
 
     enter_tool_workdir(payload, problems=None) -> str | None
-        chdir into the directory a host ran the shell tool in, when the host
-        passes it beside the command (Codex's `workdir`), so every "this
-        process's cwd" fallback means the directory the command ran in. A
-        named directory it could not enter is reported into `problems`.
+        chdir into the directory a host ran the shell tool in, when the
+        payload names one (tool_input's `workdir`/`cwd`, else the top-level
+        `cwd`, which is where Codex reports it), so every "this process's
+        cwd" fallback means the directory the command ran in. A named
+        directory it could not enter is reported into `problems`.
 
 ## Scope: this is a lexer, not a security boundary
 
@@ -610,14 +611,15 @@ def _tool_workdir(named, base):
 
 
 def enter_tool_workdir(payload, problems=None):
-    """chdir into the shell tool's own working directory, when the host
-    passes one beside the command, and return it; None when it doesn't.
+    """chdir into the directory the shell call ran in, when the payload
+    names one (tool_input's `workdir`/`cwd`, else the top-level `cwd`), and
+    return it; None when it doesn't.
 
-    Codex runs a shell call in `tool_input.workdir` (absolute, or relative to
-    the session's `cwd`) instead of putting a `cd` in the command text. A
-    `/sdlc:plan` worktree is exactly that case: Codex committed there with
-    `workdir` set and no `cd`, so the hooks, judging from their own cwd (the
-    main checkout, on main), stamped no cycle (first live Codex run,
+    Codex runs a shell call in its own working directory instead of putting
+    a `cd` in the command text, and starts the hook in the session's main
+    checkout. A `/sdlc:plan` worktree is exactly that case: Codex committed
+    there with no `cd`, so the hooks, judging from their own cwd (the main
+    checkout, on main), stamped no cycle (first live Codex run,
     2026-12-04). After this call a `cd` or `-C` in the command still wins,
     and resolves from where the command really ran. A value that names no
     existing directory changes nothing: the honest fallback, as in
@@ -637,15 +639,23 @@ def enter_tool_workdir(payload, problems=None):
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
-    # ponytail: which key Codex's hook payload carries is unconfirmed, docs/hosts.md says `workdir`; drop the other once a recorded Codex payload (scripts/tests/fixtures/hook-payloads/recorded/) settles it
-    # Codex's model passes `workdir` to exec_command, and its execution event
-    # carries the same directory as `cwd`, as a file:// URI. Which of the two
-    # its hook payload carries is unconfirmed, so read either.
-    # ponytail: a `workdir` naming a vanished directory is not retried as `cwd`; try both if a recorded Codex payload (scripts/tests/fixtures/hook-payloads/recorded/) ever carries both keys
+    # A per-call directory in tool_input wins. No host is known to send one:
+    # it was the guess 4.33.0 shipped on, kept because it costs nothing.
+    # ponytail: a `workdir` naming a vanished directory is not retried as `cwd`; try both if a recorded payload (scripts/tests/fixtures/hook-payloads/recorded/) ever carries both keys
     named = tool_input.get("workdir") or tool_input.get("cwd")
+    base = payload.get("cwd")
     if not named:
-        return None
-    entered = _tool_workdir(named, payload.get("cwd"))
+        # What Codex really sends (0.175.0, recorded 2026-12-10): no
+        # directory in tool_input; the payload's top-level `cwd` is the
+        # directory the shell call ran in, the /sdlc:plan worktree, while
+        # the hook process itself starts in the session's main checkout.
+        # On Claude Code `cwd` is where the hook already runs, so entering
+        # it changes nothing there.
+        # ponytail: unchecked for a Claude Code subagent (gate.md's known residual gap saw a Skill payload carry the parent's cwd); prefer os.getcwd() on Claude Code if a subagent's commit ever arms a cycle on the parent session's branch
+        if not isinstance(base, str) or not base:
+            return None
+        named, base = base, None
+    entered = _tool_workdir(named, base)
     if entered is None and isinstance(problems, list):
         shown = named if isinstance(named, str) else repr(named)
         problems.append("the tool's directory %r could not be entered" % shown[:200])
