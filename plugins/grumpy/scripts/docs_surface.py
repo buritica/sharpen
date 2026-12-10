@@ -22,7 +22,7 @@ subdirectory adds its directory's README.md and CHANGELOG.md to the docs.
 
 Docs rules: headings in the root `AGENTS.md` and `CLAUDE.md` that name docs,
 documentation, release notes or a changelog, outside sdlc's managed block, and
-any heading the block's `- rules:` pointer names (in any file).
+any heading the block's `- rules:` pointer names (sdlc writes it from those).
 
 With `--base`, compares the merge base of that ref and HEAD against HEAD;
 without it, HEAD against the working tree. Output, first line always present:

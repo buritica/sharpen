@@ -110,6 +110,33 @@ class NotesTest(Repo):
             "(not referenced from the managed block)",
         )
 
+    def test_pointer_to_a_removed_heading_is_flagged(self):
+        self.write("AGENTS.md", "# x\n" + RULES + "\n" + OLD_BLOCK)
+        self.assertEqual(self.agents_md("--refresh").returncode, 0)
+        text = self.read("AGENTS.md").replace("### Docs discipline", "### Process")
+        self.write("AGENTS.md", text)
+        self.assertEqual(
+            mb.notes(self.repo),
+            [
+                'NOTE managed block points at docs rules no longer found: AGENTS.md "Docs '
+                'discipline". Run /sdlc:init --refresh.'
+            ],
+        )
+        self.agents_md("--refresh")
+        self.assertEqual(mb.notes(self.repo), [])
+
+    def test_a_broken_check_is_a_note_not_a_crash(self):
+        real = mb.notes
+        mb.notes = lambda root: 1 / 0
+        try:
+            got = mb.safe_notes(HERE)
+        finally:
+            mb.notes = real
+        self.assertEqual(len(got), 1)
+        self.assertTrue(
+            got[0].startswith("NOTE could not check the sdlc managed block")
+        )
+
     def test_fenced_and_managed_headings_are_not_rules(self):
         self.write("AGENTS.md", RULES + OLD_BLOCK.replace("## SDLC", "## SDLC docs"))
         self.assertEqual(mb.docs_rules(self.repo), [("AGENTS.md", "Docs discipline")])

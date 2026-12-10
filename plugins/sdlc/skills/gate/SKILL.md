@@ -209,6 +209,9 @@ None of them fails a gate:
 - `NOTE repo docs rules found: AGENTS.md "Docs discipline" (not referenced from
   the managed block)` when the repo has docs rules the block's `### Docs`
   pointer doesn't name. The same refresh writes the pointer.
+- `NOTE managed block points at docs rules no longer found: AGENTS.md "Docs
+  discipline". Run /sdlc:init --refresh.` when a heading the pointer names was
+  renamed or removed.
 - `WARN no sdlc managed block in AGENTS.md or CLAUDE.md; gates run with generic
   rules only. Run /sdlc:init.` Mention it once per branch.
 

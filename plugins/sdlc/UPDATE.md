@@ -19,7 +19,8 @@ first commit, now print one line for each of these. None of them fails a gate:
   /sdlc:init --refresh.` when a template change landed after the block's stamp.
 - `NOTE repo docs rules found: AGENTS.md "Docs discipline" (not referenced from the managed
   block)` when the repo has a docs-rules heading (docs, documentation, release notes or a
-  changelog, outside the markers) that the block doesn't point at.
+  changelog, outside the markers) that the block doesn't point at, and `NOTE managed block
+  points at docs rules no longer found: ...` when a heading the pointer names is gone.
 - `WARN no sdlc managed block in AGENTS.md or CLAUDE.md; gates run with generic rules only.
   Run /sdlc:init.`
 
@@ -32,7 +33,9 @@ it when it fails. A repo with no docs rules and no declared changelog renders ex
 before.
 
 To pick this up in a repo: run `/sdlc:init --refresh` where a block exists, or `/sdlc:init`
-where none does.
+where none does. Update sdlc everywhere a repo is initialized: an older sdlc's `/sdlc:init`
+re-renders the block without the pointer and with its own stamp, and 4.37 then asks for a
+refresh again.
 
 ## Coming from 4.13 or earlier
 

@@ -156,11 +156,20 @@ def notes(root):
             "NOTE managed block rendered by sdlc %s; template changed in %s. "
             "Run /sdlc:init --refresh." % (stamp or "an unstamped version", shown)
         )
-    missing = [r for r in docs_rules(root) if r not in pointer(block)]
+    rules, pointed = docs_rules(root), pointer(block)
+    missing = [r for r in rules if r not in pointed]
     if missing:
         out.append(
             "NOTE repo docs rules found: %s (not referenced from the managed block)"
             % "; ".join('%s "%s"' % r for r in missing)
+        )
+    # A renamed or removed heading leaves the pointer naming a rule that is
+    # gone; --refresh rewrites the pointer from the headings that exist.
+    dangling = [r for r in pointed if r not in rules]
+    if dangling:
+        out.append(
+            "NOTE managed block points at docs rules no longer found: %s. "
+            "Run /sdlc:init --refresh." % "; ".join('%s "%s"' % r for r in dangling)
         )
     return out
 
@@ -181,13 +190,17 @@ def repo_root(cwd=None):
 
 
 def safe_notes(cwd=None):
-    """notes() for the current worktree; [] when anything goes wrong, so a
-    caller printing them never fails on a note."""
+    """notes() for the current worktree; [] outside git, and one NOTE naming
+    the error when the check itself breaks, so a caller printing them never
+    fails on a note and a broken check is still visible."""
     try:
         root = repo_root(cwd)
         return notes(root) if root else []
-    except Exception:  # noqa: BLE001 - a note must never break the gate
-        return []
+    except Exception as exc:  # noqa: BLE001 - a note must never break the gate
+        return [
+            "NOTE could not check the sdlc managed block (%s: %s)"
+            % (type(exc).__name__, exc)
+        ]
 
 
 def main(argv=None):
