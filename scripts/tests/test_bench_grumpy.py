@@ -2255,6 +2255,38 @@ class OneshotHostTest(unittest.TestCase):
         self.assertEqual(_ChatStub.calls, 0)
 
 
+class FixCasesTest(unittest.TestCase):
+    """Every shipped fix case: each check fails on the branch as reviewed,
+    and the reference fix in fixed/ passes every check and guard."""
+
+    def test_every_fix_case_is_consistent(self):
+        cases = [c for c in bench.list_cases() if "fix" in bench.load_key(c)["passes"]]
+        self.assertGreaterEqual(len(cases), 2)
+        for case in cases:
+            key = bench.load_key(case)
+            for overlay, recall in ((None, 0.0), ("fixed", 1.0)):
+                with self.subTest(case=case, overlay=overlay):
+                    d = tempfile.mkdtemp(prefix="bench-fix-test-")
+                    self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+                    bench.build_repo(case, d)
+                    start = bench._git_out(d, "rev-parse", "HEAD").strip()
+                    if overlay:
+                        src = os.path.join(bench.CASES_DIR, case, overlay)
+                        shutil.copytree(src, d, dirs_exist_ok=True)
+                    s = bench.score_fix(key, case, d, start)
+                    self.assertEqual(s["recall"], recall, s["outputs"])
+                    if overlay:
+                        needs = key["fix"].get("requires", [])
+                        expect = [
+                            g["id"]
+                            for g in key["fix"].get("guards", [])
+                            if g["id"] == "tests-pass"
+                            and any(importlib.util.find_spec(m) is None for m in needs)
+                        ]
+                        self.assertEqual(s["broken"], expect, s["outputs"])
+                        self.assertEqual(s["collateral"], [])
+
+
 class FixCaseTest(unittest.TestCase):
     """The fix pass is scored by running the case's scripts, not by parsing."""
 
