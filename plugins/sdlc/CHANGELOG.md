@@ -7,6 +7,18 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.34.2 — hooks judge the directory Codex reports
+
+Nothing to do in the repo; on Codex, trust the hooks again after the update. The
+`SHARPEN_HOOK_DUMP` capture from 4.34.1 showed what Codex 0.175.0 sends for a shell call: no
+directory in `tool_input`, and the directory the call ran in as the payload's top-level
+`cwd`, while the hook process starts in the session's main checkout. A commit in a
+`/sdlc:plan` worktree therefore armed nothing on every Codex run so far. `auto-init-gate-cycle.py`,
+`enforce-sdlc-gates.py` and `block-direct-gate-record.py` now start in that `cwd` when
+`tool_input` names no directory. When that `cwd` can't be entered, auto-init and enforce say
+so; block-direct, which only refuses hand-recorded gates, falls back quietly. On Claude Code the
+top-level `cwd` is where the hook already runs, so nothing changes there.
+
 ## 4.34.1 — hooks read Codex's shell payload, and can record what a host sends
 
 Nothing to do. The live Codex run on 4.33.1 committed in a `/sdlc:plan` worktree and

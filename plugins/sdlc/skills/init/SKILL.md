@@ -424,7 +424,19 @@ python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/agents_md.py" --root
   --default-branch "<default branch>" \
   --grumpy   # only when step 0b found the grumpy skills
   # --deploy "<one line on how the repo deploys>"   # only if step 9 generated a deploy workflow
+  # --changelog CHANGELOG.md   # only when the repo publishes versions (below)
 ```
+
+**Does the repo publish versions?** Decide once and pass `--changelog` only on
+yes. Signs of yes: a root `package.json` that is not `"private": true` or has
+`publishConfig`, a `pyproject.toml` with a `[project]` version, a
+`.claude-plugin/plugin.json`, or a block that already declares a changelog (keep
+it on a re-run: leaving the flag off removes the `### Docs` section). Ask the user
+when the signs disagree. On yes, pass the changelog the repo keeps
+(`CHANGELOG.md` unless it uses another), even if the file does not exist yet:
+the block then turns on `docs_check.py` at gate 1, which fails a version bump
+with no `## <version>` section and an `exports`/`bin` change with no changelog
+line. A repo that doesn't pass the flag gets no `### Docs` section and no check.
 
 Pass every command exactly as CI runs it (step 4), and omit a flag rather
 than inventing a command — the block renders "not configured" for it, which
