@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.34.1
+# sdlc UPDATE — v4.34.2
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,27 +8,20 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## Fixed in 4.34.1 — hooks read Codex's shell payload, and can record what a host sends
+## Fixed in 4.34.2 — hooks judge the directory Codex reports
 
-Nothing to do. The live Codex run on 4.33.1 committed in a `/sdlc:plan` worktree and
-the hooks, though trusted and run, armed nothing and said nothing: 4.33.0's workdir fix
-reads `tool_name` `Bash` with `tool_input.command` a string, and Codex's commit did not match
-that shape. `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py` and
-`block-direct-gate-record.py` now also accept Codex's `cmd` argument and a command given as
-an argv list (`["/bin/zsh", "-lc", "<script>"]`), and read Codex's own shell-tool names
-(`exec_command`, `shell`, `local_shell`, `unified_exec`) as `Bash`. The hooks are still
-registered on the `Bash` matcher, so another name reaches them only if Codex matches its
-shell to `Bash` while sending that name. Which of these Codex 0.174 sends is still unseen, so
-those three hooks can now record their input: set `SHARPEN_HOOK_DUMP=<absolute path>` (a
-relative one is ignored, so it can't land in the repo under review) and each
-appends the raw payload it was handed to that file, one JSON line per call (the
-SessionStart, Skill and Stop hooks record nothing). A PostToolUse payload carries the
-command's output, so the file is created readable by you only; delete it after the capture.
-`scripts/prove-chain.py` sets it for every step and summarizes the shapes it saw in the result.
+Nothing to do in the repo; on Codex, trust the hooks again after the update. The
+`SHARPEN_HOOK_DUMP` capture from 4.34.1 showed what Codex 0.175.0 sends for a shell call: no
+directory in `tool_input`, and the directory the call ran in as the payload's top-level
+`cwd`, while the hook process starts in the session's main checkout. A commit in a
+`/sdlc:plan` worktree therefore armed nothing on every Codex run so far. `auto-init-gate-cycle.py`,
+`enforce-sdlc-gates.py` and `block-direct-gate-record.py` now start in that `cwd` when
+`tool_input` names no directory, and say so when it can't be entered. On Claude Code the
+top-level `cwd` is where the hook already runs, so nothing changes there.
 
 ## Coming from 4.13 or earlier
 
-Twenty-three releases (4.14 to 4.34.1) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-four releases (4.14 to 4.34.2) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -67,7 +60,8 @@ Twenty-three releases (4.14 to 4.34.1) ship together. In upgrade order, what eac
   re-trust the hooks in `/plugins` after the update; nothing to do in the repo.
 - **4.33.1 — the OpenCode installer keeps the guard** ([CHANGELOG](CHANGELOG.md)). Nothing to do.
 - **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** ([CHANGELOG](CHANGELOG.md)). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
-- **4.34.1 — hooks read Codex's shell payload** (above). Nothing to do; on Codex, trust the hooks again.
+- **4.34.1 — hooks read Codex's shell payload** ([CHANGELOG](CHANGELOG.md)). Nothing to do; on Codex, trust the hooks again.
+- **4.34.2 — hooks judge the directory Codex reports** (above). Nothing to do; on Codex, trust the hooks again.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
 for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records

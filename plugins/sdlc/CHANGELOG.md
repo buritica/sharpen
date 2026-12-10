@@ -7,6 +7,24 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.34.1 — hooks read Codex's shell payload, and can record what a host sends
+
+Nothing to do. The live Codex run on 4.33.1 committed in a `/sdlc:plan` worktree and
+the hooks, though trusted and run, armed nothing and said nothing: 4.33.0's workdir fix
+reads `tool_name` `Bash` with `tool_input.command` a string, and Codex's commit did not match
+that shape. `auto-init-gate-cycle.py`, `enforce-sdlc-gates.py` and
+`block-direct-gate-record.py` now also accept Codex's `cmd` argument and a command given as
+an argv list (`["/bin/zsh", "-lc", "<script>"]`), and read Codex's own shell-tool names
+(`exec_command`, `shell`, `local_shell`, `unified_exec`) as `Bash`. The hooks are still
+registered on the `Bash` matcher, so another name reaches them only if Codex matches its
+shell to `Bash` while sending that name. Which of these Codex 0.174 sends is still unseen, so
+those three hooks can now record their input: set `SHARPEN_HOOK_DUMP=<absolute path>` (a
+relative one is ignored, so it can't land in the repo under review) and each
+appends the raw payload it was handed to that file, one JSON line per call (the
+SessionStart, Skill and Stop hooks record nothing). A PostToolUse payload carries the
+command's output, so the file is created readable by you only; delete it after the capture.
+`scripts/prove-chain.py` sets it for every step and summarizes the shapes it saw in the result.
+
 ## 4.34.0 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into review
 
 Both commands are gone. `/grumpy:review`'s `tests` aspect (grumpy 2.25.0) now carries

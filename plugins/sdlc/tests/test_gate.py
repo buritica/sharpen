@@ -1398,6 +1398,41 @@ class ToolWorkdirTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.repo, "payloads.jsonl")))
         self.assertFalse(os.path.exists(os.path.join(self.wt, "payloads.jsonl")))
 
+    def codex_payload(self, cwd):
+        # Codex 0.175.0's real PostToolUse shape (recorded 2026-12-10): no
+        # directory in tool_input, the shell's directory as top-level cwd,
+        # and the hook process started in the main checkout.
+        return {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+                "command": "git diff --check && git add a.py && "
+                "git commit -m 'feat(textstats): add word count'"
+            },
+            "tool_response": "[feat/wt 1a2b3c4] feat\n",
+            "cwd": cwd,
+        }
+
+    def test_auto_init_arms_the_worktree_named_by_top_level_cwd(self):
+        r = run_hook(AUTO_INIT, self.codex_payload(self.wt), self.repo, self.gp)
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+        self.assertTrue(self.armed())
+
+    def test_enforce_judges_the_worktree_named_by_top_level_cwd(self):
+        run_cli(["--init", "small-medium"], self.wt, self.gp)
+        payload = self.codex_payload(self.wt)
+        payload["hook_event_name"] = "PreToolUse"
+        payload["tool_input"] = {"command": "gh pr create --title t --body b"}
+        r = run_hook(ENFORCE, payload, self.repo, self.gp)
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+
+    def test_a_missing_top_level_cwd_arms_nothing_and_says_so(self):
+        gone = os.path.join(self.wt, "gone")
+        r = run_hook(AUTO_INIT, self.codex_payload(gone), self.repo, self.gp)
+        self.assertFalse(self.armed())
+        self.assertEqual(r.returncode, 2, r.stderr.decode())
+        self.assertIn(gone, r.stderr.decode())
+
     def test_without_workdir_the_main_checkout_is_judged(self):
         run_hook(AUTO_INIT, self.commit_payload(), self.repo, self.gp)
         self.assertFalse(self.armed())

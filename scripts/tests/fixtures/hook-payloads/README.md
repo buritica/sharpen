@@ -15,8 +15,12 @@ provenance (`transcribed/codex`, `recorded/codex`):
 
 - **`transcribed/<host>/`**: written by hand from the host's hook reference.
   Everything here today is transcribed.
-- **`recorded/<host>/`**: captured from a live session. Empty so far. This is
-  the marked place for real captures; the first ones are expected from a live
+- **`recorded/<host>/`**: captured from a live session. The first is
+  `recorded/codex/posttooluse-git-commit.json`, from Codex 0.175.0's
+  `SHARPEN_HOOK_DUMP` capture of a commit in a `/sdlc:plan` worktree
+  (2026-12-10): no directory in `tool_input`, the worktree as top-level `cwd`
+  (here `__REPO__`), `tool_response` a string. Its ids and output are
+  placeholders; the shape and command are as captured. More are expected from a live
   Codex run.
 
 | Host | Transcribed from | Notes |
@@ -31,7 +35,6 @@ that mapping end to end.
 
 ## Adding a recorded payload
 
-<!-- ponytail: the scenarios below carry no tool_input.workdir; add a "commit in a /sdlc:plan worktree with workdir set" capture when the next Codex payloads are recorded, since that is what settles shell_parse.py's workdir-vs-cwd question -->
 1. Capture the hook's stdin in a live session: run the host with
    `SHARPEN_HOOK_DUMP=/tmp/payloads.jsonl` set, and each of sdlc's shell-tool
    hooks (auto-init, enforce, block-direct) appends the raw payload it was
