@@ -12,7 +12,7 @@ README listed 17 of 34 subpaths, and every one of those PRs passed review).
 
 It now runs on every review. A new script, `scripts/docs_surface.py`, lists what the diff
 adds to the public surface (`package.json` `exports`, `bin`, peers and version,
-`[project.scripts]`, names the entry files newly export) and the repo's docs rules
+`[project.scripts]`, names the entry files newly export, even when the manifest is unchanged, and new modules under a pattern subpath like `"./*"`) and the repo's docs rules
 (headings in `AGENTS.md`/`CLAUDE.md` that name docs, release notes or a changelog, outside
 sdlc's managed block). Manifests under test and fixture directories are skipped, and a
 changed manifest in a subdirectory adds that directory's README and CHANGELOG to the docs it

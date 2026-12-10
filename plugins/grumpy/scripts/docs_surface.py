@@ -15,8 +15,11 @@ Surface it reads (anything else is the reviewer's judgment):
 - every changed `package.json`: `exports` subpaths, `bin` names and
   `peerDependencies` added, removed or retargeted, and the `version`;
 - every changed `pyproject.toml`: `[project.scripts]` names and the version;
-- the entry files `exports` points at, when the diff changes them: names
-  added or removed by top-level `export` statements (JS/TS).
+- the entry files `exports` points at (the root manifest's, even when it is
+  unchanged), when the diff changes them: names added or removed by
+  top-level `export` statements (JS/TS);
+- a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new
+  subpath.
 
 Manifests under test or fixture directories (`tests/`, `fixtures/`,
 `testdata/`, `node_modules/` and the like) are not surface. A changed
@@ -39,6 +42,7 @@ without it, HEAD against the working tree. Output, first line always present:
 Exit 0, or 2 when git can't produce the diff. Pure stdlib.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -112,6 +116,24 @@ def _new_text(wt, head, path):
         except (OSError, UnicodeDecodeError):
             return None
     return _old_text(wt, head, path)
+
+
+def added_files(wt, base, head):
+    """Paths that are new between base and head (head None: the working
+    tree, untracked files included)."""
+    if head is None:
+        out = git(wt, "diff", "--name-only", "--diff-filter=A", base)
+        out += git(wt, "ls-files", "--others", "--exclude-standard")
+    else:
+        out = git(wt, "diff", "--name-only", "--diff-filter=A", base, head)
+    return [p for p in out.splitlines() if p]
+
+
+def _pattern_subpath(sub, target, path):
+    """`./*` + `src/*.ts` + `src/llm.ts` -> `./llm`."""
+    head, _, tail = target.partition("*")
+    stem = path[len(head) : len(path) - len(tail) if tail else None]
+    return sub.replace("*", stem, 1)
 
 
 def changed_files(wt, base, head):
@@ -350,10 +372,27 @@ def collect(wt, base=None):
             targets.update(t)
         else:
             items += [(i, i) for i in pyproject_surface(path, old, new)]
+    # The root manifest's subpaths count even when it is unchanged: a new
+    # name in an existing entry file (rootstock#71) or a new module under a
+    # pattern subpath (`"./*": "./src/*.ts"`) changes the surface on its own.
+    root_pkg = _new_text(wt, head, "package.json")
+    if root_pkg is not None and "package.json" not in files:
+        for sub, target in _exports(_json(root_pkg) or {}).items():
+            if target:
+                targets.setdefault(_resolve("package.json", target), sub)
+    added = set(added_files(wt, base_commit, head))
     for path in files:
         if path in targets and path.endswith(ENTRY_EXT):
             old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
             items += entry_surface(path, targets[path], old, new)
+            continue
+        for target, sub in targets.items():
+            if "*" in target and path in added and fnmatch.fnmatchcase(path, target):
+                item = (
+                    f"exports {_pattern_subpath(sub, target, path)} (new, under {sub})"
+                )
+                items.append((f"{item} at {path}", item))
+                break
     docs = []
     for d in doc_dirs:
         names = ("README.md", "CHANGELOG.md") + (
