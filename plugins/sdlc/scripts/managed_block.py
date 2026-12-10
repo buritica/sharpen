@@ -26,6 +26,9 @@ BEGIN = "<!-- sdlc:begin -->"
 END = "<!-- sdlc:end -->"
 FILES = ("AGENTS.md", "CLAUDE.md")
 STAMP_RE = re.compile(r"<!-- rendered by sdlc (\S+) ")
+# ponytail: a copy of grumpy docs_surface.py's RULE_HEADING (a plugin can't
+# import another's scripts); if test_docs_surface.py's rule headings and
+# test_managed_block.py's ever disagree, move both to one shared pattern.
 RULE_HEADING = re.compile(
     r"^(#{1,6})\s+(.*\b(?:docs?|documentation|release notes?|changelog)\b.*?)\s*#*\s*$",
     re.I,

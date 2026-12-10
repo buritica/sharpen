@@ -123,6 +123,21 @@ class NotesTest(Repo):
         self.write("AGENTS.md", "<!-- sdlc:begin -->\n## SDLC\n<!-- sdlc:end -->\n")
         self.assertIn("an unstamped version", mb.notes(self.repo)[0])
 
+    def test_cli_prints_the_notes_and_exits_zero(self):
+        self.write("AGENTS.md", "# x\n")
+        out = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(SCRIPTS, "managed_block.py"),
+                "--root",
+                self.repo,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(out.returncode, 0)
+        self.assertTrue(out.stdout.startswith("WARN no sdlc managed block"))
+
     def test_safe_notes_outside_git_is_empty(self):
         self.assertEqual(mb.safe_notes(self.repo), [])
 

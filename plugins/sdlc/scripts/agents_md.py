@@ -50,8 +50,7 @@ except ImportError:  # vendored without its sibling
     gs = None
 import managed_block as mb
 
-BEGIN = "<!-- sdlc:begin -->"
-END = "<!-- sdlc:end -->"
+BEGIN, END = mb.BEGIN, mb.END
 INCLUDE = "@AGENTS.md"
 OLD_HEADING = "## Run gates before every PR"
 TEMPLATE = os.path.join(
@@ -61,7 +60,7 @@ TEMPLATE = os.path.join(
 )
 NOT_CONFIGURED = "not configured — wire one and re-run `/sdlc:init`"
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-STAMP_RE = re.compile(r"<!-- rendered by sdlc (\S+) ")
+STAMP_RE = mb.STAMP_RE
 PLUGIN_MANIFEST = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     ".claude-plugin",
@@ -575,6 +574,31 @@ def refresh(root, overrides, check=False):
     return [(name, action, "")]
 
 
+def _refresh_main(args):
+    """`--refresh` from the command line: flags given override the block's
+    own facts. Exit as `main` documents."""
+    overrides = {
+        "test_cmd": args.test_cmd,
+        "lint_cmd": args.lint_cmd,
+        "format_cmd": args.format_cmd,
+        "typecheck_cmd": args.typecheck_cmd,
+        "deploy": args.deploy,
+        "changelog": args.changelog,
+        "grumpy": args.grumpy,
+    }
+    if args.default_branch != "main":
+        overrides["default_branch"] = args.default_branch
+    try:
+        results = refresh(args.root, overrides, check=args.check)
+    except (WireError, OSError) as exc:
+        print("agents_md: %s" % exc, file=sys.stderr)
+        return 2
+    for path, action, _ in results:
+        suffix = " (would change)" if args.check and action != "unchanged" else ""
+        print("%s | %s%s" % (path, action, suffix))
+    return 1 if args.check and results[0][1] != "unchanged" else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="agents_md.py",
@@ -629,26 +653,7 @@ def main(argv=None):
         )
     )
     if args.refresh:
-        overrides = {
-            "test_cmd": args.test_cmd,
-            "lint_cmd": args.lint_cmd,
-            "format_cmd": args.format_cmd,
-            "typecheck_cmd": args.typecheck_cmd,
-            "deploy": args.deploy,
-            "changelog": args.changelog,
-            "grumpy": args.grumpy,
-        }
-        if args.default_branch != "main":
-            overrides["default_branch"] = args.default_branch
-        try:
-            results = refresh(args.root, overrides, check=args.check)
-        except (WireError, OSError) as exc:
-            print("agents_md: %s" % exc, file=sys.stderr)
-            return 2
-        for path, action, _ in results:
-            suffix = " (would change)" if args.check and action != "unchanged" else ""
-            print("%s | %s%s" % (path, action, suffix))
-        return 1 if args.check and results[0][1] != "unchanged" else 0
+        return _refresh_main(args)
     if args.check and no_facts:
         try:
             results, drift = stamp_check(args.root, claude=args.claude)
