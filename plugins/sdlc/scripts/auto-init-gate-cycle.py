@@ -58,11 +58,6 @@ OVERLAY_SKILL_PATH = os.path.join(".claude", "skills", "sdlc", "SKILL.md")
 # manifest capability names, in chain order.
 SKILL_CAPABILITIES = ("simplify", "review", "fix", "imagine")
 
-# The docs-only rule lives in gate_base, so `record-gate.py --init tiny` and
-# this hook classify a diff the same way.
-DOCS_EXTENSIONS = gb.DOCS_EXTENSIONS
-DOCS_BASENAMES = gb.DOCS_BASENAMES
-
 
 # Deliberately does NOT claim the commit succeeded. This hook cannot know that:
 # the Bash PostToolUse payload's shape is undocumented, and `git commit && git
@@ -292,10 +287,6 @@ def _install_pre_push(workdir):
     )
 
 
-def _is_docs_path(path):
-    return gb.is_docs_path(path)
-
-
 def _base(workdir):
     """The review round's base for the branch checked out in `workdir`
     (gate_base.snapshot, without the network `gh` lookup a hook must not
@@ -350,7 +341,9 @@ def _pick_tier(workdir):
         return DEFAULT_TIER, "default (a git failure prevented computing the diff)"
     if not paths:
         return DEFAULT_TIER, "default (no changes found since the default branch)"
-    if all(_is_docs_path(p) for p in paths):
+    # gate_base owns the docs-only rule, so `record-gate.py --init tiny` and
+    # this hook classify a diff the same way.
+    if all(gb.is_docs_path(p) for p in paths):
         return "tiny", f"docs-only diff auto-detected ({len(paths)} file(s))"
     return DEFAULT_TIER, "default (diff includes non-docs files)"
 

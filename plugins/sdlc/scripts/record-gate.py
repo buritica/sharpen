@@ -349,6 +349,11 @@ def _set_base(path, branch, ref):
     return 0
 
 
+def _docs_review_at_init(tier, base, head):
+    """A tiny cycle on a docs-only diff still gets one docs review."""
+    return tier == "tiny" and gb.docs_only((base or {}).get("commit"), head)
+
+
 def _docs_only_now(path, branch):
     """True when `branch` is on a tiny cycle whose diff from the cycle's base
     is docs only, so the cycle needs one docs review (sharpen#110). A tiny
@@ -361,6 +366,20 @@ def _docs_only_now(path, branch):
         return False  # already required
     base = (bd.get(gc.BASE_KEY) or {}).get("commit")
     return gb.docs_only(base, rc.branch_head(branch))
+
+
+def _require_docs_review(data, branch):
+    """Store mutator: mark `branch`'s tiny cycle as needing one docs review."""
+    bd = data.get(branch)
+    if isinstance(bd, dict) and bd.get("tier") == "tiny":
+        bd[gs.DOCS_REVIEW_KEY] = True
+
+
+def _mark_docs_review(path, branch):
+    """Require the docs review once the committed diff turns out docs only.
+    The git call runs before update_store takes the lock."""
+    if _docs_only_now(path, branch):
+        gs.update_store(path, lambda d: _require_docs_review(d, branch))
 
 
 def _docs_check_fails(path, branch, cwd=None):
@@ -701,10 +720,7 @@ def main(argv):
                 gb.snapshot(branch, round_head, use_host=True) if round_head else None
             )
             round_added = gc.added_lines(round_head, base=(base or {}).get("commit"))
-            # A tiny cycle on a docs-only diff still gets one docs review.
-            docs_review = tier == "tiny" and gb.docs_only(
-                (base or {}).get("commit"), round_head
-            )
+            docs_review = _docs_review_at_init(tier, base, round_head)
             bd, dropped = gs.update_store(
                 path,
                 lambda d: _init_with_route(
@@ -798,8 +814,7 @@ def main(argv):
             if gate == "tests" and _docs_check_fails(path, branch):
                 _log("[gate] tests not recorded: fix the docs check above first")
                 return 1
-            if _docs_only_now(path, branch):
-                gs.update_store(path, lambda d: gs.require_docs_review(d, branch))
+            _mark_docs_review(path, branch)
             bd = gs.update_store(path, lambda d: gs.record_gate(d, branch, gate))
             remaining = gs.missing_gates(bd)
             done = (

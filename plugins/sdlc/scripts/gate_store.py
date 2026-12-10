@@ -82,10 +82,11 @@ ALL_GATE_NAMES = [
     "typecheck",
 ]
 
+# Set on a tiny cycle whose diff is docs only: the text is the change, so it
+# gets one `/grumpy:review docs` pass, nothing else from grumpy (sharpen#110).
+DOCS_REVIEW_KEY = "docs_review"
 GATES_BY_TIER = {
     "tiny": ["tests", "lint", "typecheck"],
-    # A tiny cycle on a docs-only diff: one docs review, nothing else from
-    # grumpy. The text is the change, so it gets read (sharpen#110).
     "tiny+docs": ["tests", "grumpy-review", "lint", "typecheck"],
     "small-medium": ALL_GATE_NAMES,
     "significant": ALL_GATE_NAMES,
@@ -588,19 +589,6 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-# Cycle key: a tiny cycle armed on a docs-only diff, which requires one
-# `/grumpy:review docs` pass (GATES_BY_TIER["tiny+docs"]).
-DOCS_REVIEW_KEY = "docs_review"
-
-
-def require_docs_review(data, branch):
-    """Mark a tiny cycle as docs-only, so it requires one docs review."""
-    bd = data.get(branch)
-    if isinstance(bd, dict) and bd.get("tier") == "tiny":
-        bd[DOCS_REVIEW_KEY] = True
-    return bd
-
-
 def init_gates(data, branch, tier, tier_reason=None, docs_review=False):
     """Initialize a branch cycle while preserving legacy state shape by default.
 
@@ -951,8 +939,7 @@ def _gate_marker(stamped, attested):
 
 def required_gates(branch_data):
     tier = branch_data.get("tier", "small-medium")
-    if tier == "tiny" and branch_data.get(DOCS_REVIEW_KEY):
-        tier = "tiny+docs"
+    tier += "+docs" if tier == "tiny" and branch_data.get(DOCS_REVIEW_KEY) else ""
     return GATES_BY_TIER.get(tier, ALL_GATE_NAMES)
 
 
