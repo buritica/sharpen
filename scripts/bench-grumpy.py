@@ -41,6 +41,7 @@ entry's `max_severity`.
 import argparse
 import datetime
 import fnmatch
+import importlib.util
 import hashlib
 import json
 import os
@@ -162,8 +163,9 @@ def _validate_fix(key, case):
     dupes = sorted({i for i in ids if ids.count(i) > 1})
     if dupes:
         raise ValueError(f"{case}: duplicate fix ids {dupes}")
-    if not isinstance(spec.get("allowed", []), list):
-        raise ValueError(f"{case}: fix.allowed must be a list of paths")
+    for field in ("allowed", "requires"):
+        if not isinstance(spec.get(field, []), list):
+            raise ValueError(f"{case}: fix.{field} must be a list")
 
 
 def _tree_files(root):
@@ -978,6 +980,17 @@ def _row_notes(s, host):
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+def _missing_modules(plan):
+    """Modules a planned fix case's scripts import (`fix.requires`) that this
+    python lacks. A guard that can't run would otherwise pass or fail on the
+    machine, not on the fix."""
+    need = set()
+    for case, pass_name, *_ in plan:
+        if pass_name == "fix":
+            need.update(load_key(case)["fix"].get("requires", []))
+    return sorted(m for m in need if importlib.util.find_spec(m) is None)
+
+
 def _passes(arg, host=None):
     """`all` on the oneshot host means the finding passes: it has no agent to
     edit code with, so it can't run fix."""
@@ -1209,6 +1222,14 @@ def cmd_run(args):
         plan = _plan(args, invoke, provider)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
+        return 2
+    missing = _missing_modules(plan)
+    if missing:
+        print(
+            "error: fix cases need these python modules for their scripts, in the"
+            f" python running the bench: {', '.join(missing)}",
+            file=sys.stderr,
+        )
         return 2
     binary = cmd_binary(args.cmd) if args.cmd else profile["binary"]
     if not shutil.which(binary):

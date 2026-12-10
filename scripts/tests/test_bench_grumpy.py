@@ -2259,6 +2259,9 @@ class FixCaseTest(unittest.TestCase):
     """The fix pass is scored by running the case's scripts, not by parsing."""
 
     CASE = "fix-billing"
+    # tests-pass needs pytest, which CI's stdlib-only python may lack; there
+    # the guard fails by design, and `run` refuses to start (see below).
+    NO_PYTEST = [] if importlib.util.find_spec("pytest") else ["tests-pass"]
 
     def _repo(self, overlay=None):
         d = tempfile.mkdtemp(prefix="bench-fix-test-")
@@ -2277,7 +2280,7 @@ class FixCaseTest(unittest.TestCase):
         repo, start = self._repo()
         s = bench.score_fix(self._key(), self.CASE, repo, start)
         self.assertEqual(s["recall"], 0.0, s["outputs"])
-        self.assertEqual(s["broken"], [], s["outputs"])
+        self.assertEqual(s["broken"], self.NO_PYTEST, s["outputs"])
         self.assertEqual(s["collateral"], [])
         self.assertFalse(s["clean"])
 
@@ -2285,9 +2288,9 @@ class FixCaseTest(unittest.TestCase):
         repo, start = self._repo("fixed")
         s = bench.score_fix(self._key(), self.CASE, repo, start)
         self.assertEqual(s["recall"], 1.0, s["outputs"])
-        self.assertEqual(s["broken"], [], s["outputs"])
+        self.assertEqual(s["broken"], self.NO_PYTEST, s["outputs"])
         self.assertEqual(s["collateral"], [])
-        self.assertTrue(s["clean"])
+        self.assertEqual(s["clean"], not self.NO_PYTEST)
         self.assertTrue(s["changed"])
 
     def test_a_file_outside_allowed_is_collateral(self):
@@ -2348,11 +2351,20 @@ class FixCaseTest(unittest.TestCase):
             "duplicate",
         )
         bad(lambda k: k["fix"].update(allowed="src/*"), "list")
+        bad(lambda k: k["fix"].update(requires="pytest"), "list")
         bad(lambda k: k.update(passes=["review"]), 'needs "fix" in passes')
 
     def test_oneshot_refuses_the_fix_pass(self):
         with self.assertRaisesRegex(ValueError, "fix edits code"):
             bench.build_command("oneshot", "fix")
+
+    def test_run_names_a_module_a_fix_case_needs(self):
+        plan = [(self.CASE, "fix"), ("billing-planted", "review")]
+        with mock.patch.object(bench.importlib.util, "find_spec", return_value=None):
+            self.assertEqual(bench._missing_modules(plan), ["pytest"])
+        with mock.patch.object(bench.importlib.util, "find_spec", return_value=True):
+            self.assertEqual(bench._missing_modules(plan), [])
+        self.assertEqual(bench._missing_modules([("billing-planted", "review")]), [])
 
     def test_all_passes_on_oneshot_leaves_out_fix(self):
         self.assertEqual(bench._passes("all", "oneshot"), list(bench.FINDING_PASSES))

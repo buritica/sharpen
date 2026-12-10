@@ -373,6 +373,9 @@ the repo the pass leaves. Its key has `"passes": ["fix"]`, a review report under
 - **allowed**: glob patterns for the files the pass may change. A changed file outside
   them is `collateral` and counts as noise. Without it, only the files the branch already
   changed are allowed.
+- **requires**: python modules the scripts import beyond the stdlib (`["pytest"]`).
+  `run` refuses to start without them, and a guard that needs one fails rather than
+  skip, so a machine without pytest can't pass a fix it never tested.
 
 The scripts run with the fixture repo as the working directory and stay in the case
 folder, so the pass never sees them. Check them against behavior, not wording: a fix can
