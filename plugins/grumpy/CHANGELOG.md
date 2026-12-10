@@ -14,7 +14,9 @@ It now runs on every review. A new script, `scripts/docs_surface.py`, lists what
 adds to the public surface (`package.json` `exports`, `bin`, peers and version,
 `[project.scripts]`, names the entry files newly export) and the repo's docs rules
 (headings in `AGENTS.md`/`CLAUDE.md` that name docs, release notes or a changelog, outside
-sdlc's managed block). Review inlines it into the `docs` aspect's prompt and puts its first
+sdlc's managed block). Manifests under test and fixture directories are skipped, and a
+changed manifest in a subdirectory adds that directory's README and CHANGELOG to the docs it
+lists. Review inlines it into the `docs` aspect's prompt and puts its first
 line in the report's new `_Docs:_` line. A surface item that a repo docs rule names, with no
 matching doc at HEAD, is WARN; one no rule covers is NOTE. With no surface change and no doc
 change the aspect adds nothing.

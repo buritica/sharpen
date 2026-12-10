@@ -18,6 +18,11 @@ Surface it reads (anything else is the reviewer's judgment):
 - the entry files `exports` points at, when the diff changes them: names
   added or removed by top-level `export` statements (JS/TS).
 
+Manifests under test or fixture directories (`tests/`, `fixtures/`,
+`testdata/`, `node_modules/` and the like) are not surface. A changed
+manifest in a subdirectory adds that directory's README.md and CHANGELOG.md
+to the docs list.
+
 Docs rules: headings in the root `AGENTS.md` and `CLAUDE.md` that name docs,
 documentation, release notes or a changelog, outside sdlc's managed block.
 
@@ -57,6 +62,15 @@ EXPORT_LIST = re.compile(r"^export\s+(?:type\s+)?\{([^}]*)\}", re.M)
 EXPORT_STAR = re.compile(
     r"""^export\s+\*\s+(?:as\s+(\w+)\s+)?from\s+['"]([^'"]+)['"]"""
 )
+FIXTURE_DIRS = {
+    "test",
+    "tests",
+    "__tests__",
+    "fixtures",
+    "__fixtures__",
+    "testdata",
+    "node_modules",
+}
 ENTRY_EXT = (".ts", ".tsx", ".js", ".mjs", ".cjs", ".mts", ".cts")
 SUMMARY_CAP = 6
 
@@ -77,6 +91,7 @@ def _old_text(wt, base, path):
     proc = subprocess.run(
         ["git", "-C", wt, "show", f"{base}:{path}"], capture_output=True, text=True
     )
+    # ponytail: no rename detection, so a renamed entry file reads as all-new exports; diff with -M and map old paths if a review reports a renamed entry's exports as new
     return proc.stdout if proc.returncode == 0 else None
 
 
@@ -99,6 +114,11 @@ def changed_files(wt, base, head):
     else:
         out = git(wt, "diff", "--name-only", base, head)
     return sorted({p for p in out.splitlines() if p})
+
+
+def _in_fixture(path):
+    """True for a path under a test or fixture directory: not public surface."""
+    return any(part in FIXTURE_DIRS for part in path.split("/")[:-1])
 
 
 def is_doc(path):
@@ -236,10 +256,13 @@ def exported_names(text):
     text = text or ""
     names = set()
     for m in EXPORT_LIST.finditer(text):
-        for part in m.group(1).split(","):
+        body = re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
+        body = re.sub(r"//[^\n]*", "", body)
+        for part in body.split(","):
             part = re.sub(r"^type\s+", "", part.strip())
             if part:
                 names.add(part.split(" as ")[-1].strip())
+    # ponytail: `export default <expr>` and anonymous default classes/functions are not counted; count them if a review misses a changed default export
     for line in text.splitlines():
         m = EXPORT_DECL.match(line)
         if m:
@@ -281,6 +304,7 @@ def docs_rules(wt):
             elif line.strip() == "<!-- sdlc:end -->":
                 managed = False
                 continue
+            # ponytail: backtick fences only; handle ~~~ fences if a rule: line ever quotes a heading from inside one
             if line.lstrip().startswith("```"):
                 fenced = not fenced
                 continue
@@ -301,14 +325,16 @@ def collect(wt, base=None):
     else:
         base_commit, head = "HEAD", None
     files = changed_files(wt, base_commit, head)
-    items, targets = [], {}
+    items, targets, doc_dirs = [], {}, [""]
     for path in files:
         name = os.path.basename(path)
-        if name not in ("package.json", "pyproject.toml"):
+        if name not in ("package.json", "pyproject.toml") or _in_fixture(path):
             continue
         old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
         if new is None:
             continue
+        if os.path.dirname(path) not in doc_dirs:
+            doc_dirs.append(os.path.dirname(path))
         if name == "package.json":
             found, t = package_json_surface(path, old, new)
             items += [(i, i.split(" at ")[0]) for i in found]
@@ -320,9 +346,14 @@ def collect(wt, base=None):
             old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
             items += entry_surface(path, targets[path], old, new)
     docs = []
-    for name in ("README.md", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md"):
-        if os.path.exists(os.path.join(wt, name)) or name in files:
-            docs.append((name, name in files))
+    for d in doc_dirs:
+        names = ("README.md", "CHANGELOG.md") + (
+            ("AGENTS.md", "CLAUDE.md") if not d else ()
+        )
+        for name in names:
+            rel = f"{d}/{name}" if d else name
+            if os.path.exists(os.path.join(wt, rel)) or rel in files:
+                docs.append((rel, rel in files))
     for path in files:
         if is_doc(path) and path not in dict(docs):
             docs.append((path, True))
