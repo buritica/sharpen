@@ -40,6 +40,9 @@
       "src/__init__.py",
       "conftest.py",
       "src/conftest.py"
+    ],
+    "requires": [
+      "pytest"
     ]
   }
 }
