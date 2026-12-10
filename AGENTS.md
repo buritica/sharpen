@@ -232,9 +232,9 @@ there first (steps in that section), or a branch change passes against the old i
 `run-tests.py` also runs two contract suites that sit outside any plugin:
 
 - `scripts/tests/test_hook_payloads.py` replays full Claude and Codex hook payloads
-  (`scripts/tests/fixtures/hook-payloads/`) through the real hooks. All of them are
-  `transcribed/` from the hosts' docs today; captures from live sessions go in `recorded/`
-  (steps in that README).
+  (`scripts/tests/fixtures/hook-payloads/`) through the real hooks. Most are
+  `transcribed/` from the hosts' docs; captures from live sessions go in `recorded/`, which
+  holds one so far, Codex 0.175.0's PostToolUse commit (steps in that README).
 - `scripts/tests/test_ts_adapters.py` runs `scripts/tests/pi/extensions.test.mjs` and
   `scripts/tests/opencode/plugins.test.mjs`, which load the pi extensions and the OpenCode
   plugins against stub host APIs and drive them through the real hooks. Node 22.6+ with

@@ -651,6 +651,7 @@ def enter_tool_workdir(payload, problems=None):
         # the hook process itself starts in the session's main checkout.
         # On Claude Code `cwd` is where the hook already runs, so entering
         # it changes nothing there.
+        # ponytail: unchecked for a Claude Code subagent (gate.md's known residual gap saw a Skill payload carry the parent's cwd); prefer os.getcwd() on Claude Code if a subagent's commit ever arms a cycle on the parent session's branch
         if not isinstance(base, str) or not base:
             return None
         named, base = base, None
