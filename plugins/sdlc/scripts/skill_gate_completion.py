@@ -15,6 +15,7 @@ import os
 
 import subprocess
 
+import gate_base as gb
 import gate_receipts as rc
 import gate_store as gs
 
@@ -348,6 +349,17 @@ def record_skill_completion(
         for b, (root, sha) in (heads or {}).items()
     }
     branch = gs.detect_branch(cwd)
+    if skill == "grumpy:review" and branch:
+        # A docs-only tiny cycle requires this review even when no gate was
+        # recorded since the commit (sharpen#110). git runs before the lock.
+        try:
+            gb.require_docs_review(path, branch, cwd=git_cwd)
+        except gs.StoreCorruptError as e:
+            return {
+                "recorded": False,
+                "error": f"gate store unreadable ({e})",
+                **result_metadata,
+            }
     holder = {}
 
     def mutate(store):

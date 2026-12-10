@@ -16,10 +16,6 @@ class DocsSafeListTest(unittest.TestCase):
     """The carry's docs class must never cover a file an agent executes."""
 
     SAFE = [
-        "README.md",
-        "plugins/sdlc/README.md",
-        "CHANGELOG.md",
-        "plugins/grumpy/CHANGELOG.md",
         "LICENSE",
         "CONTRIBUTING.rst",
         "docs/pi.md",
@@ -27,6 +23,12 @@ class DocsSafeListTest(unittest.TestCase):
         "assets/logo.png",
     ]
     UNSAFE = [
+        # README and changelogs make claims about the code (sharpen#110).
+        "README.md",
+        "plugins/sdlc/README.md",
+        "CHANGELOG.md",
+        "plugins/grumpy/CHANGELOG.md",
+        "HISTORY.md",
         "plugins/sdlc/commands/gate.md",
         "plugins/grumpy/skills/review/SKILL.md",
         "docs/SKILL.md",
@@ -62,6 +64,7 @@ class CarryTest(ReceiptTestBase):
         super().setUp()
         ignore_artifacts(self.repo)
         self.write("src.py", "def f():\n    return 1\n")
+        self.write("README.md", "# x\n")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "code")
         self.run_chain()
@@ -101,11 +104,19 @@ class CarryTest(ReceiptTestBase):
         self.assertEqual(self.pr_create().returncode, 0, self.pr_create().stderr)
 
     def test_safe_docs_carry(self):
-        self.commit_file("README.md", "# x\n")
+        self.commit_file("LICENSE", "MIT\n")
         self.commit_file("docs/use.md", "how\n")
         self.assert_carried(self.carry(), "docs")
         self.finish_checks()
         self.assertEqual(self.pr_create().returncode, 0)
+
+    def test_readme_edit_needs_a_reason(self):
+        # A README row is a claim about the code: no longer auto-safe.
+        self.commit_file("README.md", "# x, the tool\n")
+        r = self.carry()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--reason", r.stderr)
+        self.assert_carried(self.carry("--reason", "typo in the intro"), "manual")
 
     def test_agent_executed_markdown_never_carries_as_docs(self):
         self.commit_file("plugins/x/commands/do.md", "do the thing\n")
@@ -170,7 +181,7 @@ class CarryTest(ReceiptTestBase):
     def test_carries_chain(self):
         self.commit_file("src.py", "def f():\n    return 1  \n")
         self.assert_carried(self.carry(), "format")
-        self.commit_file("README.md", "# x\n")
+        self.commit_file("docs/notes.md", "# x\n")
         self.assert_carried(self.carry(), "docs")
         self.finish_checks()
         self.assertEqual(self.pr_create().returncode, 0)
@@ -185,11 +196,11 @@ class CarryTest(ReceiptTestBase):
         self.assertNotIn("carries", self.bd())
 
     def test_stale_block_points_at_carry(self):
-        self.commit_file("README.md", "# x\n")
+        self.commit_file("docs/intro.md", "# x\n")
         self.assertIn("--carry", self.pr_create().stderr)
 
     def test_init_clears_carries(self):
-        self.commit_file("README.md", "# x\n")
+        self.commit_file("docs/notes.md", "# x\n")
         self.assert_carried(self.carry(), "docs")
         self.cli("--init", "small-medium")
         self.assertNotIn("carries", self.bd())
@@ -321,14 +332,14 @@ class CarryEdgeTest(CarryTest):
 
     def test_reset_past_a_carry_then_docs_carries(self):
         reviewed = git(self.repo, "rev-parse", "HEAD").strip()
-        self.commit_file("README.md", "# x\n")
+        self.commit_file("docs/intro.md", "# x\n")
         self.assert_carried(self.carry(), "docs")
         git(self.repo, "reset", "-q", "--hard", reviewed)
         self.commit_file("docs/use.md", "how\n")
         self.assert_carried(self.carry(), "docs")
 
     def test_reason_is_kept_on_a_mechanical_carry(self):
-        self.commit_file("README.md", "# x\n")
+        self.commit_file("docs/intro.md", "# x\n")
         self.assert_carried(self.carry("--reason", "typo"), "docs")
         self.assertEqual(self.bd()["carries"][-1]["reason"], "typo")
 

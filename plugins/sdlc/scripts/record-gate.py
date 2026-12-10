@@ -108,6 +108,7 @@ def _init_with_route(
     round_added=None,
     new_rounds=False,
     base=None,
+    docs_review=False,
 ):
     """Init the cycle, apply this invocation's routing decision, and report the
     branches it stopped driving as `(branch_data, dropped)`.
@@ -127,6 +128,7 @@ def _init_with_route(
         branch,
         tier,
         evidence=rc.default_evidence(),
+        docs_review=docs_review,
     )
     bd[gc.ROUNDS_KEY] = history
     if base:
@@ -345,6 +347,11 @@ def _set_base(path, branch, ref):
             "re-init"
         )
     return 0
+
+
+def _docs_review_at_init(tier, base, head):
+    """A tiny cycle on a docs-only diff still gets one docs review."""
+    return tier == "tiny" and gb.docs_only((base or {}).get("commit"), head)
 
 
 def _docs_check_fails(path, branch, cwd=None):
@@ -685,6 +692,7 @@ def main(argv):
                 gb.snapshot(branch, round_head, use_host=True) if round_head else None
             )
             round_added = gc.added_lines(round_head, base=(base or {}).get("commit"))
+            docs_review = _docs_review_at_init(tier, base, round_head)
             bd, dropped = gs.update_store(
                 path,
                 lambda d: _init_with_route(
@@ -697,6 +705,7 @@ def main(argv):
                     round_added=round_added,
                     new_rounds=new_rounds,
                     base=base,
+                    docs_review=docs_review,
                 ),
             )
             if route_to_clear:
@@ -777,6 +786,7 @@ def main(argv):
             if gate == "tests" and _docs_check_fails(path, branch):
                 _log("[gate] tests not recorded: fix the docs check above first")
                 return 1
+            gb.require_docs_review(path, branch)
             bd = gs.update_store(path, lambda d: gs.record_gate(d, branch, gate))
             remaining = gs.missing_gates(bd)
             done = (

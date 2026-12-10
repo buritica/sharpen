@@ -58,30 +58,6 @@ OVERLAY_SKILL_PATH = os.path.join(".claude", "skills", "sdlc", "SKILL.md")
 # manifest capability names, in chain order.
 SKILL_CAPABILITIES = ("simplify", "review", "fix", "imagine")
 
-# Allowlist, not a denylist: an unrecognized extension (or none at all) is
-# NOT docs. See _pick_tier — under-classifying silently skips gates 2-6,
-# over-classifying is one `--init tiny` away from being right, so ties go to
-# the bigger tier.
-DOCS_EXTENSIONS = {
-    ".md",
-    ".mdx",
-    ".txt",
-    ".rst",
-    ".adoc",
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    # NOT .svg: unlike the raster formats above, SVG is XML and can carry
-    # <script>/event-handler payloads — a "docs-only" diff whose only file is
-    # a crafted .svg would otherwise skip the review gate for exactly the
-    # kind of content that needs it.
-    ".ico",
-    ".webp",
-    ".pdf",
-}
-DOCS_BASENAMES = {"LICENSE", "NOTICE", "CHANGELOG", "COPYING"}
-
 
 # Deliberately does NOT claim the commit succeeded. This hook cannot know that:
 # the Bash PostToolUse payload's shape is undocumented, and `git commit && git
@@ -311,14 +287,6 @@ def _install_pre_push(workdir):
     )
 
 
-def _is_docs_path(path):
-    base = os.path.basename(path)
-    if base in DOCS_BASENAMES:
-        return True
-    _, ext = os.path.splitext(path)
-    return ext.lower() in DOCS_EXTENSIONS
-
-
 def _base(workdir):
     """The review round's base for the branch checked out in `workdir`
     (gate_base.snapshot, without the network `gh` lookup a hook must not
@@ -373,7 +341,9 @@ def _pick_tier(workdir):
         return DEFAULT_TIER, "default (a git failure prevented computing the diff)"
     if not paths:
         return DEFAULT_TIER, "default (no changes found since the default branch)"
-    if all(_is_docs_path(p) for p in paths):
+    # gate_base owns the docs-only rule, so `record-gate.py --init tiny` and
+    # this hook classify a diff the same way.
+    if all(gb.is_docs_path(p) for p in paths):
         return "tiny", f"docs-only diff auto-detected ({len(paths)} file(s))"
     return DEFAULT_TIER, "default (diff includes non-docs files)"
 
@@ -543,6 +513,7 @@ def main():
                         tier,
                         tier_reason=tier_reason,
                         evidence=evidence,
+                        docs_review=tier == "tiny",
                     ),
                     rounds,
                     base,
@@ -590,9 +561,12 @@ def main():
             # reader to widen unless that changes.
             detail = (
                 f'It armed a tiny gate cycle for "{branch}" — every file '
-                "changed so far looks like docs/text/assets, so the grumpy "
-                "review gates don't apply. Run `/sdlc:gate --init "
-                "small-medium` (or `significant`) if that changes." + push_note
+                "changed so far looks like docs/text/assets, so tests, lint "
+                "and typecheck are vacuous and simplify, imagine and fix "
+                "don't apply. It still needs one docs review: run "
+                "`/grumpy:review docs` before opening the PR. Run "
+                "`/sdlc:gate --init small-medium` (or `significant`) if that "
+                "changes." + push_note
             )
         else:
             detail = (

@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.35.0
+# sdlc UPDATE — v4.36.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,30 +8,33 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## Added in 4.35.0 — a changelog check at gate 1, for repos that publish versions
+## Changed in 4.36.0 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying
 
-Opt-in: nothing changes in a repo that doesn't declare a changelog. `/sdlc:init` step 10
-now asks whether the repo publishes versions from a root `package.json` or
-`pyproject.toml` (the only manifests the check reads) and, on yes, passes
-`--changelog CHANGELOG.md`, which adds a `### Docs` section to the managed block. In a
-repo with that section, `scripts/docs_check.py` runs at gate 1 with no model call:
+A docs-only diff still uses the `tiny` cycle (tests, lint and typecheck vacuous), but the
+cycle now also requires `grumpy-review`: run `/grumpy:review docs` once, then
+`record-gate.py --verify review`. With grumpy 2.28 that pass runs only the `docs` aspect, in
+one agent, and checks the diff's claims about the code against the tree at HEAD: paths,
+commands, flags, exported names, and tables that map files to modules. Three docs-only PRs
+on 2026-12-10 added "Shared code from rootstock" tables, two of them missing rows; no
+reviewer read them because the tiny cycle skipped review (sharpen#110).
 
-```
-gate docs: FAIL
-  package.json version 0.19.0 -> 0.20.0
-  CHANGELOG.md: file not found
-  fix: add CHANGELOG.md with a "## 0.20.0 (YYYY-MM-DD)" section (what changed, who should upgrade, breaking, migrations)
-```
+The cycle learns it is docs-only from the committed diff: at `--init tiny` when the diff
+already is, from auto-init on the first commit, or else at the next `--record`, the review's
+`--verify`, a push, or the PR hook, so recording the vacuous gates before the docs commit doesn't
+skip the review. A tiny cycle on a small code change is unchanged (tests, lint, typecheck).
+In a repo without grumpy a docs-only cycle can no longer complete: install grumpy before a
+docs-only PR.
 
-A version bump needs a non-empty `## <version>` section (no override); an `exports`/`bin`
-or `[project.scripts]` change needs the changelog to change too, normally a line under
-`## Unreleased`, unless `docs_check.py --reason "<why>"` waives it for that HEAD (`--status`
-shows the waiver). `record-gate.py --record tests` runs the same check and refuses on a
-failure, and `--carry` no longer carries a version bump as release bookkeeping while its
-section is missing.
+`--carry` no longer treats README, CHANGELOG, CHANGES or HISTORY as safe docs: a
+capabilities row or a release note is a claim about the code. An edit to one after the
+review gates carries only as `manual` with `--reason` (the 30-line cap applies), or the
+review re-runs. LICENSE, NOTICE, COPYING, CONTRIBUTING, AUTHORS, prose under `docs/` and
+raster images still carry as `docs`. The managed block's wording changed for both; re-run
+`/sdlc:init` step 10 (or `agents_md.py`) to refresh it.
 
-To opt an existing repo in, re-run step 10 with `--changelog <path>`, or run
-`/sdlc:init` again. Leaving the flag off on a later re-run removes the section.
+Nothing to do otherwise, except for a docs PR already in flight: a `tiny` cycle armed before
+this version picks up the review at its next `--record`, `--verify review`, push or PR, so
+run `/grumpy:review docs` on it before opening the PR.
 
 ## Coming from 4.13 or earlier
 

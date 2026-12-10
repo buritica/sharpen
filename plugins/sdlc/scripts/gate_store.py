@@ -82,8 +82,12 @@ ALL_GATE_NAMES = [
     "typecheck",
 ]
 
+# Set on a tiny cycle whose diff is docs only: the text is the change, so it
+# gets one `/grumpy:review docs` pass, nothing else from grumpy (sharpen#110).
+DOCS_REVIEW_KEY = "docs_review"
 GATES_BY_TIER = {
     "tiny": ["tests", "lint", "typecheck"],
+    "tiny+docs": ["tests", "grumpy-review", "lint", "typecheck"],
     "small-medium": ALL_GATE_NAMES,
     "significant": ALL_GATE_NAMES,
 }
@@ -155,7 +159,7 @@ def skill_gated_message(gate):
         + (
             f"\n\nDon't have {SKILL_FOR_GATE[gate]}? Then this cycle cannot "
             "complete: install it, or re-init as `tiny` if the change genuinely "
-            "qualifies (≤3 lines, no executable code)."
+            "qualifies (≤3 lines of code; a docs-only tiny cycle needs it too)."
         )
         # Deliberately NOT mentioning --attest here. This message fires on
         # every manual --record of a skill-gated gate, including the very
@@ -585,7 +589,7 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def init_gates(data, branch, tier, tier_reason=None):
+def init_gates(data, branch, tier, tier_reason=None, docs_review=False):
     """Initialize a branch cycle while preserving legacy state shape by default.
 
     `tier_reason` records WHY this tier was picked, e.g. by
@@ -609,6 +613,8 @@ def init_gates(data, branch, tier, tier_reason=None):
     entry = {"tier": tier, "created_at": _now(), "gates": {}}
     if tier_reason:
         entry["tier_reason"] = tier_reason
+    if docs_review and tier == "tiny":
+        entry[DOCS_REVIEW_KEY] = True
     # `--init` doubles as the post-gate reset, so it clears every timestamp. The
     # route is not gate state — it says WHO is driving this branch's cycle — so
     # it survives a reset. Otherwise the mandatory "reset and re-run from gate 1"
@@ -932,7 +938,9 @@ def _gate_marker(stamped, attested):
 
 
 def required_gates(branch_data):
-    return GATES_BY_TIER.get(branch_data.get("tier", "small-medium"), ALL_GATE_NAMES)
+    tier = branch_data.get("tier", "small-medium")
+    tier += "+docs" if tier == "tiny" and branch_data.get(DOCS_REVIEW_KEY) else ""
+    return GATES_BY_TIER.get(tier, ALL_GATE_NAMES)
 
 
 def missing_gates(branch_data):
@@ -957,8 +965,8 @@ def determine_gate(skill, branch_data):
         return None
     if mapped != "grumpy-fix":
         # A tier that doesn't require this gate has no business recording it.
-        # This is what keeps a `tiny` cycle from looking like a candidate for
-        # `grumpy-review` when the auto-record hook scans other worktrees.
+        # This keeps a `tiny` cycle (one not marked docs-only) from looking like
+        # a candidate for `grumpy-review` when the hook scans other worktrees.
         if branch_data is not None and mapped not in required_gates(branch_data):
             return None
         return mapped
@@ -990,6 +998,8 @@ def format_status(branch_data, branch=None):
     tier_reason = branch_data.get("tier_reason")
     if tier_reason:
         lines.append(f"  reason: {tier_reason}")
+    if branch_data.get(DOCS_REVIEW_KEY):
+        lines.append("  docs-only: the cycle includes one `/grumpy:review docs` pass")
     sources = route_sources(branch_data)
     if sources:
         # A wrong route is the failure mode that used to be invisible; print it.

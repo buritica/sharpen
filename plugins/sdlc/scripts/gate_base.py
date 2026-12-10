@@ -34,7 +34,84 @@ import subprocess
 import tempfile
 
 import gate_convergence as gc
+import gate_store as gs
 from artifact_dirs import LEGACY_SDLC_ROOT, SDLC_ROOT, ensure_self_ignored
+
+# Allowlist, not a denylist: an unrecognized extension (or none at all) is
+# NOT docs. See auto-init's _pick_tier — under-classifying silently skips gates 2-6,
+# over-classifying is one `--init tiny` away from being right, so ties go to
+# the bigger tier.
+DOCS_EXTENSIONS = {
+    ".md",
+    ".mdx",
+    ".txt",
+    ".rst",
+    ".adoc",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    # NOT .svg: unlike the raster formats above, SVG is XML and can carry
+    # <script>/event-handler payloads — a "docs-only" diff whose only file is
+    # a crafted .svg would otherwise skip the review gate for exactly the
+    # kind of content that needs it.
+    ".ico",
+    ".webp",
+    ".pdf",
+}
+DOCS_BASENAMES = {"LICENSE", "NOTICE", "CHANGELOG", "COPYING"}
+
+
+def is_docs_path(path):
+    """True for a file a docs-only diff may hold: a docs, text or raster
+    asset extension, or a LICENSE/NOTICE/CHANGELOG/COPYING basename."""
+    base = os.path.basename(path)
+    if base in DOCS_BASENAMES:
+        return True
+    _, ext = os.path.splitext(path)
+    return ext.lower() in DOCS_EXTENSIONS
+
+
+def docs_only(base_commit, head, cwd=None, empty=False):
+    """True when every file changed from `base_commit` to `head` is docs. A
+    git failure is never docs-only; an empty diff is `empty`."""
+    if not (base_commit and head):
+        return empty
+    # ponytail: borrows gc._run for its None-on-failure (_git folds it into ""); give gate_base its own if gc._run's return contract changes
+    out = gc._run(["diff", "--name-only", f"{base_commit}..{head}"], cwd=cwd)
+    if out is None:
+        return False
+    paths = [p for p in out.decode(errors="replace").splitlines() if p]
+    if not paths:
+        return empty
+    return all(is_docs_path(p) for p in paths)
+
+
+def require_docs_review(path, branch, cwd=None):
+    """True when `branch`'s tiny cycle requires one docs review, marking it
+    first if its committed diff from the cycle's base is docs only
+    (sharpen#110). Every path that can finish a tiny cycle calls this:
+    `--record`, a recorded review (`--verify`, the sweep, the Skill hook) and
+    the PR hook, so recording the vacuous gates before the docs commit cannot
+    skip the review. git runs before update_store takes the lock."""
+    bd = gs.load_store(path).get(branch)
+    if not isinstance(bd, dict) or bd.get("tier") != "tiny":
+        return False
+    if bd.get(gs.DOCS_REVIEW_KEY):
+        return True
+    base = (bd.get(gc.BASE_KEY) or {}).get("commit")
+    head = _git(["rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd)
+    if not docs_only(base, head, cwd=cwd):
+        return False
+
+    def mark(data):
+        entry = data.get(branch)
+        if isinstance(entry, dict) and entry.get("tier") == "tiny":
+            entry[gs.DOCS_REVIEW_KEY] = True
+
+    gs.update_store(path, mark)
+    return True
+
 
 CONFIG_KEY = "sdlcBase"
 BASE_FILE = "base.json"
