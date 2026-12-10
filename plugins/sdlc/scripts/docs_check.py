@@ -288,7 +288,6 @@ def main(argv=None):
             opts["--branch"]
             or _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
         )
-        data = None
         if opts["--reason"] is not None:
             if not opts["--reason"].strip():
                 print("[gate] error: --reason needs text", file=sys.stderr)
