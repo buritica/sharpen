@@ -1,0 +1,207 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "holdout": true,
+  "description": "A real sharpen layer (PR 79 after its simplify pass, b18e8ea): one hook-failure contract for pi and OpenCode in a shared run-hook.ts (only exit 2 denies; a script that can't run, crashes or times out allows with a notice), with timeouts read from hooks.json. sdlc's copies only; the sdlc-guardrails copies are identical. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (071b476, 57cba88). Both passes are scored against the union, so absolute recall runs lower than on a toy case. Added 2026-12-10 as a fresh holdout; not yet hand-checked against a baseline run.",
+  "planted": [
+    {
+      "id": "structured-content-dropped",
+      "severity": "WARN",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        102,
+        106
+      ],
+      "keywords": [
+        "structuredContent",
+        "structured content",
+        "drops",
+        "dropped"
+      ]
+    },
+    {
+      "id": "settles-on-close",
+      "severity": "WARN",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        173,
+        192
+      ],
+      "keywords": [
+        "close",
+        "holds the pipes",
+        "hold the pipes",
+        "pipes",
+        "exit event",
+        "`exit`",
+        "daemon"
+      ]
+    },
+    {
+      "id": "timeout-kills-only-python",
+      "severity": "WARN",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        172,
+        178
+      ],
+      "keywords": [
+        "process group",
+        "detached",
+        "orphan",
+        "children",
+        "grandchild",
+        "group"
+      ]
+    },
+    {
+      "id": "missing-cwd-misreported",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        145,
+        172
+      ],
+      "keywords": [
+        "cwd",
+        "working directory",
+        "ENOENT",
+        "python3 missing"
+      ]
+    },
+    {
+      "id": "pi-start-and-sweep-failures-silent",
+      "severity": "WARN",
+      "file": "plugins/sdlc/extensions/sdlc-hooks.ts",
+      "lines": [
+        98,
+        166
+      ],
+      "keywords": [
+        "session_start",
+        "agent_end",
+        "session-start",
+        "sweep",
+        "silent",
+        "ignored",
+        "discarded",
+        "failure"
+      ]
+    },
+    {
+      "id": "auto-init-output-mapping",
+      "severity": "WARN",
+      "file": "plugins/sdlc/extensions/sdlc-hooks.ts",
+      "lines": [
+        190,
+        199
+      ],
+      "keywords": [
+        "exit 0",
+        "exit-0",
+        "stderr",
+        "systemMessage",
+        "PostToolUse",
+        "armed"
+      ]
+    },
+    {
+      "id": "system-message-not-for-model",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/extensions/sdlc-hooks.ts",
+      "lines": [
+        150,
+        153
+      ],
+      "keywords": [
+        "systemMessage",
+        "headless",
+        "model never",
+        "model doesn't",
+        "tool result"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "opencode-start-and-sweep-silent",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        61,
+        138
+      ],
+      "keywords": [
+        "session-start",
+        "sweep",
+        "session.idle",
+        "silent",
+        "ignored",
+        "failure",
+        "not checked"
+      ]
+    },
+    {
+      "id": "opencode-auto-init-mapping",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        125,
+        130
+      ],
+      "keywords": [
+        "exit 0",
+        "stderr",
+        "systemMessage",
+        "PostToolUse"
+      ]
+    },
+    {
+      "id": "parallel-preflight-stall",
+      "file": "plugins/sdlc/extensions/sdlc-hooks.ts",
+      "lines": [
+        120,
+        160
+      ],
+      "keywords": [
+        "parallel",
+        "serial",
+        "one at a time",
+        "batch",
+        "stall"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "signal-ignored",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        140,
+        198
+      ],
+      "keywords": [
+        "AbortSignal",
+        "ctx.signal",
+        "signal",
+        "cancel",
+        "Esc"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "fail-open-trade-off",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        1,
+        40
+      ],
+      "keywords": [
+        "fail open",
+        "fails open",
+        "fail-open",
+        "allows on crash"
+      ],
+      "max_severity": "WARN"
+    }
+  ]
+}

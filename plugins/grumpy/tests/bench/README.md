@@ -196,12 +196,12 @@ OpenAI; it is planted toy code, but say so if that matters where you run it.
 
 ## Cost
 
-Fifteen cases: five for review, two for imagine, one for fix, and seven real-size replays
-that run both. `run --pass all` with the default three repeats is 66 headless sessions per host,
-model and mode, so a two-model, two-mode eval is 264. The replays are where the money goes: on
+Seventeen cases: five for review, two for imagine, one for fix, and nine real-size replays
+that run both. `run --pass all` with the default three repeats is 78 headless sessions per host,
+model and mode, so a two-model, two-mode eval is 312. The replays are where the money goes: on
 Claude Code a toy case costs about $0.15 per run, a review of a replay $0.50 to $1.40
 single and $1.40 to $4.80 fanned out (2026-12-04). `--cases climb` is not the cheap half:
-54 sessions (18 case/pass slots, three repeats), five of them replays run twice, hours of
+66 sessions (22 case/pass slots, three repeats), seven of them replays run twice, hours of
 wall time at the 1200-second ceiling, and enough to meet a provider's rolling usage cap
 mid-run (there is no early stop; each remaining run then fails short). `--cases
 holdout` is 12. `--cases <names>` and `--repeat 1` give a quick check. On `oneshot` a run is API calls rather than a session: eight per review run
@@ -250,8 +250,10 @@ Before you run it:
 | `replay-install-opencode` | both | A real sharpen layer (PR 78's first commit, an 18 KB diff): `install-opencode.py` writes plugin paths into `opencode.json`. Planted: the nine issues its simplify, review and imagine found and its next three commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, escaped non-ASCII, a traceback and a leftover temp file on a failed write, unused parameters, a setup user mismatch in the docs), and three the bench found that are still on main (a plain rerun drops sdlc-guardrails, `--uninstall` on a `.jsonc` says to add entries by hand, the docs point at a deleted "option 1"). |
 | `replay-fix-stage` | both | A real sharpen layer (PR 73's first commit, an 18 KB diff): `/grumpy:fix` picks its own receipt stage. sdlc's `gate_store.py` rides along unchanged, because the stage has to agree with its `determine_gate`. Planted: the three issues its review and imagine found and its next two commits fixed, and one the bench found that a later rewrite fixed (a `fix-review` receipt from an earlier round is never checked against a newer review). |
 | `replay-review-single` | both | A real sharpen layer (PR 76's first commit, a 12 KB diff, mostly prompt text): review gains a single mode picked by diff size, and the bench gains `--mode single`. Planted: the seven issues its review passes found and its next three commits fixed. |
-| `replay-carry-restack` | both, holdout | A real sharpen layer (PR 72's first commit, a 29 KB diff): `record-gate.py --carry` carries gates over a restack whose conflict resolution changed the branch's own lines. Planted: the four issues its review and imagine found and its next two commits fixed. |
-| `replay-opencode-plugins` | both, holdout | A real sharpen layer (PR 77's first commit, TypeScript): OpenCode plugins map `tool.execute.before`/`after` and `session.idle` onto sdlc's python hooks, with the pi adapter's `run-hook.ts` riding along unchanged as the contract they call. Planted: the five issues its simplify, review and imagine found and its next three commits fixed. |
+| `replay-carry-restack` | both | A real sharpen layer (PR 72's first commit, a 29 KB diff): `record-gate.py --carry` carries gates over a restack whose conflict resolution changed the branch's own lines. Planted: the four issues its review and imagine found and its next two commits fixed. |
+| `replay-opencode-plugins` | both | A real sharpen layer (PR 77's first commit, TypeScript): OpenCode plugins map `tool.execute.before`/`after` and `session.idle` onto sdlc's python hooks, with the pi adapter's `run-hook.ts` riding along unchanged as the contract they call. Planted: the five issues its simplify, review and imagine found and its next three commits fixed. |
+| `replay-audit-json` | both, holdout | A real sharpen layer (PR 95's first commit, a 38 KB diff): `/sdlc:audit --json` renders findings through `audit_report.py`, and a Release tags workflow tags each plugin version. Planted: the five issues its review and imagine found and its next three commits fixed. |
+| `replay-hook-contract` | both, holdout | A real sharpen layer (PR 79 after its simplify pass, TypeScript, a 39 KB diff): one hook-failure contract for pi and OpenCode in a shared `run-hook.ts`, with timeouts from `hooks.json` (sdlc's copies only; sdlc-guardrails' are identical). Planted: the seven issues its review and imagine found and its next two commits fixed. |
 
 The replays' acceptable lists hold real issues later runs found that the layer didn't
 fix, and things a run can only see because the replay leaves files out (a version
@@ -271,9 +273,9 @@ holdout` to check that the gain holds on diffs nobody tuned for. Compare a climb
 against a climb baseline and a holdout run against a holdout baseline: `compare` counts
 a case the candidate lacks as a regression, so a split run never compares clean against
 a full one. Know what the holdout can tell you: it is two replays, scored per case and
-pass like every other row (`compare` computes no per-split recall), with four and five
-planted issues, so one issue missed in one repeat of three moves that row's recall by 7 or
-8 points, missed in every repeat by 20 or 25, and `compare` calls any drop a regression
+pass like every other row (`compare` computes no per-split recall), with five and seven
+planted issues, so one issue missed in one repeat of three moves that row's recall by 5 to
+7 points, missed in every repeat by 14 to 20, and `compare` calls any drop a regression
 until you pass `--recall-drop`. It holds no clean or comment-only diff, so it says nothing
 about blocking noise; read the climb run's noise cases for that. A holdout run with a
 timed-out or `exit-nonzero` run is rerun, not read: twelve sessions leave no room for a

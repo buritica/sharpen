@@ -1456,9 +1456,13 @@ def cmd_commands(args):
 def cmd_cases(_args):
     for case in list_cases():
         key = load_key(case)
-        print(
-            f"{case:24} {','.join(key['passes']):14} {_split(key):8} planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
+        fix = key.get("fix")
+        counts = (
+            f"checks={len(fix['checks'])} guards={len(fix.get('guards', []))}"
+            if fix
+            else f"planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
         )
+        print(f"{case:24} {','.join(key['passes']):14} {_split(key):8} {counts}")
     return 0
 
 

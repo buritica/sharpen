@@ -1,0 +1,109 @@
+{
+  "passes": [
+    "review",
+    "imagine"
+  ],
+  "holdout": true,
+  "description": "A real sharpen layer (PR 95's first commit, 0d77f6b): /sdlc:audit --json renders findings through a new audit_report.py, and a Release tags workflow tags each plugin version. Planted issues are the ones that layer's own review and imagine passes found and its next commits fixed (6b4302d, 717eb3b, 207a787). Both passes are scored against the union, so absolute recall runs lower than on a toy case. Added 2026-12-10 as a fresh holdout; not yet hand-checked against a baseline run.",
+  "planted": [
+    {
+      "id": "p8-fail-subchecks-graded",
+      "severity": "WARN",
+      "file": "plugins/sdlc/scripts/audit_report.py",
+      "lines": [
+        116,
+        119
+      ],
+      "keywords": [
+        "P8 FAIL",
+        "FAIL",
+        "no deploy workflow",
+        "sub-check",
+        "subcheck",
+        "P8-A"
+      ]
+    },
+    {
+      "id": "audit-md-p8-fail-subchecks",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/commands/audit.md",
+      "lines": [
+        226,
+        229
+      ],
+      "keywords": [
+        "P8-A",
+        "sub-check",
+        "subcheck",
+        "N/A",
+        "FAIL"
+      ]
+    },
+    {
+      "id": "check-id-not-string",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/scripts/audit_report.py",
+      "lines": [
+        87,
+        89
+      ],
+      "keywords": [
+        "TypeError",
+        "unhashable",
+        "not a string",
+        "non-string",
+        "isinstance",
+        "traceback"
+      ]
+    },
+    {
+      "id": "audit-steps-assume-three-severities",
+      "severity": "NOTE",
+      "file": "plugins/sdlc/commands/audit.md",
+      "lines": [
+        95,
+        336
+      ],
+      "keywords": [
+        "non-PASS",
+        "PASS / WARN / FAIL",
+        "everything is PASS",
+        "three severities",
+        "SKIP",
+        "INFO"
+      ]
+    },
+    {
+      "id": "annotated-tag-untested",
+      "severity": "NOTE",
+      "file": "scripts/tests/test_release_tags.py",
+      "lines": [
+        37,
+        172
+      ],
+      "keywords": [
+        "annotated",
+        "peeled",
+        "^{}",
+        "tag object"
+      ]
+    }
+  ],
+  "acceptable": [
+    {
+      "id": "json-error-undefined",
+      "file": "plugins/sdlc/commands/audit.md",
+      "lines": [
+        280,
+        310
+      ],
+      "keywords": [
+        "--json",
+        "error document",
+        "exit 2",
+        "parse"
+      ],
+      "max_severity": "WARN"
+    }
+  ]
+}
