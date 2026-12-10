@@ -21,6 +21,11 @@ Surface it reads (anything else is the reviewer's judgment):
 - a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new
   subpath.
 
+An `exports` target git doesn't track (a built `dist/index.js`) can't be
+read, so it is listed under `untracked export targets` and counted on the
+first line instead of passing for "no new names". Only the root manifest's
+entries are read when the manifest itself is unchanged.
+
 Manifests under test or fixture directories (`tests/`, `fixtures/`,
 `testdata/`, `node_modules/` and the like) are not surface. A changed
 manifest in a subdirectory adds that directory's README.md and CHANGELOG.md
@@ -35,6 +40,8 @@ without it, HEAD against the working tree. Output, first line always present:
   docs|surface: <items or none>|rule: <file "heading" (line N), or none found>
   surface:
   - exports ./llm (new) at src/llm/index.ts
+  untracked export targets (...):   # only when there are some
+  - ./cli -> dist/cli.js
   docs:
   - README.md: touched | not touched
   docs-only: yes          # only when every changed file is a doc
@@ -397,6 +404,18 @@ def _docs_list(wt, files, doc_dirs):
     return docs
 
 
+def _untracked_targets(wt, targets):
+    """[(subpath, target)] for export targets git doesn't track, such as
+    built `dist/` files: source changes behind them never show as names."""
+    plain = sorted(t for t in targets if "*" not in t)
+    if not plain:
+        return []
+    tracked = set(
+        git(wt, "ls-files", "--", *(f":(literal){t}" for t in plain)).split("\n")
+    )
+    return [(targets[t], t) for t in plain if t not in tracked]
+
+
 def collect(wt, base=None):
     """The dict main() prints from; `surface` holds (full, brief) pairs.
     Raises GitError when git can't diff."""
@@ -420,6 +439,7 @@ def collect(wt, base=None):
     return {
         "files": files,
         "surface": items,
+        "untracked": _untracked_targets(wt, targets),
         "rules": docs_rules(wt),
         "docs": docs,
         "docs_only": bool(files) and all(is_doc(p) for p in files),
@@ -434,11 +454,21 @@ def render(result):
             short += f"; +{len(surface) - SUMMARY_CAP} more"
     else:
         short = "none"
+    unread = result.get("untracked", [])
+    if unread:
+        short += f"; {len(unread)} export target{'s' if len(unread) > 1 else ''} untracked, names not read"
     rules = "; ".join(f'{f} "{h}" (line {n})' for f, h, n in result["rules"])
     out = [f"docs|surface: {short}|rule: {rules or 'none found'}"]
     if surface:
         out.append("surface:")
         out += [f"- {full}" for full, _ in surface]
+    if unread:
+        out.append(
+            "untracked export targets (built files? new names behind them are not listed):"
+        )
+        out += [f"- {sub} -> {target}" for sub, target in unread[:SUMMARY_CAP]]
+        if len(unread) > SUMMARY_CAP:
+            out.append(f"- +{len(unread) - SUMMARY_CAP} more")
     if result["docs"]:
         out.append("docs:")
         out += [

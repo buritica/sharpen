@@ -285,7 +285,31 @@ class DocsSurfaceTest(unittest.TestCase):
         )
         self.commit("many")
         first = self.run_it().splitlines()[0]
-        self.assertIn(f"; +{9 - ds.SUMMARY_CAP} more|", first)
+        self.assertIn(f"; +{9 - ds.SUMMARY_CAP} more;", first)
+        self.assertIn(f"- +{8 - ds.SUMMARY_CAP} more", self.run_it())
+
+    def test_untracked_export_target_is_named_not_silent(self):
+        # A built dist/ entry: source changes behind it never show as names.
+        self.write(
+            "package.json",
+            {
+                "name": "@x/pkg",
+                "version": "0.1.0",
+                "exports": {"./a": "./src/a.ts", "./cli": "./dist/cli.js"},
+            },
+        )
+        self.commit("dist entry")
+        git(self.repo, "branch", "-f", "main", "HEAD")
+        self.write("src/cli.ts", "export function run() {}\n")
+        self.commit("cli source")
+        out = self.run_it()
+        self.assertTrue(
+            out.startswith(
+                "docs|surface: none; 1 export target untracked, names not read|"
+            ),
+            out,
+        )
+        self.assertIn("- ./cli -> dist/cli.js", out)
 
     def test_deleted_manifest_in_working_tree_is_skipped(self):
         self.write("packages/sub/package.json", {"name": "sub", "version": "1.0.0"})
