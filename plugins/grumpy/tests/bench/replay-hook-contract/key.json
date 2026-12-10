@@ -4,7 +4,7 @@
     "imagine"
   ],
   "holdout": true,
-  "description": "A real sharpen layer (PR 79 after its simplify pass, b18e8ea): one hook-failure contract for pi and OpenCode in a shared run-hook.ts (only exit 2 denies; a script that can't run, crashes or times out allows with a notice), with timeouts read from hooks.json. sdlc's copies only; the sdlc-guardrails copies are identical. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (071b476, 57cba88). Both passes are scored against the union, so absolute recall runs lower than on a toy case. Added 2026-12-10 as a fresh holdout; not yet hand-checked against a baseline run.",
+  "description": "A real sharpen layer (PR 79 after its simplify pass, b18e8ea): one hook-failure contract for pi and OpenCode in a shared run-hook.ts (only exit 2 denies; a script that can't run, crashes or times out allows with a notice), with timeouts read from hooks.json. sdlc's copies only; the sdlc-guardrails copies are identical. Planted issues are the ones that layer's own review and imagine passes found and its next two commits fixed (071b476, 57cba88). Both passes are scored against the union, so absolute recall runs lower than on a toy case. Added 2026-12-10 as a fresh holdout. Hand-checked once against the 2026-12-10 holdout baseline (review and imagine, b9fc999, 12 runs): keywords narrowed where they paired findings about other things, and recurring real issues added as acceptable.",
   "planted": [
     {
       "id": "structured-content-dropped",
@@ -16,9 +16,7 @@
       ],
       "keywords": [
         "structuredContent",
-        "structured content",
-        "drops",
-        "dropped"
+        "structured content"
       ]
     },
     {
@@ -51,9 +49,10 @@
         "process group",
         "detached",
         "orphan",
-        "children",
         "grandchild",
-        "group"
+        "SIGKILL",
+        "only python",
+        "kills only"
       ]
     },
     {
@@ -101,10 +100,9 @@
       "keywords": [
         "exit 0",
         "exit-0",
-        "stderr",
-        "systemMessage",
         "PostToolUse",
-        "armed"
+        "auto-init",
+        "debug log"
       ]
     },
     {
@@ -202,6 +200,122 @@
         "allows on crash"
       ],
       "max_severity": "WARN"
+    },
+    {
+      "id": "fixture-lacks-guardrails-copy",
+      "file": "scripts/tests/pi/extensions.test.mjs",
+      "lines": [
+        1,
+        436
+      ],
+      "keywords": [
+        "guardrails",
+        "GUARD_",
+        "ENOENT",
+        "missing",
+        "not in this tree",
+        "byte-identical"
+      ]
+    },
+    {
+      "id": "fixture-lacks-guardrails-copy-header",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        20,
+        25
+      ],
+      "keywords": [
+        "copied into",
+        "guardrails copy",
+        "sdlc-guardrails"
+      ]
+    },
+    {
+      "id": "deny-reason-unused",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        108,
+        120
+      ],
+      "keywords": [
+        "denyReason"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "timeouts-swallow-bad-hooks-json",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        70,
+        92
+      ],
+      "keywords": [
+        "catch",
+        "malformed",
+        "swallow",
+        "DEFAULT_TIMEOUT_S",
+        "hooks.json"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "denied-and-failure-type",
+      "file": "plugins/sdlc/extensions/lib/run-hook.ts",
+      "lines": [
+        43,
+        55
+      ],
+      "keywords": [
+        "denied",
+        "failure",
+        "union"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "block-direct-drops-enforce-note",
+      "file": "plugins/sdlc/extensions/sdlc-hooks.ts",
+      "lines": [
+        130,
+        152
+      ],
+      "keywords": [
+        "block-direct",
+        "override",
+        "early return",
+        "drops",
+        "throws away"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "held-map-leak",
+      "file": "plugins/sdlc/extensions/sdlc-hooks.ts",
+      "lines": [
+        93,
+        175
+      ],
+      "keywords": [
+        "held",
+        "leak"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "test-reparses-hooks-json",
+      "file": "scripts/tests/pi/extensions.test.mjs",
+      "lines": [
+        180,
+        215
+      ],
+      "keywords": [
+        "same regex",
+        "re-implements",
+        "re-parses",
+        "parser",
+        "last"
+      ],
+      "max_severity": "NOTE"
     }
   ]
 }
