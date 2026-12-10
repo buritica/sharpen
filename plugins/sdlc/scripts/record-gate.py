@@ -474,7 +474,10 @@ def _carry(path, branch, reason, reviewed_base_ref=None):
     if klass == "bookkeeping" and _docs_check_fails(path, branch):
         _log(
             "[gate] cannot carry: a version bump carries as release bookkeeping "
-            "only when its changelog section exists"
+            "only when its changelog section exists. Renumbering a heading in a "
+            "plugins/*/CHANGELOG.md still carries; writing the section anywhere "
+            "else (a root CHANGELOG.md included) is not bookkeeping, so it needs a "
+            f"re-run of the chain: --init {bd.get('tier')}"
         )
         return 1
     note = reason.strip() if reason and reason.strip() else None

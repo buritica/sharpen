@@ -310,6 +310,7 @@ class DocsCheckCarryTest(tr.ReceiptTestBase):
         self.assertIn("gate docs: FAIL", r.stderr)
         self.assertIn("only when its changelog section exists", r.stderr)
         self.assertNotIn("tests not recorded", r.stderr)
+        self.assertIn("a root CHANGELOG.md included", r.stderr)
         self.write(self.LOG, "# log\n\n## 1.2.0\n\n- f\n")  # renumbered
         self.commit_all("notes")
         self.assert_carried(self.carry(), "bookkeeping")
