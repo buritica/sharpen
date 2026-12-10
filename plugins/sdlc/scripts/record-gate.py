@@ -354,7 +354,14 @@ def _docs_check_fails(path, branch, cwd=None):
     import docs_check as dc
 
     root = gs.git_root(cwd)
-    if not root or not dc.declared_changelog(root):
+    try:
+        declared = root and dc.declared_changelog(root)
+    except dc.CheckError as exc:
+        # An unreadable or half-marked AGENTS.md declares nothing we can
+        # read: skip, as a repo with no declaration does.
+        _log(f"[gate] docs check skipped: {exc}")
+        return False
+    if not declared:
         return False
     bd = gs.load_store(path).get(branch)
     try:
@@ -362,8 +369,6 @@ def _docs_check_fails(path, branch, cwd=None):
     except dc.CheckError as exc:
         _log(f"[gate] docs check could not run: {exc}")
         return True
-    if code:
-        _log("[gate] tests not recorded: fix the docs check above first")
     return bool(code)
 
 
@@ -767,6 +772,7 @@ def main(argv):
                 return 1
             gate = rest[1]
             if gate == "tests" and _docs_check_fails(path, branch):
+                _log("[gate] tests not recorded: fix the docs check above first")
                 return 1
             bd = gs.update_store(path, lambda d: gs.record_gate(d, branch, gate))
             remaining = gs.missing_gates(bd)

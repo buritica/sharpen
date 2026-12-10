@@ -12,7 +12,8 @@ Runs only in a repo whose AGENTS.md managed block declares a changelog:
 (`/sdlc:init` writes that section when the repo publishes versions). A repo
 without the declaration gets no check: the script prints one `skipped` line
 and exits 0. With it, comparing the review base (sdlc's resolved base unless
-`--base` names one) with HEAD:
+`--base` names one) with the committed HEAD (commit before recording gate 1;
+uncommitted edits are not read):
 
 1. If the root `package.json` or `pyproject.toml` changes its version, the
    changelog must have a non-empty `## <version>` section (`## 1.2.0`,
@@ -56,7 +57,10 @@ def declared_changelog(root):
         return None
     except (OSError, UnicodeDecodeError) as exc:
         raise CheckError(f"AGENTS.md could not be read: {exc}") from exc
-    span = am.marker_span(lines)
+    try:
+        span = am.marker_span(lines)
+    except am.WireError as exc:
+        raise CheckError(f"AGENTS.md managed block: {exc}") from exc
     if not span:
         return None
     in_docs = False
@@ -101,8 +105,17 @@ def _toml_section(text, name):
             continue
         m = re.match(r"""^["']?([\w.\-]+)["']?\s*=\s*(.+)$""", s) if inside else None
         if m:
-            out[m.group(1)] = m.group(2).strip().strip("\"'")
+            out[m.group(1)] = _toml_value(m.group(2))
     return out
+
+
+def _toml_value(raw):
+    """A quoted value without its quotes, or a bare one without a trailing
+    `# comment`."""
+    q = re.match(r"""^("[^"]*"|'[^']*')""", raw.strip())
+    if q:
+        return q.group(1)[1:-1]
+    return raw.split("#", 1)[0].strip()
 
 
 def manifest_changes(old_pkg, new_pkg, old_py, new_py):
@@ -146,7 +159,9 @@ def section_lines(changelog_text, version):
     """Non-blank lines under the `version` heading, or None with no heading.
     The section ends at the next heading of the same or a higher level."""
     lines = (changelog_text or "").splitlines()
-    want = re.compile(r"^\[?v?%s\]?(\s|$|\(|-|—)" % re.escape(version))
+    # `-` only after a space (`## [1.2.0] - date`): `## 1.2.0-rc.1` is
+    # another version, not this one's section.
+    want = re.compile(r"^\[?v?%s\]?(\s|$|\(|—)" % re.escape(version))
     for i, line in enumerate(lines):
         m = _HEADING.match(line)
         if not m or not want.match(m.group(2).strip()):

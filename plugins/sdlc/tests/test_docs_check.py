@@ -17,6 +17,10 @@ sys.path.insert(0, SCRIPTS)
 import agents_md as am  # noqa: E402
 import docs_check as dc  # noqa: E402
 
+sys.path.insert(0, HERE)
+import test_carry as tc  # noqa: E402
+import test_receipts as tr  # noqa: E402
+
 RECORD = os.path.join(SCRIPTS, "record-gate.py")
 
 
@@ -176,6 +180,35 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("pyproject.toml version 1.0.0 -> 1.1.0", out)
 
+    def test_pyproject_inline_comment_and_prerelease_heading(self):
+        self.assertEqual(
+            dc._toml_section('[project]\nversion = "1.1.0"  # bump\n', "project"),
+            {"version": "1.1.0"},
+        )
+        text = "## 1.2.0-rc.1\n- rc\n## [1.2.0] - 2026-01-01\n- final\n"
+        self.assertEqual(dc.section_lines(text, "1.2.0"), ["- final"])
+        self.assertIsNone(dc.section_lines("## 1.2.0-rc.1\n- rc\n", "1.2.0"))
+
+    def test_undeclared_render_is_byte_identical_to_the_old_template(self):
+        old = os.path.join(self.repo, "old-template.md")
+        with open(am.TEMPLATE, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(old, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("{docs_section}\n", "\n"))
+        facts = {"test_cmd": "x", "grumpy": True, "deploy": "d"}
+        self.assertEqual(am.render(facts), am.render(facts, old))
+
+    def test_half_marked_agents_md_skips_instead_of_crashing(self):
+        self.write("AGENTS.md", "# repo\n<!-- sdlc:end -->\n")
+        self.bump("0.21.0")
+        self.commit("bump, broken block")
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(dc.main(["--root", self.repo, "--base", "main"]), 2)
+        self.assertEqual(self.record("--init", "tiny").returncode, 0)
+        proc = self.record("--record", "tests")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("docs check skipped: AGENTS.md managed block", proc.stderr)
+
     def test_section_heading_forms(self):
         text = "## [1.2.0] - 2026-01-01\nx\n## v1.3.0 (date)\ny\n### sub\nz\n## 1.4.0\n"
         self.assertEqual(dc.section_lines(text, "1.2.0"), ["x"])
@@ -239,6 +272,47 @@ class DocsCheckTest(unittest.TestCase):
             self.assertEqual(
                 dc.main(["--root", self.repo, "--base", "main", "--reason", "x"]), 2
             )
+
+
+class DocsCheckCarryTest(tr.ReceiptTestBase):
+    """In a repo that declares a changelog, a version bump carries as
+    bookkeeping only once its changelog section exists."""
+
+    LOG = "plugins/x/CHANGELOG.md"
+
+    def setUp(self):  # the changelog sits where bookkeeping may renumber it
+        tr.ReceiptTestBase.setUp(self)
+        tr.ignore_artifacts(self.repo)
+        tr.git(self.repo, "checkout", "-q", "main")
+        block = am.render({"test_cmd": "x", "changelog": self.LOG})
+        self.write("AGENTS.md", "# repo\n\n" + block + "\n")
+        self.write("package.json", '{\n  "name": "p",\n  "version": "1.0.0"\n}\n')
+        self.write(self.LOG, "# log\n")
+        self.commit_all("base")
+        tr.git(self.repo, "checkout", "-q", tr.BRANCH)
+        tr.git(self.repo, "merge", "-q", "--ff-only", "main")
+        self.write("src.py", "def f():\n    return 1\n")
+        self.write("package.json", '{\n  "name": "p",\n  "version": "1.1.0"\n}\n')
+        self.write(self.LOG, "# log\n\n## 1.1.0\n\n- f\n")
+        self.commit_all("code")
+        self.run_chain()
+
+    write = tc.CarryTest.write
+    carry = tc.CarryTest.carry
+    assert_carried = tc.CarryTest.assert_carried
+    commit_all = tc.BookkeepingCarryTest.commit_all
+
+    def test_bump_without_its_section_is_refused_then_carries(self):
+        self.write("package.json", '{\n  "name": "p",\n  "version": "1.2.0"\n}\n')
+        self.commit_all("renumber")
+        r = self.carry()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("gate docs: FAIL", r.stderr)
+        self.assertIn("only when its changelog section exists", r.stderr)
+        self.assertNotIn("tests not recorded", r.stderr)
+        self.write(self.LOG, "# log\n\n## 1.2.0\n\n- f\n")  # renumbered
+        self.commit_all("notes")
+        self.assert_carried(self.carry(), "bookkeeping")
 
 
 if __name__ == "__main__":
