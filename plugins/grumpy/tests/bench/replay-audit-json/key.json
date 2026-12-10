@@ -4,7 +4,7 @@
     "imagine"
   ],
   "holdout": true,
-  "description": "A real sharpen layer (PR 95's first commit, 0d77f6b): /sdlc:audit --json renders findings through a new audit_report.py, and a Release tags workflow tags each plugin version. Planted issues are the ones that layer's own review and imagine passes found and its next commits fixed (6b4302d, 717eb3b, 207a787). Both passes are scored against the union, so absolute recall runs lower than on a toy case. Added 2026-12-10 as a fresh holdout; not yet hand-checked against a baseline run.",
+  "description": "A real sharpen layer (PR 95's first commit, 0d77f6b): /sdlc:audit --json renders findings through a new audit_report.py, and a Release tags workflow tags each plugin version. Planted issues are the ones that layer's own review and imagine passes found and its next commits fixed (6b4302d, 717eb3b, 207a787). Both passes are scored against the union, so absolute recall runs lower than on a toy case. Added 2026-12-10 as a fresh holdout. Hand-checked once against the 2026-12-10 holdout baseline (review and imagine, b9fc999, 12 runs): keywords narrowed where they paired findings about other things, and recurring real issues added as acceptable.",
   "planted": [
     {
       "id": "p8-fail-subchecks-graded",
@@ -16,11 +16,11 @@
       ],
       "keywords": [
         "P8 FAIL",
-        "FAIL",
         "no deploy workflow",
         "sub-check",
         "subcheck",
-        "P8-A"
+        "P8-A",
+        "P8-E"
       ]
     },
     {
@@ -33,10 +33,10 @@
       ],
       "keywords": [
         "P8-A",
+        "P8-E",
         "sub-check",
         "subcheck",
-        "N/A",
-        "FAIL"
+        "undefined"
       ]
     },
     {
@@ -68,9 +68,9 @@
         "non-PASS",
         "PASS / WARN / FAIL",
         "everything is PASS",
+        "FAIL, WARN, PASS",
         "three severities",
-        "SKIP",
-        "INFO"
+        "skip entirely"
       ]
     },
     {
@@ -100,10 +100,66 @@
       "keywords": [
         "--json",
         "error document",
-        "exit 2",
-        "parse"
+        "on failure",
+        "whole answer"
       ],
       "max_severity": "WARN"
+    },
+    {
+      "id": "annotated-tag-untested-at-source",
+      "file": "scripts/release-tags.py",
+      "lines": [
+        76,
+        92
+      ],
+      "keywords": [
+        "annotated",
+        "peeled",
+        "peeling",
+        "^{}"
+      ]
+    },
+    {
+      "id": "check-id-cited-at-audit-md",
+      "file": "plugins/sdlc/commands/audit.md",
+      "lines": [
+        270,
+        292
+      ],
+      "keywords": [
+        "TypeError",
+        "unhashable",
+        "non-string"
+      ]
+    },
+    {
+      "id": "malformed-input-types-untested",
+      "file": "plugins/sdlc/tests/test_audit_report.py",
+      "lines": [
+        89,
+        120
+      ],
+      "keywords": [
+        "wrong type",
+        "types",
+        "non-string",
+        "P8 FAIL"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "missing-version-drops-commit",
+      "file": "scripts/release-tags.py",
+      "lines": [
+        54,
+        60
+      ],
+      "keywords": [
+        "KeyError",
+        "version",
+        "missing"
+      ],
+      "max_severity": "NOTE"
     }
   ]
 }
