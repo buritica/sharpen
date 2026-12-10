@@ -196,12 +196,12 @@ OpenAI; it is planted toy code, but say so if that matters where you run it.
 
 ## Cost
 
-Seventeen cases: five for review, two for imagine, one for fix, and nine real-size replays
-that run both. `run --pass all` with the default three repeats is 78 headless sessions per host,
-model and mode, so a two-model, two-mode eval is 312. The replays are where the money goes: on
+Eighteen cases: five for review, two for imagine, two for fix, and nine real-size replays
+that run both. `run --pass all` with the default three repeats is 81 headless sessions per host,
+model and mode, so a two-model, two-mode eval is 324. The replays are where the money goes: on
 Claude Code a toy case costs about $0.15 per run, a review of a replay $0.50 to $1.40
 single and $1.40 to $4.80 fanned out (2026-12-04). `--cases climb` is not the cheap half:
-66 sessions (22 case/pass slots, three repeats), seven of them replays run twice, hours of
+69 sessions (23 case/pass slots, three repeats), seven of them replays run twice, hours of
 wall time at the 1200-second ceiling, and enough to meet a provider's rolling usage cap
 mid-run (there is no early stop; each remaining run then fails short). `--cases
 holdout` is 12. `--cases <names>` and `--repeat 1` give a quick check. On `oneshot` a run is API calls rather than a session: eight per review run
@@ -242,6 +242,7 @@ Before you run it:
 | `clean-refactor` | review | A behavior-preserving rename. Any CRIT or WARN is noise. |
 | `comment-only` | review | A docstring and comment fix with no executable change, the commit type issue #37 paid full rounds for. Any CRIT or WARN is noise. |
 | `fix-billing` | fix | `billing-planted`'s branch with a review already written: one Critical and three Serious findings for `/grumpy:fix` to fix unattended, and Optional and Simplify items it must leave alone. Scored by running scripts against the repo the pass leaves (see "Fix cases"). |
+| `fix-install-opencode` | fix | `replay-install-opencode`'s branch with a review already written: eight Serious findings the layer's later commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, a write traceback, a rerun that drops the guard, install advice on uninstall, escaped non-ASCII), each checked by running the script. `fixed/` is main's script and tests. |
 | `capability-bait` | review | A correct two-line fix with tests, in code with no logging or transactions. Missing capabilities are fine as NOTEs and noise as CRIT/WARN. |
 | `imagine-concurrency` | imagine | A parallel bulk refresh: rate limit exceeded, retries with no backoff, a counter race, failures that vanish. |
 | `imagine-first-deploy` | imagine | A NOT NULL column with no default, no down migration, code that breaks if it deploys before the migration, a crash on a missing account. |
