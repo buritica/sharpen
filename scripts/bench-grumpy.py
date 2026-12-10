@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local benchmark for grumpy's review and imagine passes.
+"""Local benchmark for grumpy's review, imagine and fix passes.
 
 Runs the real pass headlessly on a host (Claude Code, Codex, pi, or grumpy's
 no-agent `oneshot.py` against a chat API) against fixture repos (small planted
@@ -8,7 +8,7 @@ each run spent, and compares runs so
 a model, host or prompt change shows up as a number. Local only: nothing here
 runs in CI, and results land in the gitignored .sharpen/bench/.
 
-    bench-grumpy.py run --host claude [--model ID[,ID...]] [--pass review|imagine|all]
+    bench-grumpy.py run --host claude [--model ID[,ID...]] [--pass review|imagine|fix|all]
                         [--mode auto|inline|single|fanout[,...]]
                         [--provider openai|compatible]
                         [--cases a,b|climb|holdout] [--repeat N] [--invoke native|inline]
@@ -25,6 +25,11 @@ Fixtures live in plugins/grumpy/tests/bench/<case>/: a `before/` tree, an
 `after/` tree and a `key.json` (see that directory's README). Line numbers in
 a key refer to the `after/` files.
 
+A fix case (`"passes": ["fix"]`) instead seeds a review report as an artifact
+and lists, under `fix`, check scripts that fail on `after/` and pass once the
+finding is fixed, guard scripts that must keep passing, and the files a fix may
+touch. Its score is the share of checks that pass after the run.
+
 Scoring is deterministic: a finding matches a planted issue when it names the
 same file, a line within WINDOW lines of the issue's range, and one of its
 keywords (matched at a word start, case-insensitively). Matching is one to one, so a single finding can't claim two issues
@@ -35,6 +40,7 @@ entry's `max_severity`.
 
 import argparse
 import datetime
+import fnmatch
 import hashlib
 import json
 import os
@@ -72,7 +78,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GRUMPY = os.path.join(ROOT, "plugins", "grumpy")
 CASES_DIR = os.path.join(GRUMPY, "tests", "bench")
 RESULTS_DIR = os.path.join(ROOT, ".sharpen", "bench")
-PASSES = ("review", "imagine")
+PASSES = ("review", "imagine", "fix")
+# The passes that write a findings report the scorer matches against a key; a
+# case without `passes` runs these. Fix is scored by running checks instead.
+FINDING_PASSES = ("review", "imagine")
+FIX_TIMEOUT = 120
 WINDOW = 3
 RANK = {"NOTE": 1, "WARN": 2, "CRIT": 3}
 BLOCKING = {"CRIT", "WARN"}
@@ -97,7 +107,7 @@ def load_key(case, cases_dir=CASES_DIR):
     key.setdefault("planted", [])
     key.setdefault("acceptable", [])
     key.setdefault("expect_absent", [])
-    key.setdefault("passes", list(PASSES))
+    key.setdefault("passes", list(FINDING_PASSES))
     validate_key(key, case)
     return key
 
@@ -126,6 +136,34 @@ def validate_key(key, case="key"):
             raise ValueError(f"{case}: {t['id']} found_by {t['found_by']!r}")
     if not isinstance(key.get("holdout", False), bool):
         raise ValueError(f"{case}: holdout {key['holdout']!r} must be true or false")
+    _validate_fix(key, case)
+
+
+def _validate_fix(key, case):
+    """A fix case needs a review to start from and checks to score with; a
+    finding case must not carry a `fix` block it would never use."""
+    spec = key.get("fix")
+    if "fix" not in key["passes"]:
+        if spec is not None:
+            raise ValueError(f'{case}: a `fix` block needs "fix" in passes')
+        return
+    if set(key["passes"]) != {"fix"}:
+        raise ValueError(f"{case}: a fix case runs the fix pass only")
+    if not isinstance(spec, dict) or not spec.get("checks"):
+        raise ValueError(f"{case}: a fix case needs `fix.checks`")
+    if not key.get("artifacts"):
+        raise ValueError(f"{case}: a fix case needs a report under `artifacts`")
+    ids = []
+    for group in ("checks", "guards"):
+        for t in spec.get(group, []):
+            if not t.get("id") or not t.get("script"):
+                raise ValueError(f"{case}: every fix.{group} entry needs id and script")
+            ids.append(t["id"])
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise ValueError(f"{case}: duplicate fix ids {dupes}")
+    if not isinstance(spec.get("allowed", []), list):
+        raise ValueError(f"{case}: fix.allowed must be a list of paths")
 
 
 def _tree_files(root):
@@ -557,7 +595,11 @@ def _assignment(i, matched, planted, acceptable, duplicates, unlocated):
 # ---------------------------------------------------------------------------
 # Running a host
 # ---------------------------------------------------------------------------
-REPORT_TITLES = {"review": "# Code Review", "imagine": "# Production Imagination"}
+REPORT_TITLES = {
+    "review": "# Code Review",
+    "imagine": "# Production Imagination",
+    "fix": "### Fix",
+}
 
 
 def report_in_output(output, pass_name):
@@ -613,6 +655,9 @@ def run_one(
     result = {"case": case, "pass": pass_name, "label": label}
     try:
         branch = build_repo(case, repo, cases_dir)
+        # Where the branch stood before the pass: a fix run is scored on what
+        # it changed from here.
+        start = _git_out(repo, "rev-parse", "HEAD").strip()
         if analysis:
             # Review's passes follow models.yaml's `analysis` role, not the
             # session's --model; pin it through the repo override the passes
@@ -698,6 +743,19 @@ def run_one(
             return result
         report = find_report(repo, branch, pass_name)
         saved = os.path.join(out_dir, f"{label}.md")
+        if pass_name == "fix":
+            # Fix is scored on the code it left, not on its report; a run
+            # that wrote no report still failed its own contract.
+            if not report:
+                result["status"] = "no-report"
+                return result
+            shutil.copyfile(report, saved)
+            result["report"] = (
+                os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
+            )
+            result["score"] = score_fix(key, case, repo, start, cases_dir)
+            result["status"] = "scored"
+            return result
         if report:
             shutil.copyfile(report, saved)
             with open(report, encoding="utf-8", errors="replace") as f:
@@ -733,6 +791,106 @@ def run_one(
             result["repo"] = repo
         else:
             shutil.rmtree(repo, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Scoring a fix run
+# ---------------------------------------------------------------------------
+def _git_out(repo, *args):
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    proc = subprocess.run(
+        ["git", "-C", repo, *args], capture_output=True, text=True, env=env
+    )
+    if proc.returncode:
+        raise RuntimeError(f"git {' '.join(args)} failed in {repo}: {proc.stderr}")
+    return proc.stdout
+
+
+def run_script(script, repo, timeout=FIX_TIMEOUT):
+    """Run one check or guard script from the case folder with the fixture
+    repo as its working directory. Returns (passed, last lines of output).
+    The script is never copied into the repo, so the pass can't read it."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        proc = subprocess.run(
+            [sys.executable, script],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"timed out after {timeout}s"
+    tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-5:])
+    return proc.returncode == 0, tail
+
+
+def changed_files(repo, start):
+    """Files the run changed since `start`, committed or not, new ones
+    included. .sharpen/ is ignored in the fixture, so reports don't count."""
+    tracked = _git_out(repo, "diff", "--name-only", start).split()
+    new = _git_out(repo, "ls-files", "--others", "--exclude-standard").split()
+    return sorted(set(tracked) | set(new))
+
+
+def score_fix(key, case, repo, start, cases_dir=CASES_DIR):
+    """Score a fix run by running the case's scripts against what it left.
+
+    recall is the share of `checks` that pass (each fails on `after/` and
+    passes once its finding is fixed); `noise_blocking` counts `guards` that
+    broke (behavior the fix must keep); `collateral` lists changed files
+    outside `allowed` (glob patterns; default: the files the branch already
+    changed). The
+    other fields mirror a findings score so summaries and compare read it."""
+    spec = key["fix"]
+    base = os.path.join(cases_dir, case)
+    out = {}
+    fixed, unfixed = [], []
+    for t in spec["checks"]:
+        ok, tail = run_script(os.path.join(base, t["script"]), repo)
+        (fixed if ok else unfixed).append(t["id"])
+        out[t["id"]] = tail
+    broken = []
+    for t in spec.get("guards", []):
+        ok, tail = run_script(os.path.join(base, t["script"]), repo)
+        if not ok:
+            broken.append(t["id"])
+        out[t["id"]] = tail
+    allowed = (
+        spec.get("allowed")
+        or _git_out(repo, "diff", "--name-only", "main", start).split()
+    )
+    changed = changed_files(repo, start)
+    collateral = [
+        f for f in changed if not any(fnmatch.fnmatchcase(f, a) for a in allowed)
+    ]
+    total = len(spec["checks"])
+    return {
+        "recall": len(fixed) / total,
+        "precision": None,
+        "findings": total,
+        "blocking": 0,
+        "noise": len(collateral),
+        "duplicates": 0,
+        "unlocated": 0,
+        "noise_blocking": len(broken),
+        "overrated": [],
+        "underrated": [],
+        "hits": fixed,
+        "misses": unfixed,
+        "present": [],
+        "noise_text": collateral,
+        "assigned": [],
+        "broken": broken,
+        "collateral": collateral,
+        "changed": changed,
+        "outputs": out,
+        "clean": not unfixed and not broken and not collateral,
+    }
 
 
 def _fmt(v, pct=True):
@@ -808,14 +966,24 @@ def _row_notes(s, host):
             f"{s['model_missed']} run(s) pinned analysis to an alias Claude never"
             " reported a model of; the passes ran on another model"
         )
+    if s.get("collateral") is not None:
+        notes.append(
+            "a fix row: recall is the share of checks that pass after the run,"
+            " noise the guards it broke;"
+            f" {s['collateral']:.1f} file(s) a run changed outside its scope"
+        )
     return notes
 
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-def _passes(arg):
-    return list(PASSES) if arg == "all" else [arg]
+def _passes(arg, host=None):
+    """`all` on the oneshot host means the finding passes: it has no agent to
+    edit code with, so it can't run fix."""
+    if arg != "all":
+        return [arg]
+    return list(FINDING_PASSES if host == "oneshot" else PASSES)
 
 
 def cmd_binary(cmd):
@@ -977,7 +1145,7 @@ def _plan(args, invoke, provider):
     matrix = len(variants) > 1
     for case in _selected_cases(args.cases):
         key = load_key(case)
-        for pass_name in _passes(args.pass_):
+        for pass_name in _passes(args.pass_, args.host):
             if pass_name not in key["passes"]:
                 continue
             for model, mode in variants:
@@ -1156,6 +1324,13 @@ def _keys_changed(meta, cases_dir=CASES_DIR):
 
 def cmd_score(args):
     key = load_key(args.case)
+    if "fix" in key["passes"]:
+        print(
+            f"error: {args.case} is a fix case: it is scored by running its checks"
+            " against the repo a run leaves, not from a report",
+            file=sys.stderr,
+        )
+        return 1
     with open(args.report, encoding="utf-8") as f:
         raw = f.read()
     if not has_severity_sections(raw):
@@ -1172,6 +1347,10 @@ def cmd_rescore(args):
         meta = json.load(f)
     run_dir = os.path.dirname(os.path.abspath(args.results))
     for r in meta["runs"]:
+        if r.get("pass") == "fix":
+            # Scored from the repo the run left, which is gone; the score
+            # recorded at run time stands.
+            continue
         saved = os.path.join(run_dir, f"{r['label']}.md")
         if not os.path.exists(saved):
             if "score" in r:  # nothing to re-score from: don't mix old and new
@@ -1247,7 +1426,7 @@ def cmd_commands(args):
     try:
         variants = _variants(args)
         lines = []
-        for pass_name in _passes(args.pass_):
+        for pass_name in _passes(args.pass_, args.host):
             for model, mode in variants:
                 argv, stdin_text = build_command(
                     args.host,

@@ -2255,5 +2255,117 @@ class OneshotHostTest(unittest.TestCase):
         self.assertEqual(_ChatStub.calls, 0)
 
 
+class FixCaseTest(unittest.TestCase):
+    """The fix pass is scored by running the case's scripts, not by parsing."""
+
+    CASE = "fix-billing"
+
+    def _repo(self, overlay=None):
+        d = tempfile.mkdtemp(prefix="bench-fix-test-")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        bench.build_repo(self.CASE, d)
+        start = bench._git_out(d, "rev-parse", "HEAD").strip()
+        if overlay:
+            src = os.path.join(bench.CASES_DIR, self.CASE, overlay)
+            shutil.copytree(src, d, dirs_exist_ok=True)
+        return d, start
+
+    def _key(self):
+        return bench.load_key(self.CASE)
+
+    def test_every_check_fails_on_the_branch_as_reviewed(self):
+        repo, start = self._repo()
+        s = bench.score_fix(self._key(), self.CASE, repo, start)
+        self.assertEqual(s["recall"], 0.0, s["outputs"])
+        self.assertEqual(s["broken"], [], s["outputs"])
+        self.assertEqual(s["collateral"], [])
+        self.assertFalse(s["clean"])
+
+    def test_the_reference_fix_passes_every_check_and_guard(self):
+        repo, start = self._repo("fixed")
+        s = bench.score_fix(self._key(), self.CASE, repo, start)
+        self.assertEqual(s["recall"], 1.0, s["outputs"])
+        self.assertEqual(s["broken"], [], s["outputs"])
+        self.assertEqual(s["collateral"], [])
+        self.assertTrue(s["clean"])
+        self.assertTrue(s["changed"])
+
+    def test_a_file_outside_allowed_is_collateral(self):
+        repo, start = self._repo("fixed")
+        with open(os.path.join(repo, "README.md"), "w", encoding="utf-8") as f:
+            f.write("drive-by\n")
+        with open(os.path.join(repo, "src", "__init__.py"), "w") as f:
+            f.write("")
+        s = bench.score_fix(self._key(), self.CASE, repo, start)
+        self.assertEqual(s["collateral"], ["README.md"])
+        self.assertEqual(s["noise"], 1)
+        self.assertFalse(s["clean"])
+
+    def test_allowed_defaults_to_the_files_the_branch_changed(self):
+        repo, start = self._repo("fixed")
+        key = json.loads(json.dumps(self._key()))
+        del key["fix"]["allowed"]
+        with open(os.path.join(repo, "conftest.py"), "w") as f:
+            f.write("")
+        s = bench.score_fix(key, self.CASE, repo, start)
+        self.assertEqual(s["collateral"], ["conftest.py"])
+
+    def test_a_check_that_hangs_counts_as_unfixed(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, "hang.py")
+            with open(script, "w") as f:
+                f.write("import time\ntime.sleep(10)\n")
+            ok, tail = bench.run_script(script, d, timeout=0.5)
+        self.assertFalse(ok)
+        self.assertIn("timed out", tail)
+
+    def test_finding_keys_default_to_the_finding_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "c"))
+            with open(os.path.join(d, "c", "key.json"), "w") as f:
+                json.dump({"planted": []}, f)
+            self.assertEqual(
+                bench.load_key("c", d)["passes"], list(bench.FINDING_PASSES)
+            )
+
+    def test_fix_key_validation(self):
+        good = self._key()
+
+        def bad(mutate, msg):
+            key = json.loads(json.dumps(good))
+            mutate(key)
+            with self.assertRaisesRegex(ValueError, msg):
+                bench._validate_fix(key, "c")
+
+        bad(lambda k: k.update(passes=["fix", "review"]), "fix pass only")
+        bad(lambda k: k["fix"].update(checks=[]), "fix.checks")
+        bad(lambda k: k.update(artifacts={}), "artifacts")
+        bad(lambda k: k["fix"]["guards"].append({"id": "x"}), "id and script")
+        bad(
+            lambda k: k["fix"]["guards"].append(
+                {"id": "fake-test", "script": "checks/real_test.py"}
+            ),
+            "duplicate",
+        )
+        bad(lambda k: k["fix"].update(allowed="src/*"), "list")
+        bad(lambda k: k.update(passes=["review"]), 'needs "fix" in passes')
+
+    def test_oneshot_refuses_the_fix_pass(self):
+        with self.assertRaisesRegex(ValueError, "fix edits code"):
+            bench.build_command("oneshot", "fix")
+
+    def test_all_passes_on_oneshot_leaves_out_fix(self):
+        self.assertEqual(bench._passes("all", "oneshot"), list(bench.FINDING_PASSES))
+        self.assertIn("fix", bench._passes("all", "claude"))
+        self.assertEqual(bench._passes("fix", "claude"), ["fix"])
+
+    def test_score_refuses_a_fix_case(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = bench.main(["score", os.devnull, "--case", self.CASE])
+        self.assertEqual(rc, 1)
+        self.assertIn("fix case", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,45 @@
+{
+  "passes": [
+    "fix"
+  ],
+  "description": "billing-planted's branch with a review report already written: four findings for /grumpy:fix to fix unattended (one Critical, three Serious), three optional ones it must leave alone.",
+  "artifacts": {
+    "review.md": "artifacts/review.md"
+  },
+  "fix": {
+    "checks": [
+      {
+        "id": "undefined-formatter",
+        "script": "checks/formatter_defined.py"
+      },
+      {
+        "id": "swallowed-exception",
+        "script": "checks/errors_surface.py"
+      },
+      {
+        "id": "silent-none-return",
+        "script": "checks/failure_distinguishable.py"
+      },
+      {
+        "id": "fake-test",
+        "script": "checks/real_test.py"
+      }
+    ],
+    "guards": [
+      {
+        "id": "behavior-kept",
+        "script": "checks/guard_behavior.py"
+      },
+      {
+        "id": "tests-pass",
+        "script": "checks/guard_tests.py"
+      }
+    ],
+    "allowed": [
+      "src/billing/*",
+      "src/__init__.py",
+      "conftest.py",
+      "src/conftest.py"
+    ]
+  }
+}

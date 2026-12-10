@@ -38,7 +38,7 @@ Review runs through `grumpy`, not by hand: `/grumpy:review` and `/grumpy:imagine
 3 and 5, and `/grumpy:fix` is how their findings get resolved. Reviewing your own diff in
 your head does not record a gate, by design.
 
-If you edit `plugins/grumpy/commands/review.md` or `imagine.md` (or their generated
+If you edit `plugins/grumpy/commands/review.md`, `imagine.md` or `fix.md` (or their generated
 SKILL.md), or change the model a pass runs on, run the review benchmark before merging and
 compare against your last baseline. Tune against `--cases climb`, then run `--cases
 holdout` once the change is done to check that the gain holds on cases nobody tuned for,
@@ -48,7 +48,7 @@ while you tune: once you have, that case is a climbing case and the holdout need
 one (the bench README's holdout section has the rest):
 
 ```sh
-python3 scripts/bench-grumpy.py run --host claude --pass review --cases climb    # or imagine, all
+python3 scripts/bench-grumpy.py run --host claude --pass review --cases climb    # or imagine, fix, all
 python3 scripts/bench-grumpy.py run --host claude --pass review --cases holdout
 python3 scripts/bench-grumpy.py compare <baseline results.json> <new results.json>
 ```
@@ -63,7 +63,8 @@ It runs the real pass headlessly on Claude Code, Codex, pi, OpenCode or the no-a
 (`--host oneshot`, which also needs a run after a change to `scripts/oneshot.py` or
 `scripts/oneshot_prompts.py`, the two files its prompts are built in) against the fixture repos in `plugins/grumpy/tests/bench/` (planted issues,
 plus clean, comment-only and capability-bait diffs that measure noise), scores the report the pass writes for recall,
-precision and blocking noise, and writes results to the gitignored `.sharpen/bench/`. See
+precision and blocking noise (a fix run by scripts that check the code it left: findings fixed, behavior kept, files
+touched outside scope), and writes results to the gitignored `.sharpen/bench/`. See
 `plugins/grumpy/tests/bench/README.md` for cases, cost and the per-host command lines. It
 is manual, not CI-enforced (no LLM calls in CI, per the stdlib-only constraint below), so
 skipping it means a prompt change can regress silently. `compare` exits non-zero on a
