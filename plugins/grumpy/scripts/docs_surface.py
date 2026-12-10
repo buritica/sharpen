@@ -168,10 +168,10 @@ def _keyed_changes(label, old, new):
 
 
 def package_json_surface(path, old_text, new_text):
-    """[(item, entry target or None)], and the HEAD side's export targets."""
+    """[item], and the HEAD side's export targets."""
     old, new = _json(old_text), _json(new_text)
     if new is None:
-        return [(f"{path} (unparseable JSON)", None)], {}
+        return [f"{path} (unparseable JSON)"], {}
     old = old or {}
     prefix = "" if path == "package.json" else f"{path} "
     items = []
@@ -183,10 +183,10 @@ def package_json_surface(path, old_text, new_text):
         for item, target in _keyed_changes(prefix + label, getter(old), getter(new)):
             if target and label != "peer":
                 item += f" at {_resolve(path, target)}"
-            items.append((item, None))
+            items.append(item)
     if old.get("version") != new.get("version") and new.get("version"):
         was = old.get("version") or "none"
-        items.append((f"{prefix}version {was} -> {new['version']}", None))
+        items.append(f"{prefix}version {was} -> {new['version']}")
     targets = {}
     for sub, target in _exports(new).items():
         if target:
@@ -216,7 +216,7 @@ def _toml_section(text, name):
 def pyproject_surface(path, old_text, new_text):
     prefix = "" if path == "pyproject.toml" else f"{path} "
     items = [
-        (i, None)
+        i
         for i, _ in _keyed_changes(
             prefix + "script",
             _toml_section(old_text, "project.scripts"),
@@ -226,7 +226,7 @@ def pyproject_surface(path, old_text, new_text):
     old_v = _toml_section(old_text, "project").get("version")
     new_v = _toml_section(new_text, "project").get("version")
     if new_v and old_v != new_v:
-        items.append((f"{prefix}version {old_v or 'none'} -> {new_v}", None))
+        items.append(f"{prefix}version {old_v or 'none'} -> {new_v}")
     return items
 
 
@@ -311,10 +311,10 @@ def collect(wt, base=None):
             continue
         if name == "package.json":
             found, t = package_json_surface(path, old, new)
-            items += [(i, i.split(" at ")[0]) for i, _ in found]
+            items += [(i, i.split(" at ")[0]) for i in found]
             targets.update(t)
         else:
-            items += [(i, i) for i, _ in pyproject_surface(path, old, new)]
+            items += [(i, i) for i in pyproject_surface(path, old, new)]
     for path in files:
         if path in targets and path.endswith(ENTRY_EXT):
             old, new = _old_text(wt, base_commit, path), _new_text(wt, head, path)
