@@ -923,6 +923,13 @@ class FixtureTest(unittest.TestCase):
                 self.assertIn(t["severity"], bench.RANK, f"{case}/{t['id']}")
                 self.assertTrue(t["keywords"], f"{case}/{t['id']}")
                 lo, hi = t["lines"]
+                if t.get("missing"):
+                    # A docs gap (a README row never added) sits where the
+                    # missing text belongs, on lines the diff left alone.
+                    with open(os.path.join(after, t["file"]), encoding="utf-8") as f:
+                        n = len(f.read().splitlines())
+                    self.assertLessEqual(hi, n, f"{case}/{t['id']}")
+                    continue
                 self.assertTrue(
                     changed.get(t["file"], set()) & set(range(lo, hi + 1)),
                     f"{case}/{t['id']} does not touch a changed line",
