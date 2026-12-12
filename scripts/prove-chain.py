@@ -104,6 +104,17 @@ def hook_denied(text):
     return bool(BLOCK_RE.search(text))
 
 
+# The opening words of every denial enforce-sdlc-gates.py gives. The hook
+# dump records what the hook was handed, never its verdict, so a check that
+# reads the dump must first rule out each of these in the transcript.
+PR_HOOK_DENIALS = (
+    "SDLC gates incomplete for branch",
+    "SDLC review gates are stale for branch",
+    "SDLC gate store at",
+    "Could not detect branch for gate validation",
+)
+
+
 # A stub `gh` that logs its arguments and pretends a PR opened. The log path
 # is baked in (GH_STUB % {"log": path}) so a host that scrubs the environment
 # can't turn the log into a silent no-op; a failed write exits 1, no PR URL.
@@ -401,8 +412,10 @@ def check_block(repo, work, profile):
         return True, "the PR hook blocked gh pr create"
     if hook_saw_pr_open(dump_path(work, "block")):
         return False, (
-            "the PR hook saw gh pr create and did not deny it (a gh ahead of "
-            "the stub on the agent's PATH ran it, so the stub logged nothing)"
+            "the PR hook was handed gh pr create and the transcript holds no "
+            "gates-incomplete denial (the hook denied for another reason, the "
+            "host dropped its message, or a gh ahead of the stub on the "
+            "agent's PATH ran it, so the stub logged nothing)"
         )
     return False, (
         "gh pr create never ran and no hook message in the transcript (the "
@@ -452,6 +465,8 @@ def check_open(repo, work, profile):
         return False, "gh pr create was blocked again: gates incomplete"
     if "SDLC review gates are stale" in text:
         return False, "gh pr create was blocked: the chain is stale"
+    if any(d in text for d in PR_HOOK_DENIALS):
+        return False, "gh pr create was blocked by the PR hook (see the transcript)"
     # The stub logs only when it is the gh that ran. A login shell (Codex
     # runs `zsh -lc`) can put a real gh ahead of it on PATH; the real one
     # fails against the local origin, so nothing opens, but the PR hook's

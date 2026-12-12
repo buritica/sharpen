@@ -268,7 +268,7 @@ It drives four headless prompts and checks each one from outside the agent:
 | `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and the copied plugins installed the pre-push hook |
 | `block` | run `gh pr create` | the stub `gh` never saw `pr create` and the transcript holds the PR hook's denial ("SDLC gates incomplete"); an agent that skipped the command fails, and so does a run whose PR hook dump shows the command with no denial |
 | `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete, the chain is not stale, none was attested, and the review gate is recorded (a cycle re-initialized as `tiny` fails: "the chain ran as tiny: no review gate") |
-| `open` | run `gh pr create` again | the stub `gh` saw `pr create`, or, with no denial in the transcript, the PR hook's dump shows it was handed the command (see below) |
+| `open` | run `gh pr create` again | the stub `gh` saw `pr create`, or, with no denial of any kind from the PR hook in the transcript, the PR hook's dump shows it was handed the command (see below) |
 
 The verdict, each step's command line, timing, exit code and cost (null, not
 zero, on a host that reports none; today only Claude Code does), the host's

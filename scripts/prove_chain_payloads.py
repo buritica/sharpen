@@ -6,8 +6,9 @@ Pure stdlib; prove-chain.py imports this module from its own directory.
 import json
 import re
 
-# What the PR hook matches as opening a PR, kept to the one command the
-# prompts ask for: prove-chain only asks the agent to run `gh pr create`.
+# The command the prompts ask for, `gh pr create`, and gh's built-in alias
+# `gh pr new`, which the PR hook also treats as opening a PR.
+# ponytail: searched over the raw payload, so a description field naming the command counts too; match tool_input's command instead if a step ever passes on a dump line whose command was not a PR open
 PR_OPEN_RE = re.compile(r"\bgh\s+pr\s+(?:create|new)\b")
 PR_HOOK = "enforce-sdlc-gates.py"
 
@@ -52,6 +53,7 @@ def hook_payload_summary(path):
     return {"path": path, "count": len(raw), "unreadable": unreadable, "shapes": seen}
 
 
+# ponytail: repeats hook_payload_summary's skip-bad-lines read of the dump; share one line reader if a third reader of the dump is added
 def hook_saw_pr_open(path):
     """True when the dump at path shows the PR hook (enforce-sdlc-gates.py)
     handed a command that opens a PR. That is the evidence a step has when

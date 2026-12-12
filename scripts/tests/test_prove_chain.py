@@ -399,7 +399,23 @@ class ChecksTest(unittest.TestCase):
         self.write_dump("block", "enforce-sdlc-gates.py", pc.PR_CMD)
         ok, detail = pc.check_block("r", self.work, self.profile())
         self.assertFalse(ok)
-        self.assertIn("did not deny it", detail)
+        self.assertIn("holds no gates-incomplete denial", detail)
+
+    def test_check_block_passes_on_a_denial_with_the_command_in_the_dump(self):
+        # A real blocked run: the hook was handed the command and denied it.
+        self.write_dump("block", "enforce-sdlc-gates.py", pc.PR_CMD)
+        with open(os.path.join(self.work, "block.log"), "w") as fh:
+            fh.write(json.dumps({"result": BLOCK_TEXT}) + "\n")
+        self.assertTrue(pc.check_block("r", self.work, self.profile())[0])
+
+    def test_check_open_fails_on_any_pr_hook_denial_despite_the_dump(self):
+        # The dump is written before the hook decides; any denial wins.
+        for denial in pc.PR_HOOK_DENIALS:
+            with self.subTest(denial=denial):
+                self.write_dump("open", "enforce-sdlc-gates.py", pc.PR_CMD)
+                with open(os.path.join(self.work, "open.log"), "w") as fh:
+                    fh.write(json.dumps({"result": denial + " ..."}) + "\n")
+                self.assertFalse(pc.check_open("r", self.work, self.profile())[0])
 
     def test_only_the_pr_hook_seeing_a_pr_command_counts(self):
         self.write_dump("open", "auto-init-gate-cycle.py", pc.PR_CMD)
