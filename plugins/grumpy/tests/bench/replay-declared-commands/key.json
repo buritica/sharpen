@@ -11,7 +11,7 @@
       "file": "plugins/sdlc/commands/gate.md",
       "lines": [
         423,
-        423
+        426
       ],
       "keywords": [
         "toplevel",
@@ -19,7 +19,10 @@
         "repo root",
         "repository root",
         "cwd",
-        "working directory"
+        "working directory",
+        "`$WT`",
+        "${WT",
+        "worktree"
       ]
     },
     {
@@ -321,6 +324,36 @@
         "no test"
       ],
       "max_severity": "WARN"
+    },
+    {
+      "id": "unquote-mangles-backticks",
+      "file": "plugins/sdlc/scripts/declared_commands.py",
+      "lines": [
+        39,
+        43
+      ],
+      "keywords": [
+        "backtick",
+        "_unquote",
+        "unquote",
+        "&&"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "gate-table-says-auto-detect",
+      "file": "plugins/sdlc/commands/gate.md",
+      "lines": [
+        355,
+        355
+      ],
+      "keywords": [
+        "Auto-detect",
+        "gate table",
+        "table"
+      ],
+      "max_severity": "WARN",
+      "found_by": "bench"
     }
   ]
 }

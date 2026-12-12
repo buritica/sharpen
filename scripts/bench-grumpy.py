@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local benchmark for grumpy's review and imagine passes.
+"""Local benchmark for grumpy's review, imagine and fix passes.
 
 Runs the real pass headlessly on a host (Claude Code, Codex, pi, or grumpy's
 no-agent `oneshot.py` against a chat API) against fixture repos (small planted
@@ -8,7 +8,7 @@ each run spent, and compares runs so
 a model, host or prompt change shows up as a number. Local only: nothing here
 runs in CI, and results land in the gitignored .sharpen/bench/.
 
-    bench-grumpy.py run --host claude [--model ID[,ID...]] [--pass review|imagine|all]
+    bench-grumpy.py run --host claude [--model ID[,ID...]] [--pass review|imagine|fix|all]
                         [--mode auto|inline|single|fanout[,...]]
                         [--provider openai|compatible]
                         [--cases a,b|climb|holdout] [--repeat N] [--invoke native|inline]
@@ -24,6 +24,9 @@ runs in CI, and results land in the gitignored .sharpen/bench/.
 Fixtures live in plugins/grumpy/tests/bench/<case>/: a `before/` tree, an
 `after/` tree and a `key.json` (see that directory's README). Line numbers in
 a key refer to the `after/` files.
+
+A fix case (`"passes": ["fix"]`) is scored instead by running its check
+scripts against the repo the run leaves (bench_fix.py).
 
 Scoring is deterministic: a finding matches a planted issue when it names the
 same file, a line within WINDOW lines of the issue's range, and one of its
@@ -53,7 +56,6 @@ from bench_hosts import (  # noqa: E402,F401
     CLAUDE_ALIASES,
     HOSTS,
     MODES,
-    USAGE_HOSTS,
     build_command,
     cli_version,
     observed_mode,
@@ -64,15 +66,37 @@ from bench_hosts import (  # noqa: E402,F401
     prompt_hash,
 )
 
-# Summarizing a run and comparing two live in bench_summary.py; the same
+# Summarizing, printing and comparing runs live in bench_summary.py; the same
 # goes for these names.
-from bench_summary import compare, group_name, summarize  # noqa: E402,F401
+from bench_summary import (  # noqa: E402,F401
+    _fmt,
+    _ktok,
+    _money,
+    _row_notes,
+    compare,
+    group_name,
+    print_summary,
+    summarize,
+)
+
+# Scoring a fix run lives in bench_fix.py; the same goes for these names.
+from bench_fix import (  # noqa: E402,F401
+    CASES_DIR,
+    _git_out,
+    _check_fix_scripts,
+    _validate_fix,
+    missing_modules,
+    run_script,
+    score_fix,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GRUMPY = os.path.join(ROOT, "plugins", "grumpy")
-CASES_DIR = os.path.join(GRUMPY, "tests", "bench")
 RESULTS_DIR = os.path.join(ROOT, ".sharpen", "bench")
-PASSES = ("review", "imagine")
+PASSES = ("review", "imagine", "fix")
+# The passes that write a findings report the scorer matches against a key; a
+# case without `passes` runs these. Fix is scored by running checks instead.
+FINDING_PASSES = ("review", "imagine")
 WINDOW = 3
 RANK = {"NOTE": 1, "WARN": 2, "CRIT": 3}
 BLOCKING = {"CRIT", "WARN"}
@@ -97,8 +121,9 @@ def load_key(case, cases_dir=CASES_DIR):
     key.setdefault("planted", [])
     key.setdefault("acceptable", [])
     key.setdefault("expect_absent", [])
-    key.setdefault("passes", list(PASSES))
+    key.setdefault("passes", list(FINDING_PASSES))
     validate_key(key, case)
+    _check_fix_scripts(key, case, cases_dir)
     return key
 
 
@@ -126,6 +151,7 @@ def validate_key(key, case="key"):
             raise ValueError(f"{case}: {t['id']} found_by {t['found_by']!r}")
     if not isinstance(key.get("holdout", False), bool):
         raise ValueError(f"{case}: holdout {key['holdout']!r} must be true or false")
+    _validate_fix(key, case)
 
 
 def _tree_files(root):
@@ -147,18 +173,8 @@ def build_repo(case, dest, cases_dir=CASES_DIR):
     key = load_key(case, cases_dir)
     branch = f"bench/{case}"
 
-    # Isolated from the user's global and system git config (hooksPath,
-    # templates, signing), so a personal pre-commit hook never runs here.
-    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-
     def git(*args):
-        proc = subprocess.run(
-            ["git", "-C", dest, *args], capture_output=True, text=True, env=env
-        )
-        if proc.returncode:
-            raise RuntimeError(
-                f"git {' '.join(args)} failed in {dest}: {proc.stderr.strip()}"
-            )
+        _git_out(dest, *args)
 
     os.makedirs(dest, exist_ok=True)
     git("init", "-q", "-b", "main")
@@ -557,7 +573,11 @@ def _assignment(i, matched, planted, acceptable, duplicates, unlocated):
 # ---------------------------------------------------------------------------
 # Running a host
 # ---------------------------------------------------------------------------
-REPORT_TITLES = {"review": "# Code Review", "imagine": "# Production Imagination"}
+REPORT_TITLES = {
+    "review": "# Code Review",
+    "imagine": "# Production Imagination",
+    "fix": "### Fix",
+}
 
 
 def report_in_output(output, pass_name):
@@ -593,7 +613,59 @@ def _drain(proc):
         return "", ""
 
 
-# ponytail: cyclomatic 21 against a bar of 22; split the report-scoring tail into its own function when radon cc reports run_one above 22
+def _score_report(
+    result,
+    key,
+    case,
+    repo,
+    branch,
+    start,
+    pass_name,
+    printed,
+    out_dir,
+    label,
+    cases_dir,
+):
+    """Find the report a finished run left and score it into `result`."""
+    report = find_report(repo, branch, pass_name)
+    saved = os.path.join(out_dir, f"{label}.md")
+    if report:
+        shutil.copyfile(report, saved)
+        with open(report, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        findings = parse_report(text)
+        result["status"] = "scored"
+    elif pass_name != "fix" and report_in_output(printed, pass_name):
+        # The host printed the report but couldn't save it (headless Claude
+        # Code refused writes under .claude/ before grumpy 2.15). Score what
+        # it printed, and say so: the pass's own write step failed.
+        with open(saved, "w", encoding="utf-8") as f:
+            f.write(printed)
+        text = printed
+        findings = parse_report(printed)
+        result["status"] = "scored-from-output"
+    else:
+        result["status"] = "no-report"
+        return result
+    result["report"] = os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
+    if pass_name == "fix":
+        # Fix is scored on the code it left, not on its report; a run
+        # that wrote no report still failed its own contract (above).
+        try:
+            result["score"] = score_fix(key, case, repo, start, cases_dir)
+        except Exception as e:  # keep the paid run's usage, say why it has no score
+            result["status"] = "error"
+            result["error"] = f"scoring failed: {type(e).__name__}: {e}"
+        return result
+    if not has_severity_sections(text) or (not findings and section_body_lines(text)):
+        # A renamed heading, a report in a fence, or bullets the parser
+        # can't read: scoring that as a quiet, clean run would hide it.
+        result["status"] = "unparsed"
+        return result
+    result["score"] = score(key, findings)
+    return result
+
+
 def run_one(
     case,
     pass_name,
@@ -613,6 +685,9 @@ def run_one(
     result = {"case": case, "pass": pass_name, "label": label}
     try:
         branch = build_repo(case, repo, cases_dir)
+        # Where the branch stood before the pass: a fix run is scored on what
+        # it changed from here.
+        start = _git_out(repo, "rev-parse", "HEAD").strip()
         if analysis:
             # Review's passes follow models.yaml's `analysis` role, not the
             # session's --model; pin it through the repo override the passes
@@ -696,38 +771,19 @@ def run_one(
             # failed run, not a scored one that reads as a prompt regression.
             result["status"] = "exit-nonzero"
             return result
-        report = find_report(repo, branch, pass_name)
-        saved = os.path.join(out_dir, f"{label}.md")
-        if report:
-            shutil.copyfile(report, saved)
-            with open(report, encoding="utf-8", errors="replace") as f:
-                text = f.read()
-            findings = parse_report(text)
-            result["status"] = "scored"
-        elif report_in_output(printed, pass_name):
-            # The host printed the report but couldn't save it (headless Claude
-            # Code refused writes under .claude/ before grumpy 2.15). Score what
-            # it printed, and say so: the pass's own write step failed.
-            with open(saved, "w", encoding="utf-8") as f:
-                f.write(printed)
-            text = printed
-            findings = parse_report(printed)
-            result["status"] = "scored-from-output"
-        else:
-            result["status"] = "no-report"
-            return result
-        result["report"] = (
-            os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
+        return _score_report(
+            result,
+            key,
+            case,
+            repo,
+            branch,
+            start,
+            pass_name,
+            printed,
+            out_dir,
+            label,
+            cases_dir,
         )
-        if not has_severity_sections(text) or (
-            not findings and section_body_lines(text)
-        ):
-            # A renamed heading, a report in a fence, or bullets the parser
-            # can't read: scoring that as a quiet, clean run would hide it.
-            result["status"] = "unparsed"
-            return result
-        result["score"] = score(key, findings)
-        return result
     finally:
         if keep:
             result["repo"] = repo
@@ -735,87 +791,26 @@ def run_one(
             shutil.rmtree(repo, ignore_errors=True)
 
 
-def _fmt(v, pct=True):
-    if v is None:
-        return "-"
-    return f"{v:.0%}" if pct else f"{v:.1f}"
-
-
-def _money(v):
-    return "-" if v is None else f"${v:.2f}"
-
-
-def _ktok(v):
-    return "-" if v is None else f"{v / 1000:,.0f}k"
-
-
-def _secs(v):
-    return "-" if v is None else f"{v:.0f}s"
-
-
-def print_summary(summary, stream=sys.stdout, host=None):
-    width = max([34, *(len(n) + 1 for n in summary)])
-    print(
-        f"{'case/pass':{width}} {'runs':>4} {'fail':>4} {'recall':>7} {'spread':>7} {'prec':>6} {'noise':>6} {'over':>5} {'unloc':>6} {'clean':>6}"
-        f" {'cost':>7} {'tokens':>8} {'time':>6} {'agents':>6}",
-        file=stream,
-    )
-    for name, s in summary.items():
-        print(
-            f"{name:{width}} {s['runs']:>4} {s['failed_runs']:>4} {_fmt(s['recall']):>7} {_fmt(s['recall_spread']):>7} "
-            f"{_fmt(s['precision']):>6} {_fmt(s['noise_blocking'], False):>6} {_fmt(s['overrated'], False):>5} {_fmt(s['unlocated'], False):>6} {_fmt(s['clean_rate']):>6}"
-            f" {_money(s.get('cost_usd')):>7} {_ktok(s.get('tokens')):>8} {_secs(s.get('duration_s')):>6} {_fmt(s.get('subagents'), False):>6}",
-            file=stream,
-        )
-    for name, s in summary.items():
-        for note in _row_notes(s, host):
-            print(f"note: {name}: {note}", file=stream)
-
-
-def _row_notes(s, host):
-    """What the table can't show about a row's measurements."""
-    notes = []
-    priced = s.get("cost_usd") is not None or s.get("tokens") is not None
-    if s.get("unpriced") and priced:
-        notes.append(
-            f"{s['unpriced']}/{s['runs']} run(s) recorded no usage"
-            " (a Claude run that times out records none); cost and tokens"
-            " are the mean of the rest"
-        )
-    elif s.get("unpriced") == s.get("runs") and host in USAGE_HOSTS:
-        notes.append(
-            f"no run recorded usage, though {host} reports it; read a run's .log"
-            " (a --cmd without --output-format json records none)"
-        )
-    if s.get("partial_usage"):
-        notes.append(
-            f"{s['partial_usage']}/{s['runs']} run(s) reported usage for only some"
-            " calls; their tokens are low"
-        )
-    if s.get("mode_unknown"):
-        notes.append(
-            f"{s['mode_unknown']} run(s) recorded usage but not how the passes ran"
-            " (no subagent_stats in Claude's JSON)"
-        )
-    if s.get("mode_missed"):
-        notes.append(
-            f"{s['mode_missed']} run(s) ignored the pinned --mode or (a pinned"
-            " single) reran its agent; check those runs before trusting the"
-            " row's mode label"
-        )
-    if s.get("model_missed"):
-        notes.append(
-            f"{s['model_missed']} run(s) pinned analysis to an alias Claude never"
-            " reported a model of; the passes ran on another model"
-        )
-    return notes
-
-
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-def _passes(arg):
-    return list(PASSES) if arg == "all" else [arg]
+def _missing_modules(plan):
+    """Modules a planned fix case's scripts import (`fix.requires`) that they
+    can't find, looked up in the environment the scripts run in. A guard that
+    can't run would otherwise pass or fail on the machine, not on the fix."""
+    need = set()
+    for case, pass_name, *_ in plan:
+        if pass_name == "fix":
+            need.update(load_key(case)["fix"].get("requires", []))
+    return missing_modules(need)
+
+
+def _passes(arg, host=None):
+    """`all` on the oneshot host means the finding passes: it has no agent to
+    edit code with, so it can't run fix."""
+    if arg != "all":
+        return [arg]
+    return list(FINDING_PASSES if host == "oneshot" else PASSES)
 
 
 def cmd_binary(cmd):
@@ -977,7 +972,7 @@ def _plan(args, invoke, provider):
     matrix = len(variants) > 1
     for case in _selected_cases(args.cases):
         key = load_key(case)
-        for pass_name in _passes(args.pass_):
+        for pass_name in _passes(args.pass_, args.host):
             if pass_name not in key["passes"]:
                 continue
             for model, mode in variants:
@@ -1042,6 +1037,14 @@ def cmd_run(args):
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    missing = _missing_modules(plan)
+    if missing:
+        print(
+            "error: fix cases need these python modules for their scripts, in the"
+            f" python running the bench: {', '.join(missing)}",
+            file=sys.stderr,
+        )
+        return 2
     binary = cmd_binary(args.cmd) if args.cmd else profile["binary"]
     if not shutil.which(binary):
         print(f"error: {binary} is not on PATH", file=sys.stderr)
@@ -1097,11 +1100,21 @@ def cmd_run(args):
     changed = _keys_changed(meta)
     if changed:
         meta["keys_changed_during_run"] = changed
-        print(
-            f"[bench] key(s) changed during the run: {', '.join(changed)}; "
-            "rescore this results.json before comparing it",
-            file=sys.stderr,
-        )
+        fixes = [c for c in changed if _is_fix_case(c)]
+        others = [c for c in changed if c not in fixes]
+        if others:
+            print(
+                f"[bench] key(s) changed during the run: {', '.join(others)}; "
+                "rescore this results.json before comparing it",
+                file=sys.stderr,
+            )
+        if fixes:
+            # rescore can't re-run checks: the repo a fix run left is gone.
+            print(
+                f"[bench] fix case(s) changed during the run: {', '.join(fixes)}; "
+                "rescore can't re-score a fix run, so run those cases again",
+                file=sys.stderr,
+            )
     meta["summary"] = summarize(meta["runs"])
     write_json(path, meta)
     print_summary(meta["summary"], host=args.host)
@@ -1141,8 +1154,25 @@ def _new_dir(path):
 
 
 def key_hash(case, cases_dir=CASES_DIR):
+    """A case's key, and for a fix case the check scripts that score it: a
+    stricter check changes the score as much as a key edit does."""
+    h = hashlib.sha256()
     with open(os.path.join(cases_dir, case, "key.json"), "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()[:16]
+        h.update(f.read())
+    checks = os.path.join(cases_dir, case, "checks")
+    if os.path.isdir(checks):
+        for name in sorted(os.listdir(checks)):
+            if name.endswith(".py"):
+                with open(os.path.join(checks, name), "rb") as f:
+                    h.update(b"\0" + name.encode() + b"\0" + f.read())
+    return h.hexdigest()[:16]
+
+
+def _is_fix_case(case, cases_dir=CASES_DIR):
+    try:
+        return "fix" in load_key(case, cases_dir)["passes"]
+    except (OSError, ValueError):  # a key broken mid-run: not a reason to crash
+        return False
 
 
 def _keys_changed(meta, cases_dir=CASES_DIR):
@@ -1156,6 +1186,13 @@ def _keys_changed(meta, cases_dir=CASES_DIR):
 
 def cmd_score(args):
     key = load_key(args.case)
+    if "fix" in key["passes"]:
+        print(
+            f"error: {args.case} is a fix case: it is scored by running its checks"
+            " against the repo a run leaves, not from a report",
+            file=sys.stderr,
+        )
+        return 1
     with open(args.report, encoding="utf-8") as f:
         raw = f.read()
     if not has_severity_sections(raw):
@@ -1172,6 +1209,10 @@ def cmd_rescore(args):
         meta = json.load(f)
     run_dir = os.path.dirname(os.path.abspath(args.results))
     for r in meta["runs"]:
+        if r.get("pass") == "fix":
+            # Scored from the repo the run left, which is gone; the score
+            # recorded at run time stands.
+            continue
         saved = os.path.join(run_dir, f"{r['label']}.md")
         if not os.path.exists(saved):
             if "score" in r:  # nothing to re-score from: don't mix old and new
@@ -1208,6 +1249,18 @@ def cmd_rescore(args):
     return 0
 
 
+def _prompts_differ(base, cand):
+    """Whether a prompt both runs used changed. Only passes both ran count:
+    a baseline from before a pass existed has no hash for it."""
+
+    def passes(meta):  # summary rows are named case/pass[ @model/mode]
+        return {n.split(" @", 1)[0].rsplit("/", 1)[-1] for n in meta.get("summary", {})}
+
+    ran = passes(base) & passes(cand)
+    bh, ch = base.get("prompt_hashes") or {}, cand.get("prompt_hashes") or {}
+    return any(bh.get(p) != ch.get(p) for p in ran)
+
+
 def cmd_compare(args):
     with open(args.baseline, encoding="utf-8") as f:
         base = json.load(f)
@@ -1218,7 +1271,7 @@ def cmd_compare(args):
             f"{side} {meta.get('host')} {meta.get('model') or 'default'}"
             f" mode {meta.get('mode') or 'auto'} ({meta.get('started_at')})"
         )
-    if base.get("prompt_hashes") != cand.get("prompt_hashes"):
+    if _prompts_differ(base, cand):
         print("prompts differ between runs")
     problems, notes = compare(
         base,
@@ -1247,7 +1300,7 @@ def cmd_commands(args):
     try:
         variants = _variants(args)
         lines = []
-        for pass_name in _passes(args.pass_):
+        for pass_name in _passes(args.pass_, args.host):
             for model, mode in variants:
                 argv, stdin_text = build_command(
                     args.host,
@@ -1277,9 +1330,13 @@ def cmd_commands(args):
 def cmd_cases(_args):
     for case in list_cases():
         key = load_key(case)
-        print(
-            f"{case:24} {','.join(key['passes']):14} {_split(key):8} planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
+        fix = key.get("fix")
+        counts = (
+            f"checks={len(fix['checks'])} guards={len(fix.get('guards', []))}"
+            if fix
+            else f"planted={len(key['planted'])} acceptable={len(key['acceptable'])}"
         )
+        print(f"{case:24} {','.join(key['passes']):14} {_split(key):8} {counts}")
     return 0
 
 

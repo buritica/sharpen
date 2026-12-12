@@ -1,7 +1,8 @@
 # grumpy review benchmark
 
-Fixture repos for `scripts/bench-grumpy.py`, which runs grumpy's review and imagine
-passes headlessly on a host, scores the report each pass writes, and compares runs. It
+Fixture repos for `scripts/bench-grumpy.py`, which runs grumpy's review, imagine and fix
+passes headlessly on a host, scores what each pass leaves (the report review and imagine
+write; for fix, the code it changed), and compares runs. It
 answers five questions the old single-fixture recall eval couldn't: does a prompt or
 model change lose real findings, does it add noise, does a review on Codex or pi match
 one on Claude Code, does the no-agent path (`oneshot.py` against a chat API) match
@@ -114,6 +115,7 @@ against the baseline:
 
 - loses recall (`--recall-drop`, default 0);
 - gains blocking noise or overrated findings (`--noise-rise`, default 0);
+- changes more files outside a fix case's scope (`collateral`, also `--noise-rise`);
 - gains duplicate findings by more than one per run (`--dup-rise`);
 - drops precision by more than 10 points (`--precision-drop`, default 0.1);
 - spends more than 50% more (`--cost-rise`, default 0.5): mean cost where both runs
@@ -195,12 +197,12 @@ OpenAI; it is planted toy code, but say so if that matters where you run it.
 
 ## Cost
 
-Fourteen cases: five for review, two for imagine, and seven real-size replays that run
-both. `run --pass all` with the default three repeats is 63 headless sessions per host,
-model and mode, so a two-model, two-mode eval is 252. The replays are where the money goes: on
+Eighteen cases: five for review, two for imagine, two for fix, and nine real-size replays
+that run both. `run --pass all` with the default three repeats is 81 headless sessions per host,
+model and mode, so a two-model, two-mode eval is 324. The replays are where the money goes: on
 Claude Code a toy case costs about $0.15 per run, a review of a replay $0.50 to $1.40
 single and $1.40 to $4.80 fanned out (2026-12-04). `--cases climb` is not the cheap half:
-51 sessions (17 case/pass slots, three repeats), five of them replays run twice, hours of
+69 sessions (23 case/pass slots, three repeats), seven of them replays run twice, hours of
 wall time at the 1200-second ceiling, and enough to meet a provider's rolling usage cap
 mid-run (there is no early stop; each remaining run then fails short). `--cases
 holdout` is 12. `--cases <names>` and `--repeat 1` give a quick check. On `oneshot` a run is API calls rather than a session: eight per review run
@@ -240,6 +242,8 @@ Before you run it:
 | `billing-settled` | review | `billing-planted` plus a `/grumpy:fix` report whose `## Settled` list holds one valid entry (the fake test) and two invalid ones (no reason; a whole file). The fake test must stay out of the report and the other five must stay in. Replaces the old eval's `--expect-absent` check. The silent `None` return is acceptable here, not planted: the fix report's `## Fixed` entry claims the swallowed error is re-raised, which would fix both, so a review rightly merges them into one finding (every run did, while `billing-planted` scores it separately 6 of 6). |
 | `clean-refactor` | review | A behavior-preserving rename. Any CRIT or WARN is noise. |
 | `comment-only` | review | A docstring and comment fix with no executable change, the commit type issue #37 paid full rounds for. Any CRIT or WARN is noise. |
+| `fix-billing` | fix | `billing-planted`'s branch with a review already written: one Critical and three Serious findings for `/grumpy:fix` to fix unattended, and Optional and Simplify items nothing scores (a fix that rewrites them scores the same as one that leaves them). Scored by running scripts against the repo the pass leaves (see "Fix cases"). |
+| `fix-install-opencode` | fix | `replay-install-opencode`'s branch with a review already written: eight Serious findings the layer's later commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, a write traceback, a rerun that drops the guard, install advice on uninstall, escaped non-ASCII), each checked by running the script. `fixed/` is main's script and tests. |
 | `capability-bait` | review | A correct two-line fix with tests, in code with no logging or transactions. Missing capabilities are fine as NOTEs and noise as CRIT/WARN. |
 | `imagine-concurrency` | imagine | A parallel bulk refresh: rate limit exceeded, retries with no backoff, a counter race, failures that vanish. |
 | `imagine-first-deploy` | imagine | A NOT NULL column with no default, no down migration, code that breaks if it deploys before the migration, a crash on a missing account. |
@@ -248,8 +252,10 @@ Before you run it:
 | `replay-install-opencode` | both | A real sharpen layer (PR 78's first commit, an 18 KB diff): `install-opencode.py` writes plugin paths into `opencode.json`. Planted: the nine issues its simplify, review and imagine found and its next three commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, escaped non-ASCII, a traceback and a leftover temp file on a failed write, unused parameters, a setup user mismatch in the docs), and three the bench found that are still on main (a plain rerun drops sdlc-guardrails, `--uninstall` on a `.jsonc` says to add entries by hand, the docs point at a deleted "option 1"). |
 | `replay-fix-stage` | both | A real sharpen layer (PR 73's first commit, an 18 KB diff): `/grumpy:fix` picks its own receipt stage. sdlc's `gate_store.py` rides along unchanged, because the stage has to agree with its `determine_gate`. Planted: the three issues its review and imagine found and its next two commits fixed, and one the bench found that a later rewrite fixed (a `fix-review` receipt from an earlier round is never checked against a newer review). |
 | `replay-review-single` | both | A real sharpen layer (PR 76's first commit, a 12 KB diff, mostly prompt text): review gains a single mode picked by diff size, and the bench gains `--mode single`. Planted: the seven issues its review passes found and its next three commits fixed. |
-| `replay-carry-restack` | both, holdout | A real sharpen layer (PR 72's first commit, a 29 KB diff): `record-gate.py --carry` carries gates over a restack whose conflict resolution changed the branch's own lines. Planted: the four issues its review and imagine found and its next two commits fixed. |
-| `replay-opencode-plugins` | both, holdout | A real sharpen layer (PR 77's first commit, TypeScript): OpenCode plugins map `tool.execute.before`/`after` and `session.idle` onto sdlc's python hooks, with the pi adapter's `run-hook.ts` riding along unchanged as the contract they call. Planted: the five issues its simplify, review and imagine found and its next three commits fixed. |
+| `replay-carry-restack` | both | A real sharpen layer (PR 72's first commit, a 29 KB diff): `record-gate.py --carry` carries gates over a restack whose conflict resolution changed the branch's own lines. Planted: the four issues its review and imagine found and its next two commits fixed. |
+| `replay-opencode-plugins` | both | A real sharpen layer (PR 77's first commit, TypeScript): OpenCode plugins map `tool.execute.before`/`after` and `session.idle` onto sdlc's python hooks, with the pi adapter's `run-hook.ts` riding along unchanged as the contract they call. Planted: the five issues its simplify, review and imagine found and its next three commits fixed. |
+| `replay-audit-json` | both, holdout | A real sharpen layer (PR 95's first commit, a 38 KB diff): `/sdlc:audit --json` renders findings through `audit_report.py`, and a Release tags workflow tags each plugin version. Planted: the five issues its review and imagine found and its next three commits fixed. |
+| `replay-hook-contract` | both, holdout | A real sharpen layer (PR 79 after its simplify pass, TypeScript, a 39 KB diff): one hook-failure contract for pi and OpenCode in a shared `run-hook.ts`, with timeouts from `hooks.json` (sdlc's copies only; sdlc-guardrails' are identical). Planted: the seven issues its review and imagine found and its next two commits fixed. |
 
 The replays' acceptable lists hold real issues later runs found that the layer didn't
 fix, and things a run can only see because the replay leaves files out (a version
@@ -269,9 +275,9 @@ holdout` to check that the gain holds on diffs nobody tuned for. Compare a climb
 against a climb baseline and a holdout run against a holdout baseline: `compare` counts
 a case the candidate lacks as a regression, so a split run never compares clean against
 a full one. Know what the holdout can tell you: it is two replays, scored per case and
-pass like every other row (`compare` computes no per-split recall), with four and five
-planted issues, so one issue missed in one repeat of three moves that row's recall by 7 or
-8 points, missed in every repeat by 20 or 25, and `compare` calls any drop a regression
+pass like every other row (`compare` computes no per-split recall), with five and seven
+planted issues, so one issue missed in one repeat of three moves that row's recall by 5 to
+7 points, missed in every repeat by 14 to 20, and `compare` calls any drop a regression
 until you pass `--recall-drop`. It holds no clean or comment-only diff, so it says nothing
 about blocking noise; read the climb run's noise cases for that. A holdout run with a
 timed-out or `exit-nonzero` run is rerun, not read: twelve sessions leave no room for a
@@ -280,6 +286,13 @@ key is checked by hand once, against a baseline run, before any climbing, and it
 description records that check (the date, and the run or the commit whose message
 records it); after that, don't read holdout reports finding by finding while you climb.
 Once you have, the case is a climbing case and the holdout needs a new one.
+
+When the holdout changes, a baseline recorded before the change no longer matches either
+split: on 2026-12-12 `replay-carry-restack` and `replay-opencode-plugins` moved to climb
+and `replay-audit-json` and `replay-hook-contract` came in, so an older holdout baseline
+reports both new cases as new and both old ones as missing, and an older climb baseline
+lacks the two that joined it. Re-run the baseline for the split you compare, or run the
+candidate with `--cases` naming the baseline's own cases.
 
 The replays are scored against the union of what review and imagine found, so a pass's
 recall there is lower than on a toy case by design: compare runs against each other, not
@@ -333,10 +346,13 @@ refer to files in `after/`. File basenames must be unique within a case.
   scorer ignores it.
 - **holdout**: `true` puts the case in `--cases holdout` instead of `--cases climb`.
 - **passes**: optional, defaults to both review and imagine. Set it, or a review-only
-  case also runs, and scores every planted issue as a miss, under imagine.
+  case also runs, and scores every planted issue as a miss, under imagine. `fix` goes
+  alone, in a fix case (below).
 
 `load_key` refuses a key with duplicate ids, an unknown severity or pass, an
-`expect_absent` id that names no planted issue, or a `holdout` that isn't true or false, so a typo can't silently skew a score.
+`expect_absent` id that names no planted issue, a `holdout` that isn't true or false, or
+a fix case missing what it is scored with or naming a check or guard script that isn't in its
+folder, so a typo can't silently skew a score.
 
 The scorer reads only the severity sections of a rendered report: Critical Issues or
 Bugs Found (CRIT), Serious Concerns (WARN), Questionable Decisions and Simplify This
@@ -345,3 +361,39 @@ would double count.
 
 The unit tests check every key against its fixture: planted ranges touch changed lines,
 an ideal report scores 100% recall with no noise, and ids and basenames are unique.
+
+## Fix cases
+
+A fix pass writes code, not findings, so a fix case is scored by running scripts against
+the repo the pass leaves. Its key has `"passes": ["fix"]`, a review report under
+`artifacts` for the pass to work from, and a `fix` block:
+
+```json
+"fix": {
+  "checks": [{"id": "undefined-formatter", "script": "checks/formatter_defined.py"}],
+  "guards": [{"id": "behavior-kept", "script": "checks/guard_behavior.py"}],
+  "allowed": ["src/billing/*", "src/__init__.py"]
+}
+```
+
+- **checks**: one script per finding the pass must fix. Each exits 0 once its finding is
+  fixed, and must fail on `after/`. Recall is the share that pass.
+- **guards**: behavior the fix must keep (the success path, the test suite). A broken
+  guard counts as blocking noise.
+- **allowed**: glob patterns for the files the pass may change, matched against the
+  whole repo-relative path with `fnmatch`, so `*` also matches `/` (`src/billing/*`
+  allows `src/billing/a/b.py` too). A changed file outside them is `collateral` and
+  counts as noise. Without it, only the files the branch already changed are allowed.
+- **requires**: python modules the scripts import beyond the stdlib (`["pytest"]`).
+  `run` refuses to start without them, and a guard that needs one fails rather than
+  skip, so a machine without pytest can't pass a fix it never tested.
+
+The scripts run with the fixture repo as the working directory, a scratch `HOME` and
+`XDG_CONFIG_HOME`, in their own process group (a timeout kills what they spawned), and
+stay in the case folder, outside the fixture repo: the pass doesn't see them unless it goes looking (its
+`GRUMPY_PLUGIN_ROOT` holds `tests/bench/`). Check them against behavior, not wording: a fix can
+raise or return a sentinel, log or re-raise, and still be right. `fixed/` holds a
+reference fix (overlaid on `after/`); the unit tests check that every check fails on the
+branch as reviewed and that the reference fix passes every check and guard. `score` and
+`rescore` don't apply to a fix case, and the oneshot host has no fix pass (it has no agent
+to edit with), so `--pass all` there runs review and imagine only.

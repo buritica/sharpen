@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Add sharpen's OpenCode plugins to an `opencode.json`, or take them out.
+
+OpenCode loads a plugin from an absolute file path listed in its config's
+`plugin` array (it doesn't expand `~`, and skips a path it can't load without
+an error). This script writes those paths for the sharpen checkout it lives
+in, so a setup step, such as one in a Ramp Inspect sandbox image, can run:
+
+    git clone https://github.com/buritica/sharpen /opt/sharpen
+    python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py --global
+
+Targets (pick one; `--global` is the default):
+    --global          ${XDG_CONFIG_HOME:-~/.config}/opencode/opencode.json
+    --project DIR     DIR/opencode.json, to commit with the repo
+    --config PATH     any other file
+
+Options:
+    --guardrails      also add sdlc-guardrails (the opt-in main-branch guard)
+    --uninstall       remove every sharpen entry instead
+    --check           change nothing; exit 0 when the file lists this
+                      checkout's plugins and they exist, else 1
+
+Entries from another sharpen checkout are replaced, so running it again after
+moving the clone leaves one set. Other plugin entries and keys are kept. A
+file that isn't plain JSON (an `opencode.jsonc` with comments, say) is never
+rewritten: the script exits 2 and prints the entries to add by hand.
+
+Stdlib only.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+
+# plugins/sdlc/scripts/ -> the checkout's plugins/ directory.
+PLUGINS_DIR = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+CORE = (("sdlc", "sdlc.ts"), ("grumpy", "grumpy.ts"))
+GUARDRAILS = (("sdlc-guardrails", "guardrails.ts"),)
+# Any sharpen plugin file, from this checkout or another one.
+SHARPEN_ENTRY = re.compile(
+    r"/plugins/(?:sdlc|grumpy|sdlc-guardrails)/opencode/[\w-]+\.ts$"
+)
+
+
+def plugin_paths(guardrails=False, plugins_dir=PLUGINS_DIR):
+    return [
+        os.path.join(plugins_dir, name, "opencode", f)
+        for name, f in CORE + (GUARDRAILS if guardrails else ())
+    ]
+
+
+def global_config(env=None):
+    env = os.environ if env is None else env
+    base = env.get("XDG_CONFIG_HOME") or os.path.join(
+        os.path.expanduser("~"), ".config"
+    )
+    return os.path.join(base, "opencode", "opencode.json")
+
+
+def _entry_path(entry):
+    """The path of a `plugin` entry: a string, or [string, options]."""
+    if isinstance(entry, list) and entry and isinstance(entry[0], str):
+        return entry[0]
+    return entry if isinstance(entry, str) else None
+
+
+def is_sharpen(entry):
+    path = _entry_path(entry)
+    return bool(path) and bool(SHARPEN_ENTRY.search(path.replace("\\", "/")))
+
+
+def merged(config, paths):
+    """`config` with every sharpen entry replaced by `paths` (none when
+    `paths` is empty). Other entries keep their order."""
+    out = dict(config)
+    kept = [e for e in config.get("plugin") or [] if not is_sharpen(e)]
+    out["plugin"] = kept + list(paths)
+    if not out["plugin"]:
+        del out["plugin"]
+    return out
+
+
+def read_config(path):
+    """(config dict, None) or (None, why it can't be rewritten)."""
+    if not os.path.exists(path):
+        return {}, None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except ValueError as e:
+        return None, f"{path} is not plain JSON ({e})"
+    except OSError as e:
+        return None, f"can't read {path} ({e})"
+    if not isinstance(data, dict):
+        return None, f"{path} is not a JSON object"
+    return data, None
+
+
+def check(config, paths):
+    """Problems with an installed config, as a list of strings."""
+    listed = [_entry_path(e) for e in config.get("plugin") or []]
+    problems = [f"not listed: {p}" for p in paths if p not in listed]
+    problems += [f"missing on disk: {p}" for p in paths if not os.path.isfile(p)]
+    return problems
+
+
+def target_path(args):
+    if args.config:
+        return os.path.abspath(args.config)
+    if args.project:
+        project = os.path.abspath(args.project)
+        jsonc = os.path.join(project, "opencode.jsonc")
+        json_path = os.path.join(project, "opencode.json")
+        # OpenCode reads either; rewriting a .jsonc would drop its comments.
+        return (
+            jsonc
+            if os.path.exists(jsonc) and not os.path.exists(json_path)
+            else json_path
+        )
+    return global_config()
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(
+        description="Add sharpen's OpenCode plugins to opencode.json."
+    )
+    where = p.add_mutually_exclusive_group()
+    where.add_argument("--global", dest="glob", action="store_true")
+    where.add_argument("--project", metavar="DIR")
+    where.add_argument("--config", metavar="PATH")
+    p.add_argument("--guardrails", action="store_true")
+    what = p.add_mutually_exclusive_group()
+    what.add_argument("--uninstall", action="store_true")
+    what.add_argument("--check", action="store_true")
+    args = p.parse_args(argv)
+
+    path = target_path(args)
+    paths = plugin_paths(args.guardrails)
+    config, problem = read_config(path)
+    if problem or path.endswith(".jsonc"):
+        why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
+        sys.stderr.write(
+            f"install-opencode: {why}. Add these to its `plugin` array by hand:\n"
+            + "".join(f"  {json.dumps(x)}\n" for x in paths)
+        )
+        return 2
+
+    if args.check:
+        problems = check(config, paths)
+        for line in problems:
+            print(f"install-opencode: {line}")
+        if not problems:
+            print(f"install-opencode: {path} lists sharpen's plugins")
+        return 1 if problems else 0
+
+    new = merged(config, [] if args.uninstall else paths)
+    if new == config:
+        print(f"install-opencode: {path} already up to date")
+        return 0
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(new, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+    verb = "removed sharpen from" if args.uninstall else "wrote sharpen's plugins to"
+    print(f"install-opencode: {verb} {path}")
+    if not args.uninstall:
+        print("Restart OpenCode to load them; `opencode debug skill` lists the skills.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
