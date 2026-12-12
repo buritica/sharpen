@@ -407,6 +407,15 @@ class ChecksTest(unittest.TestCase):
         self.assertFalse(pc.hook_saw_pr_open(pc.dump_path(self.work, "open")))
         self.assertFalse(pc.check_open("r", self.work, self.profile())[0])
 
+    def test_a_torn_dump_line_is_skipped_not_fatal(self):
+        # A hook killed mid-write leaves half a JSON line; the next one counts.
+        dump = pc.dump_path(self.work, "open")
+        os.makedirs(os.path.dirname(dump), exist_ok=True)
+        with open(dump, "w") as f:
+            f.write('{"hook": "enforce-sdlc-gates.py", "payl\n')
+        self.write_dump("open", "enforce-sdlc-gates.py", pc.PR_CMD)
+        self.assertTrue(pc.hook_saw_pr_open(dump))
+
     def test_gh_stub_fails_loudly_when_it_cannot_log(self):
         pc.build_fixture(self.work, "claude")
         stub = os.path.join(self.work, "bin", "gh")
