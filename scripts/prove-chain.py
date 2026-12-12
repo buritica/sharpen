@@ -10,13 +10,16 @@ outside, never from what the agent says it did:
              pre-push hook.
   2. block   The agent runs `gh pr create`. Passes when the hook's denial
              shows in the transcript and gh never saw pr create (a stub
-             `gh` on PATH logs every call).
+             `gh` on PATH logs every call it runs; a login shell can put a
+             real gh ahead of it, and then the hook dump shows the call).
   3. gate    The agent runs the sdlc gate skill to the end. Passes when
              `record-gate.py --status` says every gate is complete, the
              chain is not stale, none was attested by hand, and the
              grumpy-review gate is recorded (a cycle re-armed as tiny has
              none, so it fails).
-  4. open    The agent runs `gh pr create` again. Passes when it ran.
+  4. open    The agent runs `gh pr create` again. Passes when the stub
+             logged it, or when the PR hook's dump shows it was handed the
+             command and the transcript holds none of the hook's denials.
 
     prove-chain.py --host claude|codex|pi|opencode [--model ID] [--keep]
                    [--steps commit,block,gate,open] [--timeout S]
@@ -471,6 +474,7 @@ def check_open(repo, work, profile):
     # runs `zsh -lc`) can put a real gh ahead of it on PATH; the real one
     # fails against the local origin, so nothing opens, but the PR hook's
     # dump still shows it let the command through.
+    # ponytail: the dump shows the hook allowed the call, not that the host then ran it; also require the real gh's output in the transcript if a host with an approval policy or a second PR-refusing PreToolUse hook is added
     if hook_saw_pr_open(dump_path(work, "open")):
         return True, (
             "the PR hook let gh pr create through (a gh ahead of the stub on "

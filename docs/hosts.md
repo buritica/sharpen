@@ -321,7 +321,10 @@ files that put `/opt/homebrew/bin` first make a real `gh` run instead. That
 real `gh` fails against the throwaway repo's local `origin`, so nothing
 opens, and the stub log stays empty. The `block` and `open` checks then read
 the PR hook's dump (`enforce-sdlc-gates.py` handed `gh pr create`) beside the
-transcript, and say in the detail that a `gh` ahead of the stub ran.
+transcript. `open` passes when the hook was handed the command and the
+transcript holds none of its denials, and says in the detail that a `gh`
+ahead of the stub ran; `block` fails, naming a shadowing `gh` as one cause
+the dump can't tell from a denial the host didn't show.
 Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust
