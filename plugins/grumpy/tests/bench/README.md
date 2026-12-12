@@ -115,6 +115,7 @@ against the baseline:
 
 - loses recall (`--recall-drop`, default 0);
 - gains blocking noise or overrated findings (`--noise-rise`, default 0);
+- changes more files outside a fix case's scope (`collateral`, also `--noise-rise`);
 - gains duplicate findings by more than one per run (`--dup-rise`);
 - drops precision by more than 10 points (`--precision-drop`, default 0.1);
 - spends more than 50% more (`--cost-rise`, default 0.5): mean cost where both runs
@@ -286,6 +287,13 @@ description records that check (the date, and the run or the commit whose messag
 records it); after that, don't read holdout reports finding by finding while you climb.
 Once you have, the case is a climbing case and the holdout needs a new one.
 
+When the holdout changes, a baseline recorded before the change no longer matches either
+split: on 2026-12-12 `replay-carry-restack` and `replay-opencode-plugins` moved to climb
+and `replay-audit-json` and `replay-hook-contract` came in, so an older holdout baseline
+reports both new cases as new and both old ones as missing, and an older climb baseline
+lacks the two that joined it. Re-run the baseline for the split you compare, or run the
+candidate with `--cases` naming the baseline's own cases.
+
 The replays are scored against the union of what review and imagine found, so a pass's
 recall there is lower than on a toy case by design: compare runs against each other, not
 against 100%. They carry only the files the layer changed (and, for the first, the module
@@ -372,15 +380,17 @@ the repo the pass leaves. Its key has `"passes": ["fix"]`, a review report under
   fixed, and must fail on `after/`. Recall is the share that pass.
 - **guards**: behavior the fix must keep (the success path, the test suite). A broken
   guard counts as blocking noise.
-- **allowed**: glob patterns for the files the pass may change. A changed file outside
-  them is `collateral` and counts as noise. Without it, only the files the branch already
-  changed are allowed.
+- **allowed**: glob patterns for the files the pass may change, matched against the
+  whole repo-relative path with `fnmatch`, so `*` also matches `/` (`src/billing/*`
+  allows `src/billing/a/b.py` too). A changed file outside them is `collateral` and
+  counts as noise. Without it, only the files the branch already changed are allowed.
 - **requires**: python modules the scripts import beyond the stdlib (`["pytest"]`).
   `run` refuses to start without them, and a guard that needs one fails rather than
   skip, so a machine without pytest can't pass a fix it never tested.
 
-The scripts run with the fixture repo as the working directory and stay in the case
-folder, outside the fixture repo: the pass doesn't see them unless it goes looking (its
+The scripts run with the fixture repo as the working directory, a scratch `HOME` and
+`XDG_CONFIG_HOME`, in their own process group (a timeout kills what they spawned), and
+stay in the case folder, outside the fixture repo: the pass doesn't see them unless it goes looking (its
 `GRUMPY_PLUGIN_ROOT` holds `tests/bench/`). Check them against behavior, not wording: a fix can
 raise or return a sentinel, log or re-raise, and still be right. `fixed/` holds a
 reference fix (overlaid on `after/`); the unit tests check that every check fails on the

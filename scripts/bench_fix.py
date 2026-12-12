@@ -7,10 +7,15 @@ the files `allowed` names. Validating a fix case's key and running its scripts
 live here; running the host stays in bench-grumpy.py. Pure stdlib.
 """
 
+import contextlib
 import fnmatch
 import os
+import shutil
+import signal
+import site
 import subprocess
 import sys
+import tempfile
 
 from bench_hosts import GRUMPY
 
@@ -71,26 +76,84 @@ def _git_out(repo, *args):
     return proc.stdout
 
 
+@contextlib.contextmanager
+def script_env():
+    """The environment every check, guard and the `requires` preflight run
+    in, so the preflight sees the modules the scripts will. PYTHON* variables
+    that change how the interpreter behaves are dropped (PYTHONPATH is kept,
+    and PYTHONUSERBASE pinned to the bench's, so a --user install stays
+    visible). HOME and XDG_CONFIG_HOME point at a scratch dir removed on exit:
+    agent-edited code never writes the runner's real config."""
+    home = tempfile.mkdtemp(prefix="fix-bench-home-")
+    try:
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("PYTHON") or k == "PYTHONPATH"
+        }
+        env["PYTHONUSERBASE"] = os.environ.get("PYTHONUSERBASE") or site.getuserbase()
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["HOME"] = home
+        env["XDG_CONFIG_HOME"] = os.path.join(home, ".config")
+        yield env
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def missing_modules(modules):
+    """The modules in `modules` a check script could not import: find_spec
+    run in a child with the scripts' own environment."""
+    if not modules:
+        return []
+    code = (
+        "import importlib.util, sys\n"
+        "for m in sys.argv[1:]:\n"
+        "    if importlib.util.find_spec(m) is None:\n"
+        "        print(m)\n"
+    )
+    with script_env() as env:
+        proc = subprocess.run(
+            [sys.executable, "-c", code, *sorted(modules)],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=env["HOME"],
+        )
+    if proc.returncode:
+        return sorted(modules)
+    return sorted(proc.stdout.split())
+
+
 def run_script(script, repo, timeout=FIX_TIMEOUT):
     """Run one check or guard script from the case folder with the fixture
-    repo as its working directory. Returns (passed, last lines of output).
-    The script is never copied into the repo, so the pass never finds it there."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    try:
-        proc = subprocess.run(
+    repo as its working directory, in `script_env`. Returns (passed, last
+    lines of output). The script is never copied into the repo. It runs in
+    its own session, so a timeout kills what it spawned (pytest) too."""
+    with script_env() as env:
+        proc = subprocess.Popen(
             [sys.executable, script],
             cwd=repo,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
             env=env,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return False, f"timed out after {timeout}s"
-    tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-5:])
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            try:
+                proc.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            return False, f"timed out after {timeout}s"
+    tail = "\n".join((stdout + stderr).strip().splitlines()[-5:])
     return proc.returncode == 0, tail
 
 

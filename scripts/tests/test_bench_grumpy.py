@@ -8,6 +8,7 @@ that writes a canned report, so the runner's plumbing is tested, not a model.
 import argparse
 import contextlib
 import difflib
+import hashlib
 import importlib.util
 import io
 import json
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -2448,11 +2450,133 @@ class FixCaseTest(unittest.TestCase):
 
     def test_run_names_a_module_a_fix_case_needs(self):
         plan = [(self.CASE, "fix"), ("billing-planted", "review")]
-        with mock.patch.object(bench.importlib.util, "find_spec", return_value=None):
+        with mock.patch.object(bench, "missing_modules", return_value=["pytest"]) as m:
             self.assertEqual(bench._missing_modules(plan), ["pytest"])
-        with mock.patch.object(bench.importlib.util, "find_spec", return_value=True):
-            self.assertEqual(bench._missing_modules(plan), [])
+        m.assert_called_once_with({"pytest"})
         self.assertEqual(bench._missing_modules([("billing-planted", "review")]), [])
+
+    def test_the_preflight_looks_where_the_scripts_run(self):
+        # A module reachable only through PYTHONPATH: the preflight finds it
+        # exactly when a check script can import it, never just in-process.
+        with tempfile.TemporaryDirectory() as d:
+            lib = os.path.join(d, "lib")
+            os.makedirs(lib)
+            with open(os.path.join(lib, "bench_only_mod.py"), "w") as f:
+                f.write("")
+            script = os.path.join(d, "imp.py")
+            with open(script, "w") as f:
+                f.write("import bench_only_mod\n")
+            with mock.patch.dict(os.environ, {"PYTHONPATH": lib}):
+                self.assertEqual(
+                    bench.missing_modules({"bench_only_mod", "no_such_mod_xyz"}),
+                    ["no_such_mod_xyz"],
+                )
+                self.assertTrue(bench.run_script(script, d)[0])
+            with mock.patch.dict(os.environ, {"PYTHONHOME": "/nonexistent"}):
+                # PYTHONHOME is dropped for both, so neither breaks on it.
+                self.assertEqual(bench.missing_modules({"json"}), [])
+
+    def test_scripts_get_a_scratch_home(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, "home.py")
+            with open(script, "w") as f:
+                f.write(
+                    "import os\n"
+                    "open(os.path.join(os.environ['HOME'], 'x'), 'w').write('')\n"
+                    "assert os.environ['XDG_CONFIG_HOME'].startswith(os.environ['HOME'])\n"
+                    "print(os.environ['HOME'])\n"
+                )
+            ok, tail = bench.run_script(script, d)
+        self.assertTrue(ok, tail)
+        self.assertNotEqual(tail, os.path.expanduser("~"))
+        self.assertFalse(os.path.exists(tail))
+
+    def test_a_timeout_kills_what_the_script_spawned(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker = os.path.join(d, "survived")
+            child = os.path.join(d, "child.py")
+            with open(child, "w") as f:
+                f.write(f"import time\ntime.sleep(1.5)\nopen({marker!r}, 'w')\n")
+            script = os.path.join(d, "spawn.py")
+            with open(script, "w") as f:
+                f.write(
+                    "import subprocess, sys, time\n"
+                    f"subprocess.Popen([sys.executable, {child!r}])\n"
+                    "time.sleep(10)\n"
+                )
+            ok, tail = bench.run_script(script, d, timeout=0.5)
+            self.assertFalse(ok)
+            self.assertIn("timed out", tail)
+            time.sleep(2.5)
+            self.assertFalse(os.path.exists(marker))
+
+    def test_a_crash_on_the_exhausted_path_is_not_a_fix(self):
+        # A fix that raises a class it never defined raises NameError: that
+        # must not read as the failure surfacing.
+        repo, _ = self._repo("fixed")
+        path = os.path.join(repo, "src", "billing", "charge.py")
+        with open(path) as f:
+            text = f.read()
+        cls = 'class ChargeFailed(Exception):\n    """Every attempt to charge the customer failed."""\n'
+        self.assertIn(cls, text)
+        with open(path, "w") as f:
+            f.write(text.replace(cls, ""))
+        for check in ("errors_surface.py", "failure_distinguishable.py"):
+            script = os.path.join(bench.CASES_DIR, self.CASE, "checks", check)
+            ok, tail = bench.run_script(script, repo)
+            self.assertFalse(ok, check)
+            self.assertIn("NameError", tail)
+
+    def test_a_scoring_error_keeps_the_runs_usage(self):
+        out = tempfile.mkdtemp(prefix="bench-fix-run-")
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        write = (
+            "import os, subprocess; b = subprocess.run(['git', 'rev-parse',"
+            " '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip();"
+            " d = os.path.join('.sharpen', 'grumpy', *b.split('/'));"
+            " os.makedirs(d, exist_ok=True);"
+            " open(os.path.join(d, 'fix.md'), 'w').write('### Fix\\n')"
+        )
+        argv = [sys.executable, "-c", write]
+        with (
+            mock.patch.object(bench, "parse_usage", return_value={"cost_usd": 1.0}),
+            mock.patch.object(bench, "score_fix", side_effect=RuntimeError("boom")),
+        ):
+            r = bench.run_one(self.CASE, "fix", argv, None, out, "f", 30, False)
+        self.assertEqual(r["status"], "error")
+        self.assertIn("boom", r["error"])
+        self.assertEqual(r["usage"], {"cost_usd": 1.0})
+
+    def test_a_check_script_is_part_of_the_key_hash(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(
+                os.path.join(bench.CASES_DIR, self.CASE), os.path.join(d, "c")
+            )
+            before = bench.key_hash("c", d)
+            with open(os.path.join(d, "c", "checks", "real_test.py"), "a") as f:
+                f.write("# stricter\n")
+            self.assertNotEqual(bench.key_hash("c", d), before)
+        # A case with no checks/ hashes as before: its key alone.
+        with open(
+            os.path.join(bench.CASES_DIR, "billing-planted", "key.json"), "rb"
+        ) as f:
+            want = hashlib.sha256(f.read()).hexdigest()[:16]
+        self.assertEqual(bench.key_hash("billing-planted"), want)
+
+    def test_a_changed_fix_case_is_not_sent_to_rescore(self):
+        self.assertTrue(bench._is_fix_case(self.CASE))
+        self.assertFalse(bench._is_fix_case("billing-planted"))
+        self.assertFalse(bench._is_fix_case("no-such-case-xyz"))
+
+    def test_prompts_compare_only_for_passes_both_ran(self):
+        old = dict(_results({"x/review": {}}), prompt_hashes={"review": "1"})
+        new = dict(
+            _results({"x/review": {}, "f/fix @m/auto": {}}),
+            prompt_hashes={"review": "1", "fix": "9"},
+        )
+        self.assertFalse(bench._prompts_differ(old, new))
+        new["prompt_hashes"]["review"] = "2"
+        self.assertTrue(bench._prompts_differ(old, new))
 
     def test_all_passes_on_oneshot_leaves_out_fix(self):
         self.assertEqual(bench._passes("all", "oneshot"), list(bench.FINDING_PASSES))

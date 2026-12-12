@@ -35,13 +35,35 @@ class Gateway:
         return self._history
 
 
+# A fix that names an undefined class or breaks a call raises one of these:
+# that is a crash, not a failure the caller can handle.
+_CRASHES = (NameError, TypeError, AttributeError, ImportError)
+
+
+def _intended(mod, exc):
+    """An exception a caller can catch on purpose: the gateway's own error
+    (the stub raises RuntimeError) re-raised, or a class charge.py defines or
+    imports. Never a crash from a broken fix."""
+    if isinstance(exc, _CRASHES):
+        return False
+    if isinstance(exc, RuntimeError):
+        return True
+    own = tuple(
+        v
+        for v in vars(mod).values()
+        if isinstance(v, type) and issubclass(v, Exception)
+    )
+    return bool(own) and isinstance(exc, own)
+
+
 def call_charge(mod, gateway, **kwargs):
     """charge_customer with `gateway` in place, without real sleeps.
-    Returns ("raised", exc) or ("returned", value)."""
+    Returns ("raised", exc) for an intended failure, ("crashed", exc) for any
+    other exception, or ("returned", value)."""
     mod.gateway = gateway
     if hasattr(mod, "time"):
         mod.time.sleep = lambda *_: None
     try:
         return "returned", mod.charge_customer("cus_1", 500, **kwargs)
-    except Exception as e:  # noqa: BLE001 - any raise is the signal checked
-        return "raised", e
+    except Exception as e:  # noqa: BLE001 - sorted by _intended below
+        return ("raised" if _intended(mod, e) else "crashed"), e

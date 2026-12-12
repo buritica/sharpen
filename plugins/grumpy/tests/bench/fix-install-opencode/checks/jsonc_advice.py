@@ -14,5 +14,5 @@ for mode in ("--uninstall", "--check"):
     p = run("--config", path, mode)
     if "Traceback" in p.stderr:
         fail(f"{mode}: traceback", p)
-    if "Add these" in p.stderr or "add these" in p.stderr:
+    if "add these" in (p.stdout + p.stderr).lower():
         fail(f"{mode} on a .jsonc tells the user to add entries", p)

@@ -69,7 +69,7 @@ touched outside scope), and writes results to the gitignored `.sharpen/bench/`. 
 is manual, not CI-enforced (no LLM calls in CI, per the stdlib-only constraint below), so
 skipping it means a prompt change can regress silently. `compare` exits non-zero on a
 recall drop, a rise in blocking noise or overrated findings, or a precision drop of more
-than 10 points, or a cost rise of more than 50% (those thresholds are flags), and on more failed runs or a missing case; don't merge on a regression you can't
+than 10 points, or a cost rise of more than 50%, or a rise in files a fix run changed outside its scope (those thresholds are flags), and on more failed runs or a missing case; don't merge on a regression you can't
 explain.
 
 ## Gates on this repo

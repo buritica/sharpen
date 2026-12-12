@@ -38,7 +38,6 @@ entry's `max_severity`.
 
 import argparse
 import datetime
-import importlib.util
 import hashlib
 import json
 import os
@@ -86,6 +85,7 @@ from bench_fix import (  # noqa: E402,F401
     _git_out,
     _check_fix_scripts,
     _validate_fix,
+    missing_modules,
     run_script,
     score_fix,
 )
@@ -651,7 +651,11 @@ def _score_report(
     if pass_name == "fix":
         # Fix is scored on the code it left, not on its report; a run
         # that wrote no report still failed its own contract (above).
-        result["score"] = score_fix(key, case, repo, start, cases_dir)
+        try:
+            result["score"] = score_fix(key, case, repo, start, cases_dir)
+        except Exception as e:  # keep the paid run's usage, say why it has no score
+            result["status"] = "error"
+            result["error"] = f"scoring failed: {type(e).__name__}: {e}"
         return result
     if not has_severity_sections(text) or (not findings and section_body_lines(text)):
         # A renamed heading, a report in a fence, or bullets the parser
@@ -791,14 +795,14 @@ def run_one(
 # CLI
 # ---------------------------------------------------------------------------
 def _missing_modules(plan):
-    """Modules a planned fix case's scripts import (`fix.requires`) that this
-    python lacks. A guard that can't run would otherwise pass or fail on the
-    machine, not on the fix."""
+    """Modules a planned fix case's scripts import (`fix.requires`) that they
+    can't find, looked up in the environment the scripts run in. A guard that
+    can't run would otherwise pass or fail on the machine, not on the fix."""
     need = set()
     for case, pass_name, *_ in plan:
         if pass_name == "fix":
             need.update(load_key(case)["fix"].get("requires", []))
-    return sorted(m for m in need if importlib.util.find_spec(m) is None)
+    return missing_modules(need)
 
 
 def _passes(arg, host=None):
@@ -1096,11 +1100,21 @@ def cmd_run(args):
     changed = _keys_changed(meta)
     if changed:
         meta["keys_changed_during_run"] = changed
-        print(
-            f"[bench] key(s) changed during the run: {', '.join(changed)}; "
-            "rescore this results.json before comparing it",
-            file=sys.stderr,
-        )
+        fixes = [c for c in changed if _is_fix_case(c)]
+        others = [c for c in changed if c not in fixes]
+        if others:
+            print(
+                f"[bench] key(s) changed during the run: {', '.join(others)}; "
+                "rescore this results.json before comparing it",
+                file=sys.stderr,
+            )
+        if fixes:
+            # rescore can't re-run checks: the repo a fix run left is gone.
+            print(
+                f"[bench] fix case(s) changed during the run: {', '.join(fixes)}; "
+                "rescore can't re-score a fix run, so run those cases again",
+                file=sys.stderr,
+            )
     meta["summary"] = summarize(meta["runs"])
     write_json(path, meta)
     print_summary(meta["summary"], host=args.host)
@@ -1140,8 +1154,25 @@ def _new_dir(path):
 
 
 def key_hash(case, cases_dir=CASES_DIR):
+    """A case's key, and for a fix case the check scripts that score it: a
+    stricter check changes the score as much as a key edit does."""
+    h = hashlib.sha256()
     with open(os.path.join(cases_dir, case, "key.json"), "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()[:16]
+        h.update(f.read())
+    checks = os.path.join(cases_dir, case, "checks")
+    if os.path.isdir(checks):
+        for name in sorted(os.listdir(checks)):
+            if name.endswith(".py"):
+                with open(os.path.join(checks, name), "rb") as f:
+                    h.update(b"\0" + name.encode() + b"\0" + f.read())
+    return h.hexdigest()[:16]
+
+
+def _is_fix_case(case, cases_dir=CASES_DIR):
+    try:
+        return "fix" in load_key(case, cases_dir)["passes"]
+    except (OSError, ValueError):  # a key broken mid-run: not a reason to crash
+        return False
 
 
 def _keys_changed(meta, cases_dir=CASES_DIR):
@@ -1218,6 +1249,18 @@ def cmd_rescore(args):
     return 0
 
 
+def _prompts_differ(base, cand):
+    """Whether a prompt both runs used changed. Only passes both ran count:
+    a baseline from before a pass existed has no hash for it."""
+
+    def passes(meta):  # summary rows are named case/pass[ @model/mode]
+        return {n.split(" @", 1)[0].rsplit("/", 1)[-1] for n in meta.get("summary", {})}
+
+    ran = passes(base) & passes(cand)
+    bh, ch = base.get("prompt_hashes") or {}, cand.get("prompt_hashes") or {}
+    return any(bh.get(p) != ch.get(p) for p in ran)
+
+
 def cmd_compare(args):
     with open(args.baseline, encoding="utf-8") as f:
         base = json.load(f)
@@ -1228,7 +1271,7 @@ def cmd_compare(args):
             f"{side} {meta.get('host')} {meta.get('model') or 'default'}"
             f" mode {meta.get('mode') or 'auto'} ({meta.get('started_at')})"
         )
-    if base.get("prompt_hashes") != cand.get("prompt_hashes"):
+    if _prompts_differ(base, cand):
         print("prompts differ between runs")
     problems, notes = compare(
         base,
