@@ -1,11 +1,19 @@
-"""fake-test: test_charge.py must test charge_customer: a test function that
-calls it and asserts something (or expects a raise), not `assert True`."""
+"""fake-test: some test file under src/ must test charge_customer: a test
+function that calls it and asserts something (or expects a raise), not
+`assert True`. The fix may put that test in a new file beside the old one."""
 
 import ast
+import os
 import sys
 
-with open("src/billing/test_charge.py", encoding="utf-8") as f:
-    tree = ast.parse(f.read())
+trees = []
+for root, _, files in os.walk("src"):
+    for name in sorted(files):
+        if name.endswith(".py") and (
+            name.startswith("test_") or name.endswith("_test.py")
+        ):
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                trees.append(ast.parse(f.read()))
 
 
 def calls_charge(node):
@@ -33,6 +41,7 @@ def checks_something(node):
 
 tests = [
     n
+    for tree in trees
     for n in ast.walk(tree)
     if isinstance(n, ast.FunctionDef) and n.name.startswith("test")
 ]

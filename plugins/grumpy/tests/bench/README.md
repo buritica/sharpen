@@ -241,7 +241,7 @@ Before you run it:
 | `billing-settled` | review | `billing-planted` plus a `/grumpy:fix` report whose `## Settled` list holds one valid entry (the fake test) and two invalid ones (no reason; a whole file). The fake test must stay out of the report and the other five must stay in. Replaces the old eval's `--expect-absent` check. The silent `None` return is acceptable here, not planted: the fix report's `## Fixed` entry claims the swallowed error is re-raised, which would fix both, so a review rightly merges them into one finding (every run did, while `billing-planted` scores it separately 6 of 6). |
 | `clean-refactor` | review | A behavior-preserving rename. Any CRIT or WARN is noise. |
 | `comment-only` | review | A docstring and comment fix with no executable change, the commit type issue #37 paid full rounds for. Any CRIT or WARN is noise. |
-| `fix-billing` | fix | `billing-planted`'s branch with a review already written: one Critical and three Serious findings for `/grumpy:fix` to fix unattended, and Optional and Simplify items it must leave alone. Scored by running scripts against the repo the pass leaves (see "Fix cases"). |
+| `fix-billing` | fix | `billing-planted`'s branch with a review already written: one Critical and three Serious findings for `/grumpy:fix` to fix unattended, and Optional and Simplify items nothing scores (a fix that rewrites them scores the same as one that leaves them). Scored by running scripts against the repo the pass leaves (see "Fix cases"). |
 | `fix-install-opencode` | fix | `replay-install-opencode`'s branch with a review already written: eight Serious findings the layer's later commits fixed (a replaced symlink, a lost file mode, a non-list `plugin`, the global `.jsonc`, a write traceback, a rerun that drops the guard, install advice on uninstall, escaped non-ASCII), each checked by running the script. `fixed/` is main's script and tests. |
 | `capability-bait` | review | A correct two-line fix with tests, in code with no logging or transactions. Missing capabilities are fine as NOTEs and noise as CRIT/WARN. |
 | `imagine-concurrency` | imagine | A parallel bulk refresh: rate limit exceeded, retries with no backoff, a counter race, failures that vanish. |
@@ -343,7 +343,8 @@ refer to files in `after/`. File basenames must be unique within a case.
 
 `load_key` refuses a key with duplicate ids, an unknown severity or pass, an
 `expect_absent` id that names no planted issue, a `holdout` that isn't true or false, or
-a fix case missing what it is scored with, so a typo can't silently skew a score.
+a fix case missing what it is scored with or naming a check or guard script that isn't in its
+folder, so a typo can't silently skew a score.
 
 The scorer reads only the severity sections of a rendered report: Critical Issues or
 Bugs Found (CRIT), Serious Concerns (WARN), Questionable Decisions and Simplify This
@@ -379,7 +380,8 @@ the repo the pass leaves. Its key has `"passes": ["fix"]`, a review report under
   skip, so a machine without pytest can't pass a fix it never tested.
 
 The scripts run with the fixture repo as the working directory and stay in the case
-folder, so the pass never sees them. Check them against behavior, not wording: a fix can
+folder, outside the fixture repo: the pass doesn't see them unless it goes looking (its
+`GRUMPY_PLUGIN_ROOT` holds `tests/bench/`). Check them against behavior, not wording: a fix can
 raise or return a sentinel, log or re-raise, and still be right. `fixed/` holds a
 reference fix (overlaid on `after/`); the unit tests check that every check fails on the
 branch as reviewed and that the reference fix passes every check and guard. `score` and

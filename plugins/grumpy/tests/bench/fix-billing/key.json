@@ -2,7 +2,7 @@
   "passes": [
     "fix"
   ],
-  "description": "billing-planted's branch with a review report already written: four findings for /grumpy:fix to fix unattended (one Critical, three Serious), three optional ones it must leave alone.",
+  "description": "billing-planted's branch with a review report already written: four findings for /grumpy:fix to fix unattended (one Critical, three Serious), three optional ones nothing scores.",
   "artifacts": {
     "review.md": "artifacts/review.md"
   },

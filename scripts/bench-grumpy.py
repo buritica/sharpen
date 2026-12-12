@@ -84,6 +84,7 @@ from bench_summary import (  # noqa: E402,F401
 from bench_fix import (  # noqa: E402,F401
     CASES_DIR,
     _git_out,
+    _check_fix_scripts,
     _validate_fix,
     run_script,
     score_fix,
@@ -122,6 +123,7 @@ def load_key(case, cases_dir=CASES_DIR):
     key.setdefault("expect_absent", [])
     key.setdefault("passes", list(FINDING_PASSES))
     validate_key(key, case)
+    _check_fix_scripts(key, case, cases_dir)
     return key
 
 
@@ -611,7 +613,55 @@ def _drain(proc):
         return "", ""
 
 
-# ponytail: cyclomatic 21 against a bar of 22; split the report-scoring tail into its own function when radon cc reports run_one above 22
+def _score_report(
+    result,
+    key,
+    case,
+    repo,
+    branch,
+    start,
+    pass_name,
+    printed,
+    out_dir,
+    label,
+    cases_dir,
+):
+    """Find the report a finished run left and score it into `result`."""
+    report = find_report(repo, branch, pass_name)
+    saved = os.path.join(out_dir, f"{label}.md")
+    if report:
+        shutil.copyfile(report, saved)
+        with open(report, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        findings = parse_report(text)
+        result["status"] = "scored"
+    elif pass_name != "fix" and report_in_output(printed, pass_name):
+        # The host printed the report but couldn't save it (headless Claude
+        # Code refused writes under .claude/ before grumpy 2.15). Score what
+        # it printed, and say so: the pass's own write step failed.
+        with open(saved, "w", encoding="utf-8") as f:
+            f.write(printed)
+        text = printed
+        findings = parse_report(printed)
+        result["status"] = "scored-from-output"
+    else:
+        result["status"] = "no-report"
+        return result
+    result["report"] = os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
+    if pass_name == "fix":
+        # Fix is scored on the code it left, not on its report; a run
+        # that wrote no report still failed its own contract (above).
+        result["score"] = score_fix(key, case, repo, start, cases_dir)
+        return result
+    if not has_severity_sections(text) or (not findings and section_body_lines(text)):
+        # A renamed heading, a report in a fence, or bullets the parser
+        # can't read: scoring that as a quiet, clean run would hide it.
+        result["status"] = "unparsed"
+        return result
+    result["score"] = score(key, findings)
+    return result
+
+
 def run_one(
     case,
     pass_name,
@@ -717,43 +767,19 @@ def run_one(
             # failed run, not a scored one that reads as a prompt regression.
             result["status"] = "exit-nonzero"
             return result
-        report = find_report(repo, branch, pass_name)
-        saved = os.path.join(out_dir, f"{label}.md")
-        if report:
-            shutil.copyfile(report, saved)
-            with open(report, encoding="utf-8", errors="replace") as f:
-                text = f.read()
-            findings = parse_report(text)
-            result["status"] = "scored"
-        elif pass_name != "fix" and report_in_output(printed, pass_name):
-            # The host printed the report but couldn't save it (headless Claude
-            # Code refused writes under .claude/ before grumpy 2.15). Score what
-            # it printed, and say so: the pass's own write step failed.
-            with open(saved, "w", encoding="utf-8") as f:
-                f.write(printed)
-            text = printed
-            findings = parse_report(printed)
-            result["status"] = "scored-from-output"
-        else:
-            result["status"] = "no-report"
-            return result
-        result["report"] = (
-            os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
+        return _score_report(
+            result,
+            key,
+            case,
+            repo,
+            branch,
+            start,
+            pass_name,
+            printed,
+            out_dir,
+            label,
+            cases_dir,
         )
-        if pass_name == "fix":
-            # Fix is scored on the code it left, not on its report; a run
-            # that wrote no report still failed its own contract (above).
-            result["score"] = score_fix(key, case, repo, start, cases_dir)
-            return result
-        if not has_severity_sections(text) or (
-            not findings and section_body_lines(text)
-        ):
-            # A renamed heading, a report in a fence, or bullets the parser
-            # can't read: scoring that as a quiet, clean run would hide it.
-            result["status"] = "unparsed"
-            return result
-        result["score"] = score(key, findings)
-        return result
     finally:
         if keep:
             result["repo"] = repo

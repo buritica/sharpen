@@ -2352,6 +2352,46 @@ class FixCaseTest(unittest.TestCase):
         self.assertEqual(s["noise"], 1)
         self.assertFalse(s["clean"])
 
+    def test_odd_file_names_are_listed_whole(self):
+        repo, start = self._repo("fixed")
+        for name in ("drive by.md", "café.md"):
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as f:
+                f.write("x\n")
+        s = bench.score_fix(self._key(), self.CASE, repo, start)
+        self.assertEqual(s["collateral"], ["café.md", "drive by.md"])
+
+    def test_a_file_a_script_leaves_is_not_collateral(self):
+        repo, start = self._repo("fixed")
+        key = json.loads(json.dumps(self._key()))
+        litter = os.path.join(repo, "..", os.path.basename(repo) + "-litter.py")
+        with open(litter, "w") as f:
+            f.write("open('left-by-check.txt', 'w').write('x')\n")
+        self.addCleanup(os.remove, litter)
+        key["fix"]["guards"] = [{"id": "g", "script": os.path.abspath(litter)}]
+        s = bench.score_fix(key, self.CASE, repo, start)
+        self.assertNotIn("left-by-check.txt", s["collateral"])
+
+    def test_load_key_refuses_a_missing_script(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(
+                os.path.join(bench.CASES_DIR, self.CASE), os.path.join(d, "c")
+            )
+            bench.load_key("c", d)
+            os.remove(os.path.join(d, "c", "checks", "real_test.py"))
+            with self.assertRaisesRegex(ValueError, "real_test.py not found"):
+                bench.load_key("c", d)
+
+    def test_real_test_may_live_in_a_new_file(self):
+        repo, _ = self._repo("fixed")
+        billing = os.path.join(repo, "src", "billing")
+        os.rename(
+            os.path.join(billing, "test_charge.py"),
+            os.path.join(billing, "test_charge_failures.py"),
+        )
+        script = os.path.join(bench.CASES_DIR, self.CASE, "checks", "real_test.py")
+        ok, tail = bench.run_script(script, repo)
+        self.assertTrue(ok, tail)
+
     def test_allowed_defaults_to_the_files_the_branch_changed(self):
         repo, start = self._repo("fixed")
         key = json.loads(json.dumps(self._key()))

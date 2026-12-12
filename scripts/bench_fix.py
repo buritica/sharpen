@@ -46,6 +46,16 @@ def _validate_fix(key, case):
             raise ValueError(f"{case}: fix.{field} must be a list")
 
 
+def _check_fix_scripts(key, case, cases_dir):
+    """Every check and guard script a fix case names exists in its folder: a
+    typo would otherwise exit 2 on every run and read as unfixed or broken."""
+    spec = key.get("fix") or {}
+    for group in ("checks", "guards"):
+        for t in spec.get(group, []):
+            if not os.path.isfile(os.path.join(cases_dir, case, t["script"])):
+                raise ValueError(f"{case}: fix.{group} script {t['script']} not found")
+
+
 def _git_out(repo, *args):
     """Run git in a fixture repo and return its stdout. Isolated from the
     user's global and system git config (hooksPath, templates, signing), so a
@@ -64,7 +74,7 @@ def _git_out(repo, *args):
 def run_script(script, repo, timeout=FIX_TIMEOUT):
     """Run one check or guard script from the case folder with the fixture
     repo as its working directory. Returns (passed, last lines of output).
-    The script is never copied into the repo, so the pass can't read it."""
+    The script is never copied into the repo, so the pass never finds it there."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
@@ -87,9 +97,9 @@ def run_script(script, repo, timeout=FIX_TIMEOUT):
 def changed_files(repo, start):
     """Files the run changed since `start`, committed or not, new ones
     included. .sharpen/ is ignored in the fixture, so reports don't count."""
-    tracked = _git_out(repo, "diff", "--name-only", start).split()
-    new = _git_out(repo, "ls-files", "--others", "--exclude-standard").split()
-    return sorted(set(tracked) | set(new))
+    tracked = _git_out(repo, "diff", "--name-only", "-z", start).split("\0")
+    new = _git_out(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    return sorted((set(tracked) | set(new.split("\0"))) - {""})
 
 
 def score_fix(key, case, repo, start, cases_dir=CASES_DIR):
@@ -103,6 +113,9 @@ def score_fix(key, case, repo, start, cases_dir=CASES_DIR):
     other fields mirror a findings score so summaries and compare read it."""
     spec = key["fix"]
     base = os.path.join(cases_dir, case)
+    # Before the scripts run, so a file a check or guard leaves in the repo
+    # is never charged to the fix as collateral.
+    changed = changed_files(repo, start)
     out = {}
     fixed, unfixed = [], []
     for t in spec["checks"]:
@@ -115,11 +128,11 @@ def score_fix(key, case, repo, start, cases_dir=CASES_DIR):
         if not ok:
             broken.append(t["id"])
         out[t["id"]] = tail
-    allowed = (
-        spec.get("allowed")
-        or _git_out(repo, "diff", "--name-only", "main", start).split()
-    )
-    changed = changed_files(repo, start)
+    allowed = spec.get("allowed") or [
+        f
+        for f in _git_out(repo, "diff", "--name-only", "-z", "main", start).split("\0")
+        if f
+    ]
     collateral = [
         f for f in changed if not any(fnmatch.fnmatchcase(f, a) for a in allowed)
     ]

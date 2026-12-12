@@ -1,7 +1,9 @@
 """Run the fixture's install-opencode.py in a scratch dir. Checks import this;
 it lives beside them in the case folder, never in the repo under test."""
 
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +16,10 @@ GUARD = os.path.join(PLUGINS, "sdlc-guardrails", "opencode", "guardrails.ts")
 
 
 def scratch():
-    return tempfile.mkdtemp(prefix="fix-bench-")
+    """A scratch dir, removed when the check exits (sys.exit included)."""
+    d = tempfile.mkdtemp(prefix="fix-bench-")
+    atexit.register(shutil.rmtree, d, True)
+    return d
 
 
 def run(*args, env=None):
