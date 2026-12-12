@@ -2,14 +2,15 @@
 """Summaries and comparisons for scripts/bench-grumpy.py.
 
 `summarize` folds a run's results into one row per case/pass (and per
-model/mode variant in a matrix run); `compare` reads two of those and names
-the regressions. Running and scoring stay in bench-grumpy.py. Pure stdlib.
+model/mode variant in a matrix run), `print_summary` prints those rows, and
+`compare` reads two of them and names the regressions. Running and scoring stay in bench-grumpy.py. Pure stdlib.
 """
 
 import collections
 import statistics
+import sys
 
-from bench_hosts import CLAUDE_ALIASES
+from bench_hosts import CLAUDE_ALIASES, USAGE_HOSTS
 
 
 def _mean(values):
@@ -347,3 +348,85 @@ def _spend_change(bs, cs, limit, same_host=True):
             return f"{label} {fmt.format(bv)} -> {fmt.format(cv)}", None
         return None, None
     return None, why_not
+
+
+def _fmt(v, pct=True):
+    if v is None:
+        return "-"
+    return f"{v:.0%}" if pct else f"{v:.1f}"
+
+
+def _money(v):
+    return "-" if v is None else f"${v:.2f}"
+
+
+def _ktok(v):
+    return "-" if v is None else f"{v / 1000:,.0f}k"
+
+
+def _secs(v):
+    return "-" if v is None else f"{v:.0f}s"
+
+
+def print_summary(summary, stream=sys.stdout, host=None):
+    width = max([34, *(len(n) + 1 for n in summary)])
+    print(
+        f"{'case/pass':{width}} {'runs':>4} {'fail':>4} {'recall':>7} {'spread':>7} {'prec':>6} {'noise':>6} {'over':>5} {'unloc':>6} {'clean':>6}"
+        f" {'cost':>7} {'tokens':>8} {'time':>6} {'agents':>6}",
+        file=stream,
+    )
+    for name, s in summary.items():
+        print(
+            f"{name:{width}} {s['runs']:>4} {s['failed_runs']:>4} {_fmt(s['recall']):>7} {_fmt(s['recall_spread']):>7} "
+            f"{_fmt(s['precision']):>6} {_fmt(s['noise_blocking'], False):>6} {_fmt(s['overrated'], False):>5} {_fmt(s['unlocated'], False):>6} {_fmt(s['clean_rate']):>6}"
+            f" {_money(s.get('cost_usd')):>7} {_ktok(s.get('tokens')):>8} {_secs(s.get('duration_s')):>6} {_fmt(s.get('subagents'), False):>6}",
+            file=stream,
+        )
+    for name, s in summary.items():
+        for note in _row_notes(s, host):
+            print(f"note: {name}: {note}", file=stream)
+
+
+def _row_notes(s, host):
+    """What the table can't show about a row's measurements."""
+    notes = []
+    priced = s.get("cost_usd") is not None or s.get("tokens") is not None
+    if s.get("unpriced") and priced:
+        notes.append(
+            f"{s['unpriced']}/{s['runs']} run(s) recorded no usage"
+            " (a Claude run that times out records none); cost and tokens"
+            " are the mean of the rest"
+        )
+    elif s.get("unpriced") == s.get("runs") and host in USAGE_HOSTS:
+        notes.append(
+            f"no run recorded usage, though {host} reports it; read a run's .log"
+            " (a --cmd without --output-format json records none)"
+        )
+    if s.get("partial_usage"):
+        notes.append(
+            f"{s['partial_usage']}/{s['runs']} run(s) reported usage for only some"
+            " calls; their tokens are low"
+        )
+    if s.get("mode_unknown"):
+        notes.append(
+            f"{s['mode_unknown']} run(s) recorded usage but not how the passes ran"
+            " (no subagent_stats in Claude's JSON)"
+        )
+    if s.get("mode_missed"):
+        notes.append(
+            f"{s['mode_missed']} run(s) ignored the pinned --mode or (a pinned"
+            " single) reran its agent; check those runs before trusting the"
+            " row's mode label"
+        )
+    if s.get("model_missed"):
+        notes.append(
+            f"{s['model_missed']} run(s) pinned analysis to an alias Claude never"
+            " reported a model of; the passes ran on another model"
+        )
+    if s.get("collateral") is not None:
+        notes.append(
+            "a fix row: recall is the share of checks that pass after the run,"
+            " noise the guards it broke;"
+            f" {s['collateral']:.1f} file(s) a run changed outside its scope"
+        )
+    return notes

@@ -744,6 +744,22 @@ class SummaryCompareTest(unittest.TestCase):
             self.assertNotIn("score", meta["runs"][1])
             self.assertIn("billing-planted/review", meta["summary"])
 
+    def test_rescore_keeps_a_fix_runs_recorded_score(self):
+        score = {"recall": 0.5, "precision": None, "noise_blocking": 0}
+        score.update(overrated=[], findings=4, collateral=[], clean=False)
+        run = {"case": "fix-billing", "pass": "fix", "label": "fix-billing-fix-1"}
+        run.update(status="scored", score=score)
+        with tempfile.TemporaryDirectory() as d:
+            results = os.path.join(d, "results.json")
+            with open(results, "w", encoding="utf-8") as f:
+                json.dump({"runs": [run], "summary": {}}, f)
+            with contextlib.redirect_stdout(io.StringIO()):
+                bench.main(["rescore", results])
+            with open(results, encoding="utf-8") as f:
+                meta = json.load(f)
+        self.assertEqual(meta["runs"][0]["score"], score)
+        self.assertEqual(meta["summary"]["fix-billing/fix"]["recall"], 0.5)
+
     def test_case_missing_from_candidate_is_a_regression(self):
         problems, notes = bench.compare(
             _results({"a/review": {}, "b/review": {}}), _results({"a/review": {}})
@@ -2409,6 +2425,60 @@ class FixCaseTest(unittest.TestCase):
             rc = bench.main(["score", os.devnull, "--case", self.CASE])
         self.assertEqual(rc, 1)
         self.assertIn("fix case", err.getvalue())
+
+    def test_a_fix_run_is_scored_on_the_repo_it_leaves(self):
+        out = tempfile.mkdtemp(prefix="bench-fix-run-")
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        write = (
+            "import os, subprocess; b = subprocess.run(['git', 'rev-parse',"
+            " '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip();"
+            " d = os.path.join('.sharpen', 'grumpy', *b.split('/'));"
+            " os.makedirs(d, exist_ok=True);"
+            " open(os.path.join(d, 'fix.md'), 'w').write('### Fix\\n')"
+        )
+        argv = [sys.executable, "-c", write]
+        r = bench.run_one(self.CASE, "fix", argv, None, out, "f", 30, False)
+        self.assertEqual(r["status"], "scored", r)
+        self.assertEqual(r["score"]["recall"], 0.0)
+        self.assertTrue(os.path.exists(os.path.join(out, "f.md")))
+        silent = [sys.executable, "-c", "pass"]
+        r = bench.run_one(self.CASE, "fix", silent, None, out, "s", 30, False)
+        self.assertEqual(r["status"], "no-report")
+        self.assertNotIn("score", r)
+
+    def test_a_broken_guard_is_counted(self):
+        repo, start = self._repo("fixed")
+        key = json.loads(json.dumps(self._key()))
+        # An absolute script path stands in for a guard the fix broke.
+        fail = os.path.join(repo, "..", os.path.basename(repo) + "-fail.py")
+        with open(fail, "w") as f:
+            f.write("raise SystemExit(1)\n")
+        self.addCleanup(os.remove, fail)
+        key["fix"]["guards"] = [{"id": "g", "script": os.path.abspath(fail)}]
+        s = bench.score_fix(key, self.CASE, repo, start)
+        self.assertEqual(s["broken"], ["g"])
+        self.assertEqual(s["noise_blocking"], 1)
+
+    def test_a_failed_git_call_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(RuntimeError, "rev-parse"):
+                bench._git_out(d, "rev-parse", "HEAD")
+
+    def test_run_refuses_to_start_without_a_module_a_fix_case_needs(self):
+        err = io.StringIO()
+        with (
+            mock.patch.object(bench, "_missing_modules", return_value=["pytest"]),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = bench.main(
+                ["run", "--host", "claude", "--cases", self.CASE, "--pass", "fix"]
+            )
+        self.assertEqual(rc, 2)
+        self.assertIn("pytest", err.getvalue())
+
+    def test_a_fix_row_explains_its_columns(self):
+        notes = bench._row_notes({"runs": 1, "collateral": 0.5}, "claude")
+        self.assertTrue(any("a fix row" in n and "0.5 file" in n for n in notes))
 
 
 if __name__ == "__main__":

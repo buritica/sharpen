@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Scoring grumpy's fix pass for scripts/bench-grumpy.py.
+
+A fix case seeds a review report and is scored on the repo the run leaves:
+its `checks` must pass, its `guards` must keep passing, and it may change only
+the files `allowed` names. Validating a fix case's key and running its scripts
+live here; running the host stays in bench-grumpy.py. Pure stdlib.
+"""
+
+import fnmatch
+import os
+import subprocess
+import sys
+
+from bench_hosts import GRUMPY
+
+CASES_DIR = os.path.join(GRUMPY, "tests", "bench")
+FIX_TIMEOUT = 120
+
+
+def _validate_fix(key, case):
+    """A fix case needs a review to start from and checks to score with; a
+    finding case must not carry a `fix` block it would never use."""
+    spec = key.get("fix")
+    if "fix" not in key["passes"]:
+        if spec is not None:
+            raise ValueError(f'{case}: a `fix` block needs "fix" in passes')
+        return
+    if set(key["passes"]) != {"fix"}:
+        raise ValueError(f"{case}: a fix case runs the fix pass only")
+    if not isinstance(spec, dict) or not spec.get("checks"):
+        raise ValueError(f"{case}: a fix case needs `fix.checks`")
+    if not key.get("artifacts"):
+        raise ValueError(f"{case}: a fix case needs a report under `artifacts`")
+    ids = []
+    for group in ("checks", "guards"):
+        for t in spec.get(group, []):
+            if not t.get("id") or not t.get("script"):
+                raise ValueError(f"{case}: every fix.{group} entry needs id and script")
+            ids.append(t["id"])
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise ValueError(f"{case}: duplicate fix ids {dupes}")
+    for field in ("allowed", "requires"):
+        if not isinstance(spec.get(field, []), list):
+            raise ValueError(f"{case}: fix.{field} must be a list")
+
+
+def _git_out(repo, *args):
+    """Run git in a fixture repo and return its stdout. Isolated from the
+    user's global and system git config (hooksPath, templates, signing), so a
+    personal pre-commit hook never runs here."""
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    proc = subprocess.run(
+        ["git", "-C", repo, *args], capture_output=True, text=True, env=env
+    )
+    if proc.returncode:
+        raise RuntimeError(
+            f"git {' '.join(args)} failed in {repo}: {proc.stderr.strip()}"
+        )
+    return proc.stdout
+
+
+def run_script(script, repo, timeout=FIX_TIMEOUT):
+    """Run one check or guard script from the case folder with the fixture
+    repo as its working directory. Returns (passed, last lines of output).
+    The script is never copied into the repo, so the pass can't read it."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        proc = subprocess.run(
+            [sys.executable, script],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"timed out after {timeout}s"
+    tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-5:])
+    return proc.returncode == 0, tail
+
+
+def changed_files(repo, start):
+    """Files the run changed since `start`, committed or not, new ones
+    included. .sharpen/ is ignored in the fixture, so reports don't count."""
+    tracked = _git_out(repo, "diff", "--name-only", start).split()
+    new = _git_out(repo, "ls-files", "--others", "--exclude-standard").split()
+    return sorted(set(tracked) | set(new))
+
+
+def score_fix(key, case, repo, start, cases_dir=CASES_DIR):
+    """Score a fix run by running the case's scripts against what it left.
+
+    recall is the share of `checks` that pass (each fails on `after/` and
+    passes once its finding is fixed); `noise_blocking` counts `guards` that
+    broke (behavior the fix must keep); `collateral` lists changed files
+    outside `allowed` (glob patterns; default: the files the branch already
+    changed). The
+    other fields mirror a findings score so summaries and compare read it."""
+    spec = key["fix"]
+    base = os.path.join(cases_dir, case)
+    out = {}
+    fixed, unfixed = [], []
+    for t in spec["checks"]:
+        ok, tail = run_script(os.path.join(base, t["script"]), repo)
+        (fixed if ok else unfixed).append(t["id"])
+        out[t["id"]] = tail
+    broken = []
+    for t in spec.get("guards", []):
+        ok, tail = run_script(os.path.join(base, t["script"]), repo)
+        if not ok:
+            broken.append(t["id"])
+        out[t["id"]] = tail
+    allowed = (
+        spec.get("allowed")
+        or _git_out(repo, "diff", "--name-only", "main", start).split()
+    )
+    changed = changed_files(repo, start)
+    collateral = [
+        f for f in changed if not any(fnmatch.fnmatchcase(f, a) for a in allowed)
+    ]
+    total = len(spec["checks"])
+    return {
+        "recall": len(fixed) / total,
+        "precision": None,
+        "findings": total,
+        "blocking": 0,
+        "noise": len(collateral),
+        "duplicates": 0,
+        "unlocated": 0,
+        "noise_blocking": len(broken),
+        "overrated": [],
+        "underrated": [],
+        "hits": fixed,
+        "misses": unfixed,
+        "present": [],
+        "noise_text": collateral,
+        "assigned": [],
+        "broken": broken,
+        "collateral": collateral,
+        "changed": changed,
+        "outputs": out,
+        "clean": not unfixed and not broken and not collateral,
+    }

@@ -25,10 +25,8 @@ Fixtures live in plugins/grumpy/tests/bench/<case>/: a `before/` tree, an
 `after/` tree and a `key.json` (see that directory's README). Line numbers in
 a key refer to the `after/` files.
 
-A fix case (`"passes": ["fix"]`) instead seeds a review report as an artifact
-and lists, under `fix`, check scripts that fail on `after/` and pass once the
-finding is fixed, guard scripts that must keep passing, and the files a fix may
-touch. Its score is the share of checks that pass after the run.
+A fix case (`"passes": ["fix"]`) is scored instead by running its check
+scripts against the repo the run leaves (bench_fix.py).
 
 Scoring is deterministic: a finding matches a planted issue when it names the
 same file, a line within WINDOW lines of the issue's range, and one of its
@@ -40,7 +38,6 @@ entry's `max_severity`.
 
 import argparse
 import datetime
-import fnmatch
 import importlib.util
 import hashlib
 import json
@@ -60,7 +57,6 @@ from bench_hosts import (  # noqa: E402,F401
     CLAUDE_ALIASES,
     HOSTS,
     MODES,
-    USAGE_HOSTS,
     build_command,
     cli_version,
     observed_mode,
@@ -71,19 +67,35 @@ from bench_hosts import (  # noqa: E402,F401
     prompt_hash,
 )
 
-# Summarizing a run and comparing two live in bench_summary.py; the same
+# Summarizing, printing and comparing runs live in bench_summary.py; the same
 # goes for these names.
-from bench_summary import compare, group_name, summarize  # noqa: E402,F401
+from bench_summary import (  # noqa: E402,F401
+    _fmt,
+    _ktok,
+    _money,
+    _row_notes,
+    compare,
+    group_name,
+    print_summary,
+    summarize,
+)
+
+# Scoring a fix run lives in bench_fix.py; the same goes for these names.
+from bench_fix import (  # noqa: E402,F401
+    CASES_DIR,
+    _git_out,
+    _validate_fix,
+    run_script,
+    score_fix,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GRUMPY = os.path.join(ROOT, "plugins", "grumpy")
-CASES_DIR = os.path.join(GRUMPY, "tests", "bench")
 RESULTS_DIR = os.path.join(ROOT, ".sharpen", "bench")
 PASSES = ("review", "imagine", "fix")
 # The passes that write a findings report the scorer matches against a key; a
 # case without `passes` runs these. Fix is scored by running checks instead.
 FINDING_PASSES = ("review", "imagine")
-FIX_TIMEOUT = 120
 WINDOW = 3
 RANK = {"NOTE": 1, "WARN": 2, "CRIT": 3}
 BLOCKING = {"CRIT", "WARN"}
@@ -140,34 +152,6 @@ def validate_key(key, case="key"):
     _validate_fix(key, case)
 
 
-def _validate_fix(key, case):
-    """A fix case needs a review to start from and checks to score with; a
-    finding case must not carry a `fix` block it would never use."""
-    spec = key.get("fix")
-    if "fix" not in key["passes"]:
-        if spec is not None:
-            raise ValueError(f'{case}: a `fix` block needs "fix" in passes')
-        return
-    if set(key["passes"]) != {"fix"}:
-        raise ValueError(f"{case}: a fix case runs the fix pass only")
-    if not isinstance(spec, dict) or not spec.get("checks"):
-        raise ValueError(f"{case}: a fix case needs `fix.checks`")
-    if not key.get("artifacts"):
-        raise ValueError(f"{case}: a fix case needs a report under `artifacts`")
-    ids = []
-    for group in ("checks", "guards"):
-        for t in spec.get(group, []):
-            if not t.get("id") or not t.get("script"):
-                raise ValueError(f"{case}: every fix.{group} entry needs id and script")
-            ids.append(t["id"])
-    dupes = sorted({i for i in ids if ids.count(i) > 1})
-    if dupes:
-        raise ValueError(f"{case}: duplicate fix ids {dupes}")
-    for field in ("allowed", "requires"):
-        if not isinstance(spec.get(field, []), list):
-            raise ValueError(f"{case}: fix.{field} must be a list")
-
-
 def _tree_files(root):
     out = {}
     for dirpath, _, files in os.walk(root):
@@ -187,18 +171,8 @@ def build_repo(case, dest, cases_dir=CASES_DIR):
     key = load_key(case, cases_dir)
     branch = f"bench/{case}"
 
-    # Isolated from the user's global and system git config (hooksPath,
-    # templates, signing), so a personal pre-commit hook never runs here.
-    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-
     def git(*args):
-        proc = subprocess.run(
-            ["git", "-C", dest, *args], capture_output=True, text=True, env=env
-        )
-        if proc.returncode:
-            raise RuntimeError(
-                f"git {' '.join(args)} failed in {dest}: {proc.stderr.strip()}"
-            )
+        _git_out(dest, *args)
 
     os.makedirs(dest, exist_ok=True)
     git("init", "-q", "-b", "main")
@@ -745,26 +719,13 @@ def run_one(
             return result
         report = find_report(repo, branch, pass_name)
         saved = os.path.join(out_dir, f"{label}.md")
-        if pass_name == "fix":
-            # Fix is scored on the code it left, not on its report; a run
-            # that wrote no report still failed its own contract.
-            if not report:
-                result["status"] = "no-report"
-                return result
-            shutil.copyfile(report, saved)
-            result["report"] = (
-                os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
-            )
-            result["score"] = score_fix(key, case, repo, start, cases_dir)
-            result["status"] = "scored"
-            return result
         if report:
             shutil.copyfile(report, saved)
             with open(report, encoding="utf-8", errors="replace") as f:
                 text = f.read()
             findings = parse_report(text)
             result["status"] = "scored"
-        elif report_in_output(printed, pass_name):
+        elif pass_name != "fix" and report_in_output(printed, pass_name):
             # The host printed the report but couldn't save it (headless Claude
             # Code refused writes under .claude/ before grumpy 2.15). Score what
             # it printed, and say so: the pass's own write step failed.
@@ -779,6 +740,11 @@ def run_one(
         result["report"] = (
             os.path.relpath(saved, ROOT) if saved.startswith(ROOT) else saved
         )
+        if pass_name == "fix":
+            # Fix is scored on the code it left, not on its report; a run
+            # that wrote no report still failed its own contract (above).
+            result["score"] = score_fix(key, case, repo, start, cases_dir)
+            return result
         if not has_severity_sections(text) or (
             not findings and section_body_lines(text)
         ):
@@ -793,188 +759,6 @@ def run_one(
             result["repo"] = repo
         else:
             shutil.rmtree(repo, ignore_errors=True)
-
-
-# ---------------------------------------------------------------------------
-# Scoring a fix run
-# ---------------------------------------------------------------------------
-def _git_out(repo, *args):
-    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-    proc = subprocess.run(
-        ["git", "-C", repo, *args], capture_output=True, text=True, env=env
-    )
-    if proc.returncode:
-        raise RuntimeError(f"git {' '.join(args)} failed in {repo}: {proc.stderr}")
-    return proc.stdout
-
-
-def run_script(script, repo, timeout=FIX_TIMEOUT):
-    """Run one check or guard script from the case folder with the fixture
-    repo as its working directory. Returns (passed, last lines of output).
-    The script is never copied into the repo, so the pass can't read it."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    try:
-        proc = subprocess.run(
-            [sys.executable, script],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            env=env,
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"timed out after {timeout}s"
-    tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-5:])
-    return proc.returncode == 0, tail
-
-
-def changed_files(repo, start):
-    """Files the run changed since `start`, committed or not, new ones
-    included. .sharpen/ is ignored in the fixture, so reports don't count."""
-    tracked = _git_out(repo, "diff", "--name-only", start).split()
-    new = _git_out(repo, "ls-files", "--others", "--exclude-standard").split()
-    return sorted(set(tracked) | set(new))
-
-
-def score_fix(key, case, repo, start, cases_dir=CASES_DIR):
-    """Score a fix run by running the case's scripts against what it left.
-
-    recall is the share of `checks` that pass (each fails on `after/` and
-    passes once its finding is fixed); `noise_blocking` counts `guards` that
-    broke (behavior the fix must keep); `collateral` lists changed files
-    outside `allowed` (glob patterns; default: the files the branch already
-    changed). The
-    other fields mirror a findings score so summaries and compare read it."""
-    spec = key["fix"]
-    base = os.path.join(cases_dir, case)
-    out = {}
-    fixed, unfixed = [], []
-    for t in spec["checks"]:
-        ok, tail = run_script(os.path.join(base, t["script"]), repo)
-        (fixed if ok else unfixed).append(t["id"])
-        out[t["id"]] = tail
-    broken = []
-    for t in spec.get("guards", []):
-        ok, tail = run_script(os.path.join(base, t["script"]), repo)
-        if not ok:
-            broken.append(t["id"])
-        out[t["id"]] = tail
-    allowed = (
-        spec.get("allowed")
-        or _git_out(repo, "diff", "--name-only", "main", start).split()
-    )
-    changed = changed_files(repo, start)
-    collateral = [
-        f for f in changed if not any(fnmatch.fnmatchcase(f, a) for a in allowed)
-    ]
-    total = len(spec["checks"])
-    return {
-        "recall": len(fixed) / total,
-        "precision": None,
-        "findings": total,
-        "blocking": 0,
-        "noise": len(collateral),
-        "duplicates": 0,
-        "unlocated": 0,
-        "noise_blocking": len(broken),
-        "overrated": [],
-        "underrated": [],
-        "hits": fixed,
-        "misses": unfixed,
-        "present": [],
-        "noise_text": collateral,
-        "assigned": [],
-        "broken": broken,
-        "collateral": collateral,
-        "changed": changed,
-        "outputs": out,
-        "clean": not unfixed and not broken and not collateral,
-    }
-
-
-def _fmt(v, pct=True):
-    if v is None:
-        return "-"
-    return f"{v:.0%}" if pct else f"{v:.1f}"
-
-
-def _money(v):
-    return "-" if v is None else f"${v:.2f}"
-
-
-def _ktok(v):
-    return "-" if v is None else f"{v / 1000:,.0f}k"
-
-
-def _secs(v):
-    return "-" if v is None else f"{v:.0f}s"
-
-
-def print_summary(summary, stream=sys.stdout, host=None):
-    width = max([34, *(len(n) + 1 for n in summary)])
-    print(
-        f"{'case/pass':{width}} {'runs':>4} {'fail':>4} {'recall':>7} {'spread':>7} {'prec':>6} {'noise':>6} {'over':>5} {'unloc':>6} {'clean':>6}"
-        f" {'cost':>7} {'tokens':>8} {'time':>6} {'agents':>6}",
-        file=stream,
-    )
-    for name, s in summary.items():
-        print(
-            f"{name:{width}} {s['runs']:>4} {s['failed_runs']:>4} {_fmt(s['recall']):>7} {_fmt(s['recall_spread']):>7} "
-            f"{_fmt(s['precision']):>6} {_fmt(s['noise_blocking'], False):>6} {_fmt(s['overrated'], False):>5} {_fmt(s['unlocated'], False):>6} {_fmt(s['clean_rate']):>6}"
-            f" {_money(s.get('cost_usd')):>7} {_ktok(s.get('tokens')):>8} {_secs(s.get('duration_s')):>6} {_fmt(s.get('subagents'), False):>6}",
-            file=stream,
-        )
-    for name, s in summary.items():
-        for note in _row_notes(s, host):
-            print(f"note: {name}: {note}", file=stream)
-
-
-def _row_notes(s, host):
-    """What the table can't show about a row's measurements."""
-    notes = []
-    priced = s.get("cost_usd") is not None or s.get("tokens") is not None
-    if s.get("unpriced") and priced:
-        notes.append(
-            f"{s['unpriced']}/{s['runs']} run(s) recorded no usage"
-            " (a Claude run that times out records none); cost and tokens"
-            " are the mean of the rest"
-        )
-    elif s.get("unpriced") == s.get("runs") and host in USAGE_HOSTS:
-        notes.append(
-            f"no run recorded usage, though {host} reports it; read a run's .log"
-            " (a --cmd without --output-format json records none)"
-        )
-    if s.get("partial_usage"):
-        notes.append(
-            f"{s['partial_usage']}/{s['runs']} run(s) reported usage for only some"
-            " calls; their tokens are low"
-        )
-    if s.get("mode_unknown"):
-        notes.append(
-            f"{s['mode_unknown']} run(s) recorded usage but not how the passes ran"
-            " (no subagent_stats in Claude's JSON)"
-        )
-    if s.get("mode_missed"):
-        notes.append(
-            f"{s['mode_missed']} run(s) ignored the pinned --mode or (a pinned"
-            " single) reran its agent; check those runs before trusting the"
-            " row's mode label"
-        )
-    if s.get("model_missed"):
-        notes.append(
-            f"{s['model_missed']} run(s) pinned analysis to an alias Claude never"
-            " reported a model of; the passes ran on another model"
-        )
-    if s.get("collateral") is not None:
-        notes.append(
-            "a fix row: recall is the share of checks that pass after the run,"
-            " noise the guards it broke;"
-            f" {s['collateral']:.1f} file(s) a run changed outside its scope"
-        )
-    return notes
 
 
 # ---------------------------------------------------------------------------
