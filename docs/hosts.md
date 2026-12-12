@@ -355,11 +355,11 @@ What has been proven, per host:
 | Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
 | pi | 1.5.0 | local `severo/deepseek-v4-flash` | Passed all four steps on 2026-12-04 with main 40a2c44's plugins: every gate from its own evidence, none attested, about 12 minutes, no cost reported (local model). Earlier, 1.8.0 was checked with a scripted mock ([details](pi.md#checked-live-on-pi-180)) |
 | OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
-| Codex | 0.175.0 | its default (`gpt-6.2-sol`) | On 2026-12-12 with sdlc 4.34.2 / main a639d3b and `--codex-sandbox danger-full-access` (under `workspace-write`, `.git` is read-only): `commit`, `block` and `gate` passed, the gate step recording all 8 gates from their own evidence (tier significant, about 4.5 minutes, no cost reported). `open` failed only on the script: the PR hook let `gh pr create` through, but Codex runs commands in `zsh -lc`, whose startup files put a real `gh` ahead of the stub, so the stub logged nothing. The checks now also read the PR hook's dump for that case; a full pass with them is pending. Every plugin update needs the hooks trusted again in `/plugins`, or none run. Before sdlc 4.34.2 no cycle armed: Codex names the worktree only in the payload's top-level `cwd` |
+| Codex | 0.175.0 | its default (`gpt-6.2-sol`) | Passed all four steps on 2026-12-12 with sdlc 4.34.2 (the installed copy) and main aea013b, under `--codex-sandbox danger-full-access` (under `workspace-write`, `.git` is read-only): every gate from its own evidence, none attested, tier significant, about 6 minutes, no cost reported. On that machine `zsh -lc` put a real `gh` ahead of the stub, so `open` passed from the PR hook's dump (see above). Every plugin update needs the hooks trusted again in `/plugins`, or none run. Before sdlc 4.34.2 no cycle armed: Codex names the worktree only in the payload's top-level `cwd` |
 
 A host's row moves to proven only from a `prove-chain.py` run on that host;
-the scripted-mock rows stay as plumbing checks until then. Hosts with a real
-model still to run are OpenCode and Codex.
+the scripted-mock rows stay as plumbing checks until then. The one host with a
+real model still to run is OpenCode.
 
 ## Verifying Codex
 
