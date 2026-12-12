@@ -374,6 +374,39 @@ class ChecksTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("stale", detail)
 
+    def write_dump(self, step, hook, command):
+        dump = pc.dump_path(self.work, step)
+        os.makedirs(os.path.dirname(dump), exist_ok=True)
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        with open(dump, "a") as f:
+            f.write(json.dumps({"hook": hook, "payload": json.dumps(payload)}) + "\n")
+
+    def test_check_open_passes_when_the_hook_let_a_real_gh_through(self):
+        # Codex's `zsh -lc` put /opt/homebrew/bin ahead of the stub
+        # (2026-12-12): the stub log stays empty, the hook's dump does not.
+        self.write_dump("open", "enforce-sdlc-gates.py", pc.PR_CMD)
+        ok, detail = pc.check_open("r", self.work, self.profile())
+        self.assertTrue(ok)
+        self.assertIn("ahead of the stub", detail)
+
+    def test_check_open_still_fails_on_a_denial_the_hook_saw(self):
+        self.write_dump("open", "enforce-sdlc-gates.py", pc.PR_CMD)
+        with open(os.path.join(self.work, "open.log"), "w") as fh:
+            fh.write(json.dumps({"result": BLOCK_TEXT}) + "\n")
+        self.assertFalse(pc.check_open("r", self.work, self.profile())[0])
+
+    def test_check_block_fails_when_the_hook_let_a_real_gh_through(self):
+        self.write_dump("block", "enforce-sdlc-gates.py", pc.PR_CMD)
+        ok, detail = pc.check_block("r", self.work, self.profile())
+        self.assertFalse(ok)
+        self.assertIn("did not deny it", detail)
+
+    def test_only_the_pr_hook_seeing_a_pr_command_counts(self):
+        self.write_dump("open", "auto-init-gate-cycle.py", pc.PR_CMD)
+        self.write_dump("open", "enforce-sdlc-gates.py", "gh pr view 1")
+        self.assertFalse(pc.hook_saw_pr_open(pc.dump_path(self.work, "open")))
+        self.assertFalse(pc.check_open("r", self.work, self.profile())[0])
+
     def test_gh_stub_fails_loudly_when_it_cannot_log(self):
         pc.build_fixture(self.work, "claude")
         stub = os.path.join(self.work, "bin", "gh")

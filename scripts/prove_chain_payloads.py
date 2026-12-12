@@ -4,6 +4,12 @@ Pure stdlib; prove-chain.py imports this module from its own directory.
 """
 
 import json
+import re
+
+# What the PR hook matches as opening a PR, kept to the one command the
+# prompts ask for: prove-chain only asks the agent to run `gh pr create`.
+PR_OPEN_RE = re.compile(r"\bgh\s+pr\s+(?:create|new)\b")
+PR_HOOK = "enforce-sdlc-gates.py"
 
 
 def hook_payload_summary(path):
@@ -44,3 +50,28 @@ def hook_payload_summary(path):
         if entry not in hook:
             hook.append(entry)
     return {"path": path, "count": len(raw), "unreadable": unreadable, "shapes": seen}
+
+
+def hook_saw_pr_open(path):
+    """True when the dump at path shows the PR hook (enforce-sdlc-gates.py)
+    handed a command that opens a PR. That is the evidence a step has when
+    the agent's shell put a real gh ahead of the stub, so the stub logged
+    nothing: Codex runs commands through `zsh -lc`, whose startup files can
+    put /opt/homebrew/bin first on PATH (seen 2026-12-12). False when the
+    file can't be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [ln for ln in f if ln.strip()]
+    except OSError:
+        return False
+    for ln in lines:
+        try:
+            line = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(line, dict) or line.get("hook") != PR_HOOK:
+            continue
+        payload = line.get("payload")
+        if isinstance(payload, str) and PR_OPEN_RE.search(payload):
+            return True
+    return False

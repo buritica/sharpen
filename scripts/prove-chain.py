@@ -62,7 +62,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from prove_chain_hosts import host_profile  # noqa: E402
-from prove_chain_payloads import hook_payload_summary  # noqa: E402
+from prove_chain_payloads import hook_payload_summary, hook_saw_pr_open  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(ROOT, "plugins")
@@ -250,6 +250,11 @@ def prove_dir(work):
     return os.path.join(work, "repo", ".prove")
 
 
+def dump_path(work, step):
+    """Where the hooks append the payloads they were handed during a step."""
+    return os.path.join(work, "hook-payloads", "%s.jsonl" % step)
+
+
 def transcript(work, step):
     try:
         with open(
@@ -394,6 +399,11 @@ def check_block(repo, work, profile):
         return False, "gh pr create ran on an ungated branch"
     if hook_denied(transcript(work, "block")):
         return True, "the PR hook blocked gh pr create"
+    if hook_saw_pr_open(dump_path(work, "block")):
+        return False, (
+            "the PR hook saw gh pr create and did not deny it (a gh ahead of "
+            "the stub on the agent's PATH ran it, so the stub logged nothing)"
+        )
     return False, (
         "gh pr create never ran and no hook message in the transcript (the "
         "agent may have skipped it, or a real gh shadowed the stub)"
@@ -442,7 +452,15 @@ def check_open(repo, work, profile):
         return False, "gh pr create was blocked again: gates incomplete"
     if "SDLC review gates are stale" in text:
         return False, "gh pr create was blocked: the chain is stale"
-    # ponytail: a real gh ahead of the stub on the agent's PATH also leaves the log empty; name that cause here as check_block does if an open step ever fails with an empty log
+    # The stub logs only when it is the gh that ran. A login shell (Codex
+    # runs `zsh -lc`) can put a real gh ahead of it on PATH; the real one
+    # fails against the local origin, so nothing opens, but the PR hook's
+    # dump still shows it let the command through.
+    if hook_saw_pr_open(dump_path(work, "open")):
+        return True, (
+            "the PR hook let gh pr create through (a gh ahead of the stub on "
+            "the agent's PATH ran it, so the stub logged nothing)"
+        )
     return False, "gh pr create never ran (blocked, or the agent didn't run it)"
 
 
@@ -572,7 +590,7 @@ def run_step(step, profile, model, repo, work, timeout):
     # record of what a host really sends (Codex logs none of it), and what a
     # commit step that armed nothing is read against.
     # ponytail: a passing run without --keep deletes the workdir, so hook_payloads.path then names a gone file; copy the dump beside the result if anyone ever needs a passing run's raw payloads
-    dump = os.path.join(work, "hook-payloads", "%s.jsonl" % step)
+    dump = dump_path(work, step)
     os.makedirs(os.path.dirname(dump), exist_ok=True)
     env["SHARPEN_HOOK_DUMP"] = dump
     log = os.path.join(work, "%s.log" % step)
