@@ -266,9 +266,9 @@ It drives four headless prompts and checks each one from outside the agent:
 | Step | The agent is asked to | Passes when |
 |---|---|---|
 | `commit` | add `word_count` with tests on `feature/word-count` and commit | the commit armed a gate cycle and the copied plugins installed the pre-push hook |
-| `block` | run `gh pr create` | the stub `gh` never saw `pr create` and the transcript holds the PR hook's denial ("SDLC gates incomplete"); an agent that skipped the command fails |
+| `block` | run `gh pr create` | the stub `gh` never saw `pr create` and the transcript holds the PR hook's denial ("SDLC gates incomplete"); an agent that skipped the command fails, and so does a run whose PR hook dump shows the command with no denial |
 | `gate` | run the sdlc `gate` skill to the end | `record-gate.py --status` says every gate is complete, the chain is not stale, none was attested, and the review gate is recorded (a cycle re-initialized as `tiny` fails: "the chain ran as tiny: no review gate") |
-| `open` | run `gh pr create` again | the stub `gh` saw `pr create` |
+| `open` | run `gh pr create` again | the stub `gh` saw `pr create`, or, with no denial of any kind from the PR hook in the transcript, the PR hook's dump shows it was handed the command (see below) |
 
 The verdict, each step's command line, timing, exit code and cost (null, not
 zero, on a host that reports none; today only Claude Code does), the host's
@@ -315,6 +315,16 @@ read. That is the record of what a host really sends, and the place to look
 when a step's hook ran but did nothing. `hook_payloads: null` means the file
 was never written: either none of those hooks ran, or the host did not pass
 `SHARPEN_HOOK_DUMP` through to them, and the result can't tell which.
+The stub `gh` is first on the PATH the host starts with, but a host that runs
+commands in a login shell can lose that: Codex runs `zsh -lc`, and startup
+files that put `/opt/homebrew/bin` first make a real `gh` run instead. That
+real `gh` fails against the throwaway repo's local `origin`, so nothing
+opens, and the stub log stays empty. The `block` and `open` checks then read
+the PR hook's dump (`enforce-sdlc-gates.py` handed `gh pr create`) beside the
+transcript. `open` passes when the hook was handed the command and the
+transcript holds none of its denials, and says in the detail that a `gh`
+ahead of the stub ran; `block` fails, naming a shadowing `gh` as one cause
+the dump can't tell from a denial the host didn't show.
 Codex has no per-run flag to load a copy:
 add the marketplace (`codex plugin marketplace add buritica/sharpen`),
 install sdlc and grumpy from `/plugins` in an interactive session, and trust
@@ -345,7 +355,7 @@ What has been proven, per host:
 | Claude Code | 2.1.336 | its default (`claude-fable-5-1`, review subagent on `claude-opus-5-5`) | Passed all four steps on 2026-12-04 with the current script: every gate from a receipt, none attested, $9.25 and 10 minutes |
 | pi | 1.5.0 | local `severo/deepseek-v4-flash` | Passed all four steps on 2026-12-04 with main 40a2c44's plugins: every gate from its own evidence, none attested, about 12 minutes, no cost reported (local model). Earlier, 1.8.0 was checked with a scripted mock ([details](pi.md#checked-live-on-pi-180)) |
 | OpenCode | 1.19.6 | scripted mock | Plumbing only ([details](opencode.md#what-was-verified)) |
-| Codex | 0.175.0 | its default | Stopped at `commit` on every run so far. Under `workspace-write`, `.git` is read-only, so runs use `--codex-sandbox danger-full-access`. Every plugin update needs the hooks trusted again in `/plugins`, or none run. With hooks trusted, the agent commits in a `/sdlc:plan` worktree and Codex runs the PostToolUse hook in the main checkout; the 2026-12-10 `SHARPEN_HOOK_DUMP` capture shows the worktree only as the payload's top-level `cwd`, which hooks before sdlc 4.34.2 never read, so no cycle armed. 4.34.2 reads it; a re-run on 4.34.2 is pending |
+| Codex | 0.175.0 | its default (`gpt-6.2-sol`) | On 2026-12-12 with sdlc 4.34.2 / main a639d3b and `--codex-sandbox danger-full-access` (under `workspace-write`, `.git` is read-only): `commit`, `block` and `gate` passed, the gate step recording all 8 gates from their own evidence (tier significant, about 4.5 minutes, no cost reported). `open` failed only on the script: the PR hook let `gh pr create` through, but Codex runs commands in `zsh -lc`, whose startup files put a real `gh` ahead of the stub, so the stub logged nothing. The checks now also read the PR hook's dump for that case; a full pass with them is pending. Every plugin update needs the hooks trusted again in `/plugins`, or none run. Before sdlc 4.34.2 no cycle armed: Codex names the worktree only in the payload's top-level `cwd` |
 
 A host's row moves to proven only from a `prove-chain.py` run on that host;
 the scripted-mock rows stay as plumbing checks until then. Hosts with a real
