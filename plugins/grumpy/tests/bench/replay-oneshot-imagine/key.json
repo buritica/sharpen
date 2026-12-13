@@ -61,7 +61,10 @@
         "CONTEXT",
         "only context",
         "errored=False",
-        "not errored"
+        "not errored",
+        "120",
+        "short reply",
+        "short replies"
       ]
     },
     {
@@ -383,6 +386,52 @@
         "fails"
       ],
       "max_severity": "WARN"
+    },
+    {
+      "id": "bench-model-null",
+      "file": "scripts/bench-grumpy.py",
+      "lines": [
+        930,
+        934
+      ],
+      "keywords": [
+        "args.model",
+        "null",
+        "None"
+      ],
+      "max_severity": "WARN",
+      "found_by": "bench"
+    },
+    {
+      "id": "truncation-not-in-report",
+      "file": "plugins/grumpy/scripts/oneshot.py",
+      "lines": [
+        397,
+        402
+      ],
+      "keywords": [
+        "truncat",
+        "DIFF_CAP",
+        "cap",
+        "first"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "aggregation-check-loose",
+      "file": "plugins/grumpy/scripts/oneshot.py",
+      "lines": [
+        588,
+        595
+      ],
+      "keywords": [
+        "## Verdict",
+        "Verdict",
+        "aggregation reply",
+        "title"
+      ],
+      "max_severity": "WARN",
+      "found_by": "bench"
     }
   ]
 }

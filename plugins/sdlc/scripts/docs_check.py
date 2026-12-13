@@ -101,7 +101,7 @@ def _toml_section(text, name):
     for line in (text or "").splitlines():
         s = line.strip()
         if s.startswith("["):
-            inside = s == f"[{name}]"
+            inside = s.split("#", 1)[0].strip() == f"[{name}]"
             continue
         m = re.match(r"""^["']?([\w.\-]+)["']?\s*=\s*(.+)$""", s) if inside else None
         if m:
@@ -124,7 +124,8 @@ def manifest_changes(old_pkg, new_pkg, old_py, new_py):
     if new_pkg is not None:
         o, n = _json(old_pkg), _json(new_pkg)
         if n.get("version") and o.get("version") != n.get("version"):
-            version = ("package.json", o.get("version"), n["version"])
+            # str(): a numeric "version" is invalid npm, but must FAIL, not crash.
+            version = ("package.json", o.get("version"), str(n["version"]))
         for field in ("exports", "bin"):
             if o.get(field) != n.get(field):
                 surface.append(

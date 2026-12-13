@@ -1,0 +1,51 @@
+# Tag each plugin release (`sdlc-v4.29.0`, `grumpy-v2.21.0`, ...) at the commit
+# that bumped the version, so an install recipe can pin a release instead of a
+# bare commit. scripts/release-tags.py does the work: it creates only the tags
+# that don't exist yet and never moves one.
+#
+# workflow_run, not push: a tag is only created by a run after CI passed on
+# main at or after the commit that bumped the version. The tagged commit itself
+# may not have passed CI (a bump that broke CI and was fixed by a later merge is
+# tagged at the bump). The script reads the tag's commit from history, not from
+# the run, so the order runs finish in doesn't matter, and every version bumped
+# since a plugin's newest tag that still has none is filled in by the next
+# green run.
+name: Release tags
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    # Only CI runs started by a push to main, not PR runs from a branch named
+    # main on a fork, nor the weekly schedule.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    # One tag job at a time, so two runs never push the same tag. On the job,
+    # not the workflow: a run whose `if` skips the job (a fork PR from a branch
+    # named main, the weekly schedule) never enters the group, so it can't
+    # cancel a pending run that would tag. A newer tagging run can still
+    # replace a pending one. That loses nothing when it runs at a later main
+    # commit, since it tags every version the replaced one would have; if CI
+    # runs finished out of order and it runs at an older commit, the replaced
+    # run's version waits for the next green run on main.
+    concurrency:
+      group: release-tags
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # Full history: the script finds the commit that bumped each version.
+          fetch-depth: 0
+      - run: python3 scripts/release-tags.py --push

@@ -90,7 +90,7 @@
       "file": "plugins/grumpy/scripts/receipt.py",
       "lines": [
         165,
-        205
+        279
       ],
       "keywords": [
         "stageless",

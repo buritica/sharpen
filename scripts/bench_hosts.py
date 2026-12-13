@@ -63,6 +63,17 @@ CLAUDE_TOOLS = ",".join(
     ]
 )
 
+# What a fix pass needs on top of that: it changes code, so file edits are not
+# scoped to the report folder. It runs in a throwaway fixture repo like the
+# other passes.
+CLAUDE_FIX_TOOLS = CLAUDE_TOOLS.replace("Edit(.sharpen/grumpy/**)", "Edit")
+
+
+def claude_tools(pass_name):
+    """The --allowedTools list for one pass on Claude Code."""
+    return CLAUDE_FIX_TOOLS if pass_name == "fix" else CLAUDE_TOOLS
+
+
 HOSTS = {
     "claude": {
         "binary": "claude",
@@ -206,6 +217,13 @@ def prompt_hash(pass_name, grumpy=GRUMPY, host=None):
         os.path.join("commands", f"{pass_name}.md"),
         os.path.join("skills", pass_name, "SKILL.md"),
     ]
+    # Sections a pass reads only on some runs live in its references/ folder.
+    refs = os.path.join(grumpy, "skills", pass_name, "references")
+    if os.path.isdir(refs):
+        rels += [
+            os.path.join("skills", pass_name, "references", name)
+            for name in sorted(os.listdir(refs))
+        ]
     if host == "oneshot":
         rels += [
             os.path.join("scripts", "oneshot.py"),
@@ -234,6 +252,11 @@ def build_command(
     `mode` (inline, single or fanout) appends its hint to Claude Code's system
     prompt and is refused on a host with one way to run, or with a `template`;
     `single` is refused for any pass but review, the only one with that path."""
+    if host == "oneshot" and pass_name == "fix":
+        raise ValueError(
+            "the oneshot host runs review and imagine only: fix edits code, which"
+            " needs an agent"
+        )
     profile = HOSTS[host]
     invoke = invoke or profile["default_invoke"]
     if template:
@@ -263,7 +286,7 @@ def build_command(
         .replace("{grumpy}", grumpy)
         .replace("{python}", sys.executable)
         .replace("{pass}", pass_name)
-        .replace("{claude_tools}", CLAUDE_TOOLS)
+        .replace("{claude_tools}", claude_tools(pass_name))
         .replace("{prompt}", native_prompt)
         for t in out
     ]

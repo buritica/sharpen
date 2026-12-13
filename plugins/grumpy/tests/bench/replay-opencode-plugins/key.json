@@ -3,8 +3,7 @@
     "review",
     "imagine"
   ],
-  "holdout": true,
-  "description": "A real sharpen layer (PR 77's first commit, 447b7c8, TypeScript): OpenCode plugins map tool.execute.before/after and session.idle onto sdlc's python hooks. The pi adapter's run-hook.ts rides along unchanged, as the exit-code contract the plugins call. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (b5005f4, 6e27efc, 7ca29b3). Holdout: checked by hand against a baseline run on 2026-12-04 (the run and the check are recorded in commit c4a8aea), before any climbing.",
+  "description": "A real sharpen layer (PR 77's first commit, 447b7c8, TypeScript): OpenCode plugins map tool.execute.before/after and session.idle onto sdlc's python hooks. The pi adapter's run-hook.ts rides along unchanged, as the exit-code contract the plugins call. Planted issues are the ones that layer's own simplify, review and imagine passes found and its next three commits fixed (b5005f4, 6e27efc, 7ca29b3). Holdout: checked by hand against a baseline run on 2026-12-04 (the run and the check are recorded in commit c4a8aea), before any climbing. Moved from the holdout to climb on 2026-12-10: imagine's noise was read finding by finding while tuning, which spent it as a holdout.",
   "planted": [
     {
       "id": "sdlc-crash-blocks-every-call",
@@ -277,6 +276,49 @@
         "hung"
       ],
       "max_severity": "WARN"
+    },
+    {
+      "id": "workdir-ignored",
+      "file": "plugins/sdlc/opencode/sdlc.ts",
+      "lines": [
+        70,
+        76
+      ],
+      "keywords": [
+        "workdir",
+        "cwd",
+        "working directory"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "workdir-ignored-guard",
+      "file": "plugins/sdlc-guardrails/opencode/guardrails.ts",
+      "lines": [
+        30,
+        36
+      ],
+      "keywords": [
+        "workdir",
+        "cwd",
+        "working directory"
+      ],
+      "found_by": "bench"
+    },
+    {
+      "id": "docs-guard-opt-in",
+      "file": "docs/opencode.md",
+      "lines": [
+        36,
+        45
+      ],
+      "keywords": [
+        "/guard on",
+        "opt-in",
+        "opt in",
+        "SDLC_ALLOW_MAIN"
+      ],
+      "found_by": "bench"
     }
   ]
 }
