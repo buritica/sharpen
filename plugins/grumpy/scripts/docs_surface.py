@@ -151,7 +151,7 @@ def is_doc(path):
 # The `docs-only: yes` test matches sdlc's gate_base.is_docs_path, the rule that
 # marks a tiny cycle as needing one docs review (sharpen#110): prose and raster
 # assets anywhere, not only the named docs is_doc lists. Not .svg: it can carry
-# script. A plugin can't import another's code, so keep the two lists in step.
+# script. A plugin can't import another's code, so keep the lists in step.
 DOCS_ONLY_EXT = DOC_EXT + (
     ".png",
     ".jpg",
@@ -162,14 +162,37 @@ DOCS_ONLY_EXT = DOC_EXT + (
     ".pdf",
 )
 DOCS_ONLY_NAMES = {"LICENSE", "NOTICE", "CHANGELOG", "COPYING"}
+# Except where an agent loads the file and acts on it (sdlc's carry uses the same
+# segments): a command or skill prompt is code to its agent, and a plain review
+# of one keeps every aspect.
+AGENT_EXECUTED_SEGMENTS = {
+    "commands",
+    "skills",
+    "agents",
+    "hooks",
+    "prompts",
+    "templates",
+    "extensions",
+    "scripts",
+    ".claude",
+    ".claude-plugin",
+    ".codex",
+    ".cursor",
+    ".github",
+    ".githooks",
+    ".pi",
+}
 
 
 def is_docs_only_path(path):
-    """True for a file a docs-only diff may hold (sdlc's classifier)."""
+    """True for a file a docs-only diff may hold (sdlc's classifier, minus
+    agent-executed locations)."""
+    if is_doc(path):
+        return True
+    if AGENT_EXECUTED_SEGMENTS & set(path.split("/")[:-1]):
+        return False
     name = os.path.basename(path)
-    return (
-        is_doc(path) or name in DOCS_ONLY_NAMES or name.lower().endswith(DOCS_ONLY_EXT)
-    )
+    return name in DOCS_ONLY_NAMES or name.lower().endswith(DOCS_ONLY_EXT)
 
 
 def _json(text):
