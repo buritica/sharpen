@@ -7,6 +7,34 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.36.0 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying
+
+A docs-only diff still uses the `tiny` cycle (tests, lint and typecheck vacuous), but the
+cycle now also requires `grumpy-review`: run `/grumpy:review docs` once, then
+`record-gate.py --verify review`. With grumpy 2.28 that pass runs only the `docs` aspect, in
+one agent, and checks the diff's claims about the code against the tree at HEAD: paths,
+commands, flags, exported names, and tables that map files to modules. Three docs-only PRs
+on 2026-12-10 added "Shared code from rootstock" tables, two of them missing rows; no
+reviewer read them because the tiny cycle skipped review (sharpen#110).
+
+The cycle learns it is docs-only from the committed diff: at `--init tiny` when the diff
+already is, from auto-init on the first commit, or else at the next `--record`, the review's
+`--verify`, a push, or the PR hook, so recording the vacuous gates before the docs commit doesn't
+skip the review. A tiny cycle on a small code change is unchanged (tests, lint, typecheck).
+In a repo without grumpy a docs-only cycle can no longer complete: install grumpy before a
+docs-only PR.
+
+`--carry` no longer treats README, CHANGELOG, CHANGES or HISTORY as safe docs: a
+capabilities row or a release note is a claim about the code. An edit to one after the
+review gates carries only as `manual` with `--reason` (the 30-line cap applies), or the
+review re-runs. LICENSE, NOTICE, COPYING, CONTRIBUTING, AUTHORS, prose under `docs/` and
+raster images still carry as `docs`. The managed block's wording changed for both; re-run
+`/sdlc:init` step 10 (or `agents_md.py`) to refresh it.
+
+Nothing to do otherwise, except for a docs PR already in flight: a `tiny` cycle armed before
+this version picks up the review at its next `--record`, `--verify review`, push or PR, so
+run `/grumpy:review docs` on it before opening the PR.
+
 ## 4.35.0 — a changelog check at gate 1, for repos that publish versions
 
 Opt-in: nothing changes in a repo that doesn't declare a changelog. `/sdlc:init` step 10

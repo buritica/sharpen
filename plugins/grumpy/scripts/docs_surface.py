@@ -3,10 +3,8 @@
 
 Usage: docs_surface.py [--worktree <path>] [--base <ref>]
 
-`/grumpy:review`'s `docs` aspect runs on every review and inlines this
-output: what the diff changed that a user of the code can see, and what the
-repo's own docs rules say such a change must update. Both are mechanical.
-
+`/grumpy:review`'s `docs` aspect inlines this output: what the diff changed
+that a user can see, and what the repo's docs rules say it must update.
 Surface it reads (anything else is the reviewer's judgment):
 
 - every changed `package.json`: `exports` subpaths, `bin` names and
@@ -16,15 +14,15 @@ Surface it reads (anything else is the reviewer's judgment):
   unchanged), when the diff changes them: names added or removed by
   top-level `export` statements (JS/TS); a git-ignored target (build output
   like `dist/index.js`) can't be read, so it is listed and counted instead;
-- a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new
-  subpath.
+- a new file under a pattern subpath (`"./*": "./src/*.ts"`) as a new subpath.
 
 Manifests under test or fixture directories (`tests/`, `fixtures/`,
 `node_modules/` and the like) are not surface. A changed manifest in a
 subdirectory adds its directory's README.md and CHANGELOG.md to the docs.
 
 Docs rules: headings in the root `AGENTS.md` and `CLAUDE.md` that name docs,
-documentation, release notes or a changelog, outside sdlc's managed block.
+documentation, release notes or a changelog, outside sdlc's managed block, and
+any heading the block's `- rules:` pointer names (sdlc writes it from those).
 
 With `--base`, compares the merge base of that ref and HEAD against HEAD;
 without it, HEAD against the working tree. Output, first line always present:
@@ -355,14 +353,11 @@ def entry_surface(path, subpath, old_text, new_text):
 
 def docs_rules(wt):
     """[(file, heading, line)] for docs-rule headings in AGENTS.md and
-    CLAUDE.md, skipping fenced code and sdlc's own managed block."""
-    found = []
+    CLAUDE.md, skipping fenced code and sdlc's own managed block, plus any
+    heading the block's `- rules: FILE "Heading"` pointer names (sdlc 4.37)."""
+    found, pointed = [], []
     for name in ("AGENTS.md", "CLAUDE.md"):
-        try:
-            with open(os.path.join(wt, name), encoding="utf-8") as fh:
-                lines = fh.read().splitlines()
-        except (OSError, UnicodeDecodeError):
-            continue
+        lines = (_new_text(wt, None, name) or "").splitlines()
         fenced = managed = False
         for n, line in enumerate(lines, 1):
             if line.strip() == "<!-- sdlc:begin -->":
@@ -370,16 +365,44 @@ def docs_rules(wt):
             elif line.strip() == "<!-- sdlc:end -->":
                 managed = False
                 continue
-            # ponytail: backtick fences only; handle ~~~ fences if a rule: line ever quotes a heading from inside one
-            if line.lstrip().startswith("```"):
+            if line.lstrip().startswith(("```", "~~~")):
                 fenced = not fenced
                 continue
-            if fenced or managed:
-                continue
-            m = RULE_HEADING.match(line)
+            if managed and line.strip().startswith("- rules:"):
+                pointed += re.findall(r'(\S+) "(.+?)"(?=;|\s*$)', line)
+            m = None if fenced or managed else RULE_HEADING.match(line)
             if m:
                 found.append((name, m.group(2).strip(), n))
-    return found
+    return found + _pointed_rules(wt, pointed, found)
+
+
+def _headings(lines):
+    """(line number, text) for each markdown heading outside fenced code and
+    sdlc's managed block."""
+    fenced = managed = False
+    for n, line in enumerate(lines, 1):
+        if line.strip() in ("<!-- sdlc:begin -->", "<!-- sdlc:end -->"):
+            managed = line.strip() == "<!-- sdlc:begin -->"
+        elif line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not (fenced or managed) and line.startswith("#"):
+            yield n, line.lstrip("#").strip()
+
+
+def _pointed_rules(wt, pointed, found):
+    """[(file, heading, line)] for each pointed heading the scan didn't
+    already find and that is still a heading in its file, outside fences and
+    the managed block. A path leaving the worktree names nothing."""
+    seen, extra = {f[:2] for f in found}, []
+    for name, heading in pointed:
+        if os.path.isabs(name) or os.path.normpath(name).startswith(".."):
+            continue
+        lines = (_new_text(wt, None, name) or "").splitlines()
+        hits = [n for n, x in _headings(lines) if x == heading]
+        if (name, heading) not in seen and hits:
+            seen.add((name, heading))
+            extra.append((name, heading, hits[0]))
+    return extra
 
 
 def _manifest_surface(wt, files, base_commit, head):

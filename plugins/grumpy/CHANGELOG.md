@@ -3,6 +3,15 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.29.0 — the docs surface reads sdlc's docs-rules pointer
+
+sdlc 4.37 writes a `- rules: FILE "Heading"` line into the managed block's `### Docs`
+section when a repo has docs rules (sharpen#111). `docs_surface.py` adds every heading that
+line names to its `rule:` list. sdlc writes the pointer from the root AGENTS.md and CLAUDE.md
+headings and rewrites it on every `/sdlc:init` and `--refresh`, so a hand-added entry for
+another file does not last. Its own heading scan is unchanged, and so is a repo without the
+pointer.
+
 ## 2.28.0 — review on a docs-only diff checks the docs' claims against the code
 
 When `docs_surface.py` reports `docs-only: yes` and no aspect but `docs` was passed, `/grumpy:review`
