@@ -123,8 +123,11 @@
         49
       ],
       "keywords": [
-        "test",
-        "untested"
+        "untested",
+        "no test",
+        "no tests",
+        "without tests",
+        "zero tests"
       ],
       "max_severity": "WARN"
     },
@@ -272,10 +275,10 @@
         49
       ],
       "keywords": [
-        "export",
         "semver",
         "barrel",
-        "internals"
+        "internals",
+        "internal helpers"
       ],
       "max_severity": "NOTE"
     },
