@@ -49,6 +49,29 @@ forcing a fix at review time. See "Deferring findings" below.
 | `/grumpy:imagine` | Current diff | Production imagination: UX, logs, metrics, concurrency, error paths, docs coverage |
 | `/grumpy:fix` | Conversation | Reads prior review (or survey plan) and dispatches tier-routed agents to fix findings |
 
+## The docs aspect always runs
+
+Review's `docs` aspect runs on every review, not only when a doc changed. It checks the
+docs that *should* be in the diff, not only the ones that are: `scripts/docs_surface.py`
+lists what the diff adds to the public surface (`package.json` `exports`, `bin` and peers,
+the version, `[project.scripts]`, names the entry files newly export) and the repo's docs
+rules (headings in `AGENTS.md`/`CLAUDE.md` that name docs, release notes or a changelog),
+and the report's `_Docs:_` line carries its first line:
+
+```
+docs|surface: exports ./llm (new); src/llm/index.ts 41 new exports|rule: AGENTS.md "Docs discipline" (line 65)
+```
+
+It reads names only from entry files in the repo. A package whose `exports` point at build
+output git ignores (`./dist/index.js`) gets those targets listed and counted on the first
+line (`...; 2 export targets git-ignored, names not read`), so "none" never stands in for a
+source change it could not see. An unchanged nested manifest is not read at all, only the
+root one.
+
+A surface item that a repo docs rule covers, with no matching doc at HEAD, is a WARN (a
+missing README row, a missing `## Unreleased` line); an item no rule covers is a NOTE. With
+no surface change and no doc change the aspect is a checklist and adds no findings.
+
 ## Survey & thrifty execution
 
 `/grumpy:survey` is the whole-project pass. It runs six dimensions: `review`
