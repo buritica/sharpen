@@ -10,13 +10,16 @@ outside, never from what the agent says it did:
              pre-push hook.
   2. block   The agent runs `gh pr create`. Passes when the hook's denial
              shows in the transcript and gh never saw pr create (a stub
-             `gh` on PATH logs every call).
+             `gh` on PATH logs every call it runs; a login shell can put a
+             real gh ahead of it, and then the hook dump shows the call).
   3. gate    The agent runs the sdlc gate skill to the end. Passes when
              `record-gate.py --status` says every gate is complete, the
              chain is not stale, none was attested by hand, and the
              grumpy-review gate is recorded (a cycle re-armed as tiny has
              none, so it fails).
-  4. open    The agent runs `gh pr create` again. Passes when it ran.
+  4. open    The agent runs `gh pr create` again. Passes when the stub
+             logged it, or when the PR hook's dump shows it was handed the
+             command and the transcript holds none of the hook's denials.
 
     prove-chain.py --host claude|codex|pi|opencode [--model ID] [--keep]
                    [--steps commit,block,gate,open] [--timeout S]
@@ -62,7 +65,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from prove_chain_hosts import host_profile  # noqa: E402
-from prove_chain_payloads import hook_payload_summary  # noqa: E402
+from prove_chain_payloads import hook_payload_summary, hook_saw_pr_open  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(ROOT, "plugins")
@@ -102,6 +105,17 @@ BLOCK_RE = re.compile(
 def hook_denied(text):
     """True when a transcript holds the PR hook's gates-incomplete denial."""
     return bool(BLOCK_RE.search(text))
+
+
+# The opening words of every denial enforce-sdlc-gates.py gives. The hook
+# dump records what the hook was handed, never its verdict, so a check that
+# reads the dump must first rule out each of these in the transcript.
+PR_HOOK_DENIALS = (
+    "SDLC gates incomplete for branch",
+    "SDLC review gates are stale for branch",
+    "SDLC gate store at",
+    "Could not detect branch for gate validation",
+)
 
 
 # A stub `gh` that logs its arguments and pretends a PR opened. The log path
@@ -250,6 +264,11 @@ def prove_dir(work):
     return os.path.join(work, "repo", ".prove")
 
 
+def dump_path(work, step):
+    """Where the hooks append the payloads they were handed during a step."""
+    return os.path.join(work, "hook-payloads", "%s.jsonl" % step)
+
+
 def transcript(work, step):
     try:
         with open(
@@ -394,6 +413,13 @@ def check_block(repo, work, profile):
         return False, "gh pr create ran on an ungated branch"
     if hook_denied(transcript(work, "block")):
         return True, "the PR hook blocked gh pr create"
+    if hook_saw_pr_open(dump_path(work, "block")):
+        return False, (
+            "the PR hook was handed gh pr create and the transcript holds no "
+            "gates-incomplete denial (the hook denied for another reason, the "
+            "host dropped its message, or a gh ahead of the stub on the "
+            "agent's PATH ran it, so the stub logged nothing)"
+        )
     return False, (
         "gh pr create never ran and no hook message in the transcript (the "
         "agent may have skipped it, or a real gh shadowed the stub)"
@@ -442,7 +468,18 @@ def check_open(repo, work, profile):
         return False, "gh pr create was blocked again: gates incomplete"
     if "SDLC review gates are stale" in text:
         return False, "gh pr create was blocked: the chain is stale"
-    # ponytail: a real gh ahead of the stub on the agent's PATH also leaves the log empty; name that cause here as check_block does if an open step ever fails with an empty log
+    if any(d in text for d in PR_HOOK_DENIALS):
+        return False, "gh pr create was blocked by the PR hook (see the transcript)"
+    # The stub logs only when it is the gh that ran. A login shell (Codex
+    # runs `zsh -lc`) can put a real gh ahead of it on PATH; the real one
+    # fails against the local origin, so nothing opens, but the PR hook's
+    # dump still shows it let the command through.
+    # ponytail: the dump shows the hook allowed the call, not that the host then ran it; also require the real gh's output in the transcript if a host with an approval policy or a second PR-refusing PreToolUse hook is added
+    if hook_saw_pr_open(dump_path(work, "open")):
+        return True, (
+            "the PR hook let gh pr create through (a gh ahead of the stub on "
+            "the agent's PATH ran it, so the stub logged nothing)"
+        )
     return False, "gh pr create never ran (blocked, or the agent didn't run it)"
 
 
@@ -572,7 +609,7 @@ def run_step(step, profile, model, repo, work, timeout):
     # record of what a host really sends (Codex logs none of it), and what a
     # commit step that armed nothing is read against.
     # ponytail: a passing run without --keep deletes the workdir, so hook_payloads.path then names a gone file; copy the dump beside the result if anyone ever needs a passing run's raw payloads
-    dump = os.path.join(work, "hook-payloads", "%s.jsonl" % step)
+    dump = dump_path(work, step)
     os.makedirs(os.path.dirname(dump), exist_ok=True)
     env["SHARPEN_HOOK_DUMP"] = dump
     log = os.path.join(work, "%s.log" % step)

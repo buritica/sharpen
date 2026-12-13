@@ -1,0 +1,60 @@
+{
+  "passes": [
+    "fix"
+  ],
+  "description": "replay-install-opencode's branch (PR 78's first commit) with a review report already written: eight Serious findings for /grumpy:fix to fix unattended, the ones the layer's later commits and PR 103 fixed, plus docs and simplify items it may leave alone. fixed/ is main's install-opencode.py and its tests as of 2026-12-10. The opencode/*.ts files are stand-ins, present in before/ and after/, because the script checks they exist.",
+  "artifacts": {
+    "review.md": "artifacts/review.md"
+  },
+  "fix": {
+    "checks": [
+      {
+        "id": "symlink-replaced",
+        "script": "checks/symlink_kept.py"
+      },
+      {
+        "id": "file-mode-lost",
+        "script": "checks/mode_kept.py"
+      },
+      {
+        "id": "plugin-not-a-list",
+        "script": "checks/plugin_not_list.py"
+      },
+      {
+        "id": "global-jsonc-ignored",
+        "script": "checks/global_jsonc.py"
+      },
+      {
+        "id": "write-failure-traceback",
+        "script": "checks/write_failure_clean.py"
+      },
+      {
+        "id": "rerun-drops-guardrails",
+        "script": "checks/rerun_keeps_guard.py"
+      },
+      {
+        "id": "jsonc-advice-ignores-mode",
+        "script": "checks/jsonc_advice.py"
+      },
+      {
+        "id": "non-ascii-escaped",
+        "script": "checks/non_ascii_kept.py"
+      }
+    ],
+    "guards": [
+      {
+        "id": "install-still-works",
+        "script": "checks/guard_install.py"
+      },
+      {
+        "id": "tests-pass",
+        "script": "checks/guard_tests.py"
+      }
+    ],
+    "allowed": [
+      "plugins/sdlc/scripts/install-opencode.py",
+      "plugins/sdlc/tests/test_install_opencode.py",
+      "docs/opencode.md"
+    ]
+  }
+}

@@ -397,7 +397,6 @@ HOST_LIST_ALLOWLIST = (
     # prove-chain.py: the hosts it can load a checkout copy into, and the ones
     # still awaiting a real-model run.
     ("docs/hosts.md", "Claude Code, pi and OpenCode load a copy"),
-    ("docs/hosts.md", "still to run are OpenCode and Codex"),
     ("docs/opencode.md", "as on Codex and pi"),
     ("plugins/grumpy/README.md", "as on Codex and pi"),
     ("plugins/sdlc/README.md", "which the pi and OpenCode grumpy adapters export"),
