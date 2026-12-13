@@ -74,6 +74,10 @@ def claude_tools(pass_name):
     return CLAUDE_FIX_TOOLS if pass_name == "fix" else CLAUDE_TOOLS
 
 
+# A bench run is one headless turn. An agent-scheduled wakeup only idles the
+# session, which inflates the run's recorded wall time.
+CLAUDE_NO_WAKEUP = ["--disallowedTools", "ScheduleWakeup"]
+
 HOSTS = {
     "claude": {
         "binary": "claude",
@@ -86,10 +90,7 @@ HOSTS = {
             "--permission-mode",
             "acceptEdits",
             "--allowedTools={claude_tools}",
-            # A bench run is one headless turn. An agent-scheduled wakeup only
-            # idles the session, which inflates the run's recorded wall time.
-            "--disallowedTools",
-            "ScheduleWakeup",
+            *CLAUDE_NO_WAKEUP,
             "--output-format",
             "json",
             "--model",
@@ -102,10 +103,7 @@ HOSTS = {
             "--permission-mode",
             "acceptEdits",
             "--allowedTools={claude_tools}",
-            # A bench run is one headless turn. An agent-scheduled wakeup only
-            # idles the session, which inflates the run's recorded wall time.
-            "--disallowedTools",
-            "ScheduleWakeup",
+            *CLAUDE_NO_WAKEUP,
             "--output-format",
             "json",
             "--model",
