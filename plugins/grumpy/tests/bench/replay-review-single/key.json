@@ -3,7 +3,7 @@
     "review",
     "imagine"
   ],
-  "description": "A real sharpen layer (PR 76's first commit, 0aa4bba): grumpy review gains a single mode (one agent for every aspect) picked by diff size, and the bench gains --mode single. Mostly prompt text. Planted issues are the ones that layer's own review passes found and its next three commits fixed (ee78383, 256ba2c, a153082); the two simplify findings ee78383 fixed on its own (the MODES comment, the --single/--fanout line) are not planted.",
+  "description": "A real sharpen layer (PR 76's first commit, 0aa4bba): grumpy review gains a single mode (one agent for every aspect) picked by diff size, and the bench gains --mode single. Mostly prompt text. Planted issues are the ones that layer's own review passes found and its next three commits fixed (ee78383, 256ba2c, a153082); the two simplify findings ee78383 fixed on its own (the MODES comment, the --single/--fanout line) are not planted. Key hand-checked on 2026-12-12 against the pr112 run: both [docs] noise findings were true and are now acceptable (bench-readme-cmd-single).",
   "planted": [
     {
       "id": "single-repeats-the-diff",
@@ -240,6 +240,20 @@
         "modes",
         "nothing checks",
         "no test"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "bench-readme-cmd-single",
+      "file": "plugins/grumpy/tests/bench/README.md",
+      "lines": [
+        126,
+        128
+      ],
+      "keywords": [
+        "single",
+        "--cmd",
+        "refused"
       ],
       "max_severity": "WARN"
     }
