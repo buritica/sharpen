@@ -27,9 +27,10 @@ first commit, now print one line for each of these. None of them fails a gate:
 `/sdlc:init --refresh` (`agents_md.py --root . --refresh`) re-renders only the existing
 block, from the facts it already states, and touches nothing outside the markers; a second
 run prints `unchanged`. The block now gets a `### Docs` section with a
-`- rules: AGENTS.md "Docs discipline"` pointer when the repo has docs rules. grumpy's docs
-surface (2.29) reads it, so a heading in another file counts too, and `docs_check.py` names
-it when it fails. A repo with no docs rules and no declared changelog renders exactly as
+`- rules: AGENTS.md "Docs discipline"` pointer when the repo has docs rules. sdlc writes it
+from the root AGENTS.md and CLAUDE.md headings and rewrites it on every init or refresh, so
+a hand-added entry for another file does not last. grumpy's docs surface (2.29) reads it,
+and `docs_check.py` names it when it fails. A repo with no docs rules and no declared changelog renders exactly as
 before.
 
 To pick this up in a repo: run `/sdlc:init --refresh` where a block exists, or `/sdlc:init`

@@ -162,6 +162,31 @@ class DocsSurfaceTest(unittest.TestCase):
             ],
         )
 
+    def test_dangling_pointer_matches_no_paragraph_or_block_heading(self):
+        # A renamed heading leaves the pointer dangling: its text on a plain
+        # line, the block's own `### Docs` or a path outside the worktree is
+        # not a rule.
+        self.write(
+            "AGENTS.md",
+            "# x\n\nDocs discipline\n\n<!-- sdlc:begin -->\n### Docs\n"
+            '- rules: AGENTS.md "Docs discipline"; AGENTS.md "Docs"; '
+            '../outside.md "Docs"\n<!-- sdlc:end -->\n',
+        )
+        self.commit("dangling")
+        self.assertEqual(ds.docs_rules(self.repo), [])
+
+    def test_indented_pointer_is_read_like_sdlc_reads_it(self):
+        self.write(
+            "AGENTS.md",
+            '# x\n\n<!-- sdlc:begin -->\n  - rules: docs/STYLE.md "Writing rules"\n'
+            "<!-- sdlc:end -->\n",
+        )
+        self.write("docs/STYLE.md", "# Style\n\n## Writing rules\n")
+        self.commit("indented")
+        self.assertEqual(
+            ds.docs_rules(self.repo), [("docs/STYLE.md", "Writing rules", 3)]
+        )
+
     def test_docs_only_diff(self):
         self.write("README.md", "# pkg\n\nmore words\n")
         self.write("docs/guide.md", "# guide\n")

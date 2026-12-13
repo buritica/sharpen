@@ -368,7 +368,7 @@ def docs_rules(wt):
             if line.lstrip().startswith(("```", "~~~")):
                 fenced = not fenced
                 continue
-            if managed and line.startswith("- rules:"):
+            if managed and line.strip().startswith("- rules:"):
                 pointed += re.findall(r'(\S+) "(.+?)"(?=;|\s*$)', line)
             m = None if fenced or managed else RULE_HEADING.match(line)
             if m:
@@ -376,13 +376,29 @@ def docs_rules(wt):
     return found + _pointed_rules(wt, pointed, found)
 
 
+def _headings(lines):
+    """(line number, text) for each markdown heading outside fenced code and
+    sdlc's managed block."""
+    fenced = managed = False
+    for n, line in enumerate(lines, 1):
+        if line.strip() in ("<!-- sdlc:begin -->", "<!-- sdlc:end -->"):
+            managed = line.strip() == "<!-- sdlc:begin -->"
+        elif line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not (fenced or managed) and line.startswith("#"):
+            yield n, line.lstrip("#").strip()
+
+
 def _pointed_rules(wt, pointed, found):
     """[(file, heading, line)] for each pointed heading the scan didn't
-    already find and that still exists in its file."""
+    already find and that is still a heading in its file, outside fences and
+    the managed block. A path leaving the worktree names nothing."""
     seen, extra = {f[:2] for f in found}, []
     for name, heading in pointed:
+        if os.path.isabs(name) or os.path.normpath(name).startswith(".."):
+            continue
         lines = (_new_text(wt, None, name) or "").splitlines()
-        hits = [n for n, x in enumerate(lines, 1) if x.lstrip("#").strip() == heading]
+        hits = [n for n, x in _headings(lines) if x == heading]
         if (name, heading) not in seen and hits:
             seen.add((name, heading))
             extra.append((name, heading, hits[0]))

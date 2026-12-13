@@ -169,8 +169,9 @@ the sdlc version that rendered it; `scripts/agents_md.py --check` with no
 other flags compares that stamp against the installed plugin (exit 1 when
 stale — `/sdlc:gate` runs this once per cycle and mentions it), and with the
 command flags it reports full drift without writing. `record-gate.py --init` and
-`--status` print a one-line NOTE when a template change landed after the stamp or the
-repo has docs rules the block doesn't point at, and a WARN when there is no block
+`--status`, and the arming message on a branch's first commit, print a one-line NOTE when
+a template change landed after the stamp, the repo has docs rules the block doesn't point
+at, or the pointer names a heading that is gone, and a WARN when there is no block
 (`scripts/managed_block.py`; none fails a gate). `--refresh` (`/sdlc:init --refresh`)
 re-renders only the existing block from the facts it states, and is idempotent. When the
 repo has docs-rule headings (docs, release notes, a changelog) outside the markers, the
