@@ -35,7 +35,7 @@ To opt an existing repo in, re-run step 10 with `--changelog <path>`, or run
 
 ## Coming from 4.13 or earlier
 
-Twenty-three releases (4.14 to 4.34.1) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-five releases (4.14 to 4.35) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -74,7 +74,9 @@ Twenty-three releases (4.14 to 4.34.1) ship together. In upgrade order, what eac
   re-trust the hooks in `/plugins` after the update; nothing to do in the repo.
 - **4.33.1 — the OpenCode installer keeps the guard** ([CHANGELOG](CHANGELOG.md)). Nothing to do.
 - **4.34 — `/sdlc:test-gaps` and `/sdlc:test-critique` fold into `/grumpy:review`** ([CHANGELOG](CHANGELOG.md)). Needs grumpy 2.25 for the checklist; repoint any docs that name the old commands.
-- **4.34.1 — hooks read Codex's shell payload** (above). Nothing to do; on Codex, trust the hooks again.
+- **4.34.1 — hooks read Codex's shell payload** ([CHANGELOG](CHANGELOG.md)). Nothing to do; on Codex, trust the hooks again.
+- **4.34.2 — hooks judge the directory Codex reports** ([CHANGELOG](CHANGELOG.md)). Nothing to do; on Codex, trust the hooks again.
+- **4.35 — a changelog check at gate 1, opt-in** (above). Nothing to do unless the repo publishes versions; then re-run `/sdlc:init` step 10 with `--changelog`.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
 for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records

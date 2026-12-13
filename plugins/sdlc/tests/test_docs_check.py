@@ -189,6 +189,17 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(dc.section_lines(text, "1.2.0"), ["- final"])
         self.assertIsNone(dc.section_lines("## 1.2.0-rc.1\n- rc\n", "1.2.0"))
 
+    def test_commented_table_header_and_numeric_version(self):
+        self.assertEqual(
+            dc._toml_section('[project]  # meta\nversion = "1.1.0"\n', "project"),
+            {"version": "1.1.0"},
+        )
+        self.bump(1)  # invalid npm, but it parses: FAIL, never a traceback
+        self.commit("numeric")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("no ## 1 section", out)
+
     def test_undeclared_render_is_byte_identical_to_the_old_template(self):
         old = os.path.join(self.repo, "old-template.md")
         with open(am.TEMPLATE, encoding="utf-8") as fh:
@@ -239,6 +250,15 @@ class DocsCheckTest(unittest.TestCase):
         proc = self.record("--record", "tests")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("gate docs: ok", proc.stderr)
+
+    def test_record_tests_refuses_when_the_check_cannot_run(self):
+        self.bump("0.21.0")
+        self.commit("bump")
+        self.assertEqual(self.record("--init", "tiny").returncode, 0)
+        git(self.repo, "branch", "-D", "main")  # no review base resolves now
+        proc = self.record("--record", "tests")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("docs check could not run", proc.stderr)
 
     def test_reason_is_stored_and_shown_in_status(self):
         self.write("package.json", dict(self.pkg, exports={}))
@@ -320,6 +340,7 @@ class DocsCheckCarryTest(tr.ReceiptTestBase):
         self.assertIn("only when its changelog section exists", r.stderr)
         self.assertNotIn("tests not recorded", r.stderr)
         self.assertIn("a root CHANGELOG.md included", r.stderr)
+        self.assertIn("covers one HEAD", r.stderr)  # a lapsed waiver fails too
         self.write(self.LOG, "# log\n\n## 1.2.0\n\n- f\n")  # renumbered
         self.commit_all("notes")
         self.assert_carried(self.carry(), "bookkeeping")

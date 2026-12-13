@@ -473,11 +473,14 @@ def _carry(path, branch, reason, reviewed_base_ref=None):
         return 1
     if klass == "bookkeeping" and _docs_check_fails(path, branch):
         _log(
-            "[gate] cannot carry: a version bump carries as release bookkeeping "
-            "only when its changelog section exists. Renumbering a heading in a "
-            "plugins/*/CHANGELOG.md still carries; writing the section anywhere "
-            "else (a root CHANGELOG.md included) is not bookkeeping, so it needs a "
-            f"re-run of the chain: --init {bd.get('tier')}"
+            "[gate] cannot carry: release bookkeeping carries only while the docs "
+            "check above passes. A version bump carries only when its changelog "
+            "section exists: renumbering a heading in a plugins/*/CHANGELOG.md "
+            "still carries, but writing the section anywhere else (a root "
+            "CHANGELOG.md included) is not bookkeeping, so it needs a re-run of "
+            f"the chain: --init {bd.get('tier')}. A docs_check.py --reason waiver "
+            "covers one HEAD, so a new commit lapses it: run docs_check.py "
+            "--reason again for this HEAD, then --carry"
         )
         return 1
     note = reason.strip() if reason and reason.strip() else None
