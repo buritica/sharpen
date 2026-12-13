@@ -76,6 +76,7 @@ def claude_tools(pass_name):
 
 # A bench run is one headless turn. An agent-scheduled wakeup only idles the
 # session, which inflates the run's recorded wall time.
+# ponytail: an agent that can't park may end its turn before background subagents finish; check this flag if a Claude run reports an aspect with no DONE line
 CLAUDE_NO_WAKEUP = ["--disallowedTools", "ScheduleWakeup"]
 
 HOSTS = {

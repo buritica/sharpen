@@ -224,6 +224,8 @@ Before you run it:
   `ScheduleWakeup` and sat idle until the wakeup fired, so the run's recorded time
   measured the wait, not the pass. The bench passes `--disallowedTools ScheduleWakeup`
   on both Claude Code command lines; a `--cmd` you write yourself should pass it too.
+  A baseline recorded before the bench passed it may carry that idle, so compare wall
+  time only against baselines recorded since.
 - `--invoke native` exists only for Claude Code; Codex, pi and OpenCode always run inline.
 - **On Claude Code, `--model` is the model review's passes run on, in every mode.**
   Inline (a bench-only path on Claude Code since review 2.24.0), the session runs the
