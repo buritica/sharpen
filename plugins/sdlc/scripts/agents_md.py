@@ -26,7 +26,7 @@ rename, and a failure names what was already written.
 Usage:
   agents_md.py --root DIR [--test-cmd C] [--lint-cmd C] [--format-cmd C]
                [--typecheck-cmd C] [--default-branch main] [--grumpy]
-               [--deploy TEXT] [--check]
+               [--deploy TEXT] [--changelog PATH] [--check]
 
 Prints one `path | action` line per file. Exit 0; with `--check`, exit 1 when
 anything would change (nothing is written); exit 2 on bad arguments, an
@@ -171,6 +171,23 @@ def fill(template, values):
     return PLACEHOLDER.sub(sub, template)
 
 
+def _docs_section(facts):
+    """The `### Docs` section, or nothing when the repo declares no
+    changelog. `docs_check.py` reads the `- changelog:` line back."""
+    changelog = (facts.get("changelog") or "").strip()
+    if not changelog:
+        return ""
+    return (
+        "\n### Docs\n"
+        "- changelog: `%s`\n"
+        "- A version bump needs a non-empty `## <version>` section there, and a change "
+        "to `exports`/`bin` (or `[project.scripts]`) needs a line in it, normally under "
+        "`## Unreleased`. `docs_check.py` checks both at gate 1 (`record-gate.py --record "
+        "tests` refuses on a failure); `docs_check.py --reason` waives the second for one "
+        "HEAD.\n" % changelog
+    )
+
+
 def render(facts, template_path=TEMPLATE):
     """The managed block, markers included."""
     with open(template_path, encoding="utf-8") as fh:
@@ -187,6 +204,7 @@ def render(facts, template_path=TEMPLATE):
             "tiers_line": tiers_line(),
             "grumpy_line": grumpy_on_line() if facts.get("grumpy") else GRUMPY_OFF,
             "deploy_line": ("- deploy: %s\n" % deploy) if deploy else "",
+            "docs_section": _docs_section(facts),
         },
     )
     body = re.sub(
@@ -491,6 +509,11 @@ def main(argv=None):
     )
     parser.add_argument("--deploy", help="one line on how the repo deploys, if it does")
     parser.add_argument(
+        "--changelog",
+        help="the changelog a repo that publishes versions keeps (CHANGELOG.md); "
+        "turns on docs_check.py at gate 1",
+    )
+    parser.add_argument(
         "--no-claude",
         dest="claude",
         action="store_false",
@@ -512,6 +535,7 @@ def main(argv=None):
             args.typecheck_cmd,
             args.deploy,
             args.grumpy,
+            args.changelog,
         )
     )
     if args.check and no_facts:
@@ -537,6 +561,7 @@ def main(argv=None):
         "default_branch": args.default_branch,
         "grumpy": args.grumpy,
         "deploy": args.deploy,
+        "changelog": args.changelog,
     }
     try:
         results = wire(args.root, facts, check=args.check, claude=args.claude)
