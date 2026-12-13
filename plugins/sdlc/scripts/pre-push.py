@@ -39,6 +39,7 @@ import os
 import subprocess
 import sys
 
+import gate_base as gb
 import gate_receipts as rc
 import gate_store as gs
 
@@ -117,7 +118,10 @@ def check(lines, cwd=None):
     branches = pushed_branches(lines, cwd)
     if not branches:
         return 0, None
-    data = gs.load_store(gs.default_store_path(cwd=cwd))
+    path = gs.default_store_path(cwd=cwd)
+    for b, _ in branches:  # a docs-only tiny cycle owes a review (sharpen#110)
+        gb.require_docs_review(path, b, cwd=cwd)
+    data = gs.load_store(path)
     found = [p for b, sha in branches if (p := problems(data, b, sha))]
     if not found:
         return 0, None

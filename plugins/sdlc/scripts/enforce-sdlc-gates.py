@@ -38,6 +38,7 @@ import json
 import os
 import sys
 
+import gate_base as gb
 import gate_receipts as rc
 import gate_store as gs
 import hook_out as ho
@@ -144,6 +145,13 @@ def _check_one(pr):
             )
         return True, None, None, notes
 
+    # A tiny cycle whose gates were recorded before the docs commit still owes
+    # its docs review (sharpen#110): decide it from the diff being opened.
+    try:
+        if gb.require_docs_review(path, branch, cwd=workdir):
+            bd = dict(bd, **{gs.DOCS_REVIEW_KEY: True})
+    except (OSError, gs.StoreCorruptError):
+        pass  # the read above succeeded: judge the cycle as stored
     missing = gs.missing_gates(bd)
     if not missing:
         stale = rc.stale_skill_gates(bd, rc.branch_head(branch, workdir))

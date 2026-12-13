@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TIMEOUT = 120  # seconds per suite
+TIMEOUT = 300  # seconds per suite (test_carry.py alone takes ~2 minutes)
 
 
 def _test_files(d):

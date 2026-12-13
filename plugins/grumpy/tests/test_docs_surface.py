@@ -148,6 +148,26 @@ class DocsSurfaceTest(unittest.TestCase):
         self.assertIn("- README.md: touched", out)
         self.assertIn("- docs/guide.md: touched", out)
 
+    def test_docs_only_matches_sdlc_classifier(self):
+        # sdlc requires the docs review for prose anywhere and raster assets
+        # (sharpen#110), so the docs-only mode must fire on the same diffs.
+        self.write("guides/setup.md", "# setup\n")
+        self.write("img/shot.png", "png\n")
+        self.commit("docs")
+        self.assertIn("docs-only: yes", self.run_it())
+        self.write("img/diagram.svg", "<svg/>\n")
+        self.commit("svg")
+        self.assertNotIn("docs-only", self.run_it())
+
+    def test_prompt_markdown_is_not_docs_only(self):
+        # A command or skill prompt is code to its agent: keep the full review.
+        self.write("plugins/x/commands/do.md", "do the thing\n")
+        self.commit("prompt")
+        self.assertNotIn("docs-only", self.run_it())
+        for p in ("plugins/x/skills/a/SKILL.md", ".claude/agents/r.md"):
+            self.assertFalse(ds.is_docs_only_path(p), p)
+        self.assertTrue(ds.is_docs_only_path("plugins/x/skills/a/README.md"))
+
     def test_version_bin_peer_and_removed_subpath(self):
         self.write(
             "package.json",

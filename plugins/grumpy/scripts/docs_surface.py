@@ -35,7 +35,7 @@ without it, HEAD against the working tree. Output, first line always present:
   git-ignored export targets (...):   # when there are some
   docs:
   - README.md: touched | not touched
-  docs-only: yes          # only when every changed file is a doc
+  docs-only: yes          # only when every changed file is prose or a raster asset
 
 Exit 0, or 2 when git can't produce the diff. Pure stdlib.
 """
@@ -146,6 +146,53 @@ def is_doc(path):
         return True
     top = path.split("/", 1)[0]
     return top in ("docs", "doc") and name.lower().endswith(DOC_EXT)
+
+
+# The `docs-only: yes` test matches sdlc's gate_base.is_docs_path, the rule that
+# marks a tiny cycle as needing one docs review (sharpen#110): prose and raster
+# assets anywhere, not only the named docs is_doc lists. Not .svg: it can carry
+# script. A plugin can't import another's code, so keep the lists in step.
+DOCS_ONLY_EXT = DOC_EXT + (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".ico",
+    ".webp",
+    ".pdf",
+)
+DOCS_ONLY_NAMES = {"LICENSE", "NOTICE", "CHANGELOG", "COPYING"}
+# Except where an agent loads the file and acts on it (sdlc's carry uses the same
+# segments): a command or skill prompt is code to its agent, and a plain review
+# of one keeps every aspect.
+AGENT_EXECUTED_SEGMENTS = {
+    "commands",
+    "skills",
+    "agents",
+    "hooks",
+    "prompts",
+    "templates",
+    "extensions",
+    "scripts",
+    ".claude",
+    ".claude-plugin",
+    ".codex",
+    ".cursor",
+    ".github",
+    ".githooks",
+    ".pi",
+}
+
+
+def is_docs_only_path(path):
+    """True for a file a docs-only diff may hold (sdlc's classifier, minus
+    agent-executed locations)."""
+    if is_doc(path):
+        return True
+    if AGENT_EXECUTED_SEGMENTS & set(path.split("/")[:-1]):
+        return False
+    name = os.path.basename(path)
+    return name in DOCS_ONLY_NAMES or name.lower().endswith(DOCS_ONLY_EXT)
 
 
 def _json(text):
@@ -435,7 +482,7 @@ def collect(wt, base=None):
         "built": _built_targets(wt, targets),
         "rules": docs_rules(wt),
         "docs": docs,
-        "docs_only": bool(files) and all(is_doc(p) for p in files),
+        "docs_only": bool(files) and all(is_docs_only_path(p) for p in files),
     }
 
 

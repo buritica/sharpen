@@ -114,6 +114,14 @@ def skill_chain():
     return [skill for _, skill in skill_gates()]
 
 
+# A docs-only tiny cycle needs one docs review (sharpen#110). Without grumpy the
+# block names the plugin, not a command the repo can't run.
+DOCS_REVIEW_ON = (
+    "`/grumpy:review docs` pass (it checks the docs' claims against the code)"
+)
+DOCS_REVIEW_OFF = "docs review from `grumpy`, so install it before a docs-only PR"
+
+
 def grumpy_on_line():
     pairs = skill_gates()
     if not pairs:
@@ -203,6 +211,7 @@ def render(facts, template_path=TEMPLATE):
             "typecheck_cmd": _cmd(facts.get("typecheck_cmd")),
             "tiers_line": tiers_line(),
             "grumpy_line": grumpy_on_line() if facts.get("grumpy") else GRUMPY_OFF,
+            "docs_review": DOCS_REVIEW_ON if facts.get("grumpy") else DOCS_REVIEW_OFF,
             "deploy_line": ("- deploy: %s\n" % deploy) if deploy else "",
             "docs_section": _docs_section(facts),
         },

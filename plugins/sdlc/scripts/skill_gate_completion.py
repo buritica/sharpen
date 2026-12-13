@@ -15,6 +15,7 @@ import os
 
 import subprocess
 
+import gate_base as gb
 import gate_receipts as rc
 import gate_store as gs
 
@@ -284,6 +285,20 @@ def handle_skill_completion(
     return refusal or _record(data, target_branch, gate, receipt)
 
 
+# ponytail: marks only the invoking worktree's branch; also mark the routed target if a routed review on an unmarked docs-only tiny cycle is ever refused
+def _mark_docs_review(skill, path, branch, git_cwd):
+    """A docs-only tiny cycle requires this review even when no gate was
+    recorded since the commit (sharpen#110); git runs before the lock. The
+    error text for a store that can't be read, else None."""
+    if skill != "grumpy:review" or not branch:
+        return None
+    try:
+        gb.require_docs_review(path, branch, cwd=git_cwd)
+    except gs.StoreCorruptError as e:
+        return f"gate store unreadable ({e})"
+    return None
+
+
 def record_skill_completion(
     *,
     skill,
@@ -348,6 +363,9 @@ def record_skill_completion(
         for b, (root, sha) in (heads or {}).items()
     }
     branch = gs.detect_branch(cwd)
+    error = _mark_docs_review(skill, path, branch, git_cwd)
+    if error:
+        return {"recorded": False, "error": error, **result_metadata}
     holder = {}
 
     def mutate(store):

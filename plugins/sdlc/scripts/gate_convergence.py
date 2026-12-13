@@ -70,14 +70,13 @@ RERUN_AFTER_CARRY = ("tests", "lint", "typecheck")
 # a command, skill, agent, hook or template file is executed by an agent, so
 # no extension makes it safe. A path is docs-safe only when it is NOT under an
 # agent-executed location AND it is one of: a top-level-style project doc by
-# basename (README, CHANGELOG, ...), a prose file under a `docs/` directory,
+# basename (LICENSE, NOTICE, ...), a prose file under a `docs/` directory,
 # or a raster image. Everything else (including UPDATE.md, plain *.md
 # elsewhere, and .svg) is not safe, and the carry falls back to strict.
+# README and the changelog names left this list in 4.36.0 (sharpen#110): they
+# make claims about the code (a capabilities table, a release note), so an
+# edit after review carries only as `manual`, with a reason, or re-reviews.
 DOCS_SAFE_BASENAME_STEMS = {
-    "README",
-    "CHANGELOG",
-    "CHANGES",
-    "HISTORY",
     "LICENSE",
     "NOTICE",
     "COPYING",

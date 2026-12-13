@@ -3,6 +3,21 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.28.0 — review on a docs-only diff checks the docs' claims against the code
+
+When `docs_surface.py` reports `docs-only: yes` and no aspect but `docs` was passed, `/grumpy:review`
+runs only the `docs` aspect, in one agent, whatever the diff's size. The aspect checks every
+factual claim the diff makes about the code against the tree at HEAD (file paths, commands,
+flags, exported names, tables that map files to modules, searching the tree for what a
+table should list) and rates a contradicted claim, a missing row and a broken path WARN,
+wording NOTE. sdlc 4.36 requires this pass on a docs-only `tiny` cycle (sharpen#110), so it
+is the one review such a PR gets. `docs-only: yes` now follows sdlc's classifier (prose files
+anywhere, raster images, LICENSE/NOTICE/COPYING; not `.svg`), so it fires on the diffs sdlc
+marks docs-only rather than only on README/AGENTS/CLAUDE-style names and `docs/`. Markdown
+under an agent-executed path (`commands/`, `skills/`, `agents/`, `templates/`, `.claude/`
+and the rest of sdlc's carry list) is the exception: a prompt is code to its agent, so a
+plain review of one keeps every aspect. Nothing changes for a diff with code in it.
+
 ## 2.27.0 — review's docs aspect always runs and checks the docs that should change
 
 `/grumpy:review`'s `docs` aspect used to run only "if docs changed or user-facing behavior
