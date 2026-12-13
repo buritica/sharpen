@@ -148,6 +148,17 @@ class DocsSurfaceTest(unittest.TestCase):
         self.assertIn("- README.md: touched", out)
         self.assertIn("- docs/guide.md: touched", out)
 
+    def test_docs_only_matches_sdlc_classifier(self):
+        # sdlc requires the docs review for prose anywhere and raster assets
+        # (sharpen#110), so the docs-only mode must fire on the same diffs.
+        self.write("guides/setup.md", "# setup\n")
+        self.write("img/shot.png", "png\n")
+        self.commit("docs")
+        self.assertIn("docs-only: yes", self.run_it())
+        self.write("img/diagram.svg", "<svg/>\n")
+        self.commit("svg")
+        self.assertNotIn("docs-only", self.run_it())
+
     def test_version_bin_peer_and_removed_subpath(self):
         self.write(
             "package.json",

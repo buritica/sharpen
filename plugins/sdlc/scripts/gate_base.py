@@ -99,6 +99,7 @@ def require_docs_review(path, branch, cwd=None):
         return False
     if bd.get(gs.DOCS_REVIEW_KEY):
         return True
+    # ponytail: a cycle with no stored base (armed before 4.17) is never marked; resolve a base here if one is reported still in flight
     base = (bd.get(gc.BASE_KEY) or {}).get("commit")
     head = _git(["rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd)
     if not docs_only(base, head, cwd=cwd):

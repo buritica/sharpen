@@ -11,7 +11,10 @@ factual claim the diff makes about the code against the tree at HEAD (file paths
 flags, exported names, tables that map files to modules, searching the tree for what a
 table should list) and rates a contradicted claim, a missing row and a broken path WARN,
 wording NOTE. sdlc 4.36 requires this pass on a docs-only `tiny` cycle (sharpen#110), so it
-is the one review such a PR gets. Nothing changes for a diff with code in it.
+is the one review such a PR gets. `docs-only: yes` now uses sdlc's classifier (prose files
+anywhere, raster images, LICENSE/NOTICE/COPYING; not `.svg`), so it fires on every diff sdlc
+marks docs-only, not only on README/AGENTS/CLAUDE-style names and `docs/`. Nothing changes for
+a diff with code in it.
 
 ## 2.27.0 — review's docs aspect always runs and checks the docs that should change
 

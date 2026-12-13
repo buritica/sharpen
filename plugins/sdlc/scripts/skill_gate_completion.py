@@ -285,6 +285,7 @@ def handle_skill_completion(
     return refusal or _record(data, target_branch, gate, receipt)
 
 
+# ponytail: marks only the invoking worktree's branch; also mark the routed target if a routed review on an unmarked docs-only tiny cycle is ever refused
 def _mark_docs_review(skill, path, branch, git_cwd):
     """A docs-only tiny cycle requires this review even when no gate was
     recorded since the commit (sharpen#110); git runs before the lock. The
