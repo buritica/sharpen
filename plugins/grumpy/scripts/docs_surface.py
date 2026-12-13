@@ -373,12 +373,20 @@ def docs_rules(wt):
             m = None if fenced or managed else RULE_HEADING.match(line)
             if m:
                 found.append((name, m.group(2).strip(), n))
+    return found + _pointed_rules(wt, pointed, found)
+
+
+def _pointed_rules(wt, pointed, found):
+    """[(file, heading, line)] for each pointed heading the scan didn't
+    already find and that still exists in its file."""
+    seen, extra = {f[:2] for f in found}, []
     for name, heading in pointed:
         lines = (_new_text(wt, None, name) or "").splitlines()
         hits = [n for n, x in enumerate(lines, 1) if x.lstrip("#").strip() == heading]
-        if (name, heading) not in [f[:2] for f in found] and hits:
-            found.append((name, heading, hits[0]))
-    return found
+        if (name, heading) not in seen and hits:
+            seen.add((name, heading))
+            extra.append((name, heading, hits[0]))
+    return extra
 
 
 def _manifest_surface(wt, files, base_commit, head):
