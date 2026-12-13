@@ -258,6 +258,9 @@ Before you run it:
 | `replay-audit-json` | both, holdout | A real sharpen layer (PR 95's first commit, a 38 KB diff): `/sdlc:audit --json` renders findings through `audit_report.py`, and a Release tags workflow tags each plugin version. Planted: the five issues its review and imagine found and its next three commits fixed. |
 | `replay-hook-contract` | both, holdout | A real sharpen layer (PR 79 after its simplify pass, TypeScript, a 39 KB diff): one hook-failure contract for pi and OpenCode in a shared `run-hook.ts`, with timeouts from `hooks.json` (sdlc's copies only; sdlc-guardrails' are identical). Planted: the seven issues its review and imagine found and its next two commits fixed. |
 
+<!-- ponytail: replay-install-opencode's docs-global-jsonc keeps the generic keyword `default` because the pr112 finding it was written for may need it; drop it once a run scores a docs/opencode.md finding about something other than the global .jsonc as docs-global-jsonc -->
+<!-- ponytail: replay-rootstock-docs' no-tests and exports-surface keywords were narrowed (no bare `test` or `export`) without the pr112 report in hand; widen them with that finding's own words if a rescore of the pr112 run shows a src/llm/index.ts finding as noise -->
+<!-- ponytail: four keys say "hand-checked ... against the pr112 run", whose results.json sits in the gitignored .sharpen/bench/; record the run's commit and results path in the description instead the first time one of those entries needs rechecking and that file is gone -->
 The replays' acceptable lists hold real issues later runs found that the layer didn't
 fix, and things a run can only see because the replay leaves files out (a version
 bump, a template, the plugin files an installer points at). A planted issue marked

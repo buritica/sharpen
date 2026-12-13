@@ -2,7 +2,7 @@
   "passes": [
     "review"
   ],
-  "description": "Real history: buritica/rootstock#82 adds the ./llm subpath (package.json exports, src/llm). Two edits make it the drift the docs-drift issues describe: the PR's own README Capabilities row is deleted (its Model calls section stays, so the README is touched but still lacks the row), and AGENTS.md carries the Docs discipline rule and CHANGELOG.md the ## Unreleased heading that rootstock#90 added later. The docs aspect must warn that the new subpath has no Capabilities row and no Unreleased line, both under the repo's own rule.",
+  "description": "Real history: buritica/rootstock#82 adds the ./llm subpath (package.json exports, src/llm). Two edits make it the drift the docs-drift issues describe: the PR's own README Capabilities row is deleted (its Model calls section stays, so the README is touched but still lacks the row), and AGENTS.md carries the Docs discipline rule and CHANGELOG.md the ## Unreleased heading that rootstock#90 added later. The docs aspect must warn that the new subpath has no Capabilities row and no Unreleased line, both under the repo's own rule. Key hand-checked on 2026-12-12 against the pr112 run: its src/llm code findings and README [docs] findings were checked against after/ (Bun for the AbortSignal.timeout and Date.parse claims); the true ones are acceptable, NOTE-capped unless a reviewer could fairly block on them. One was false and is not listed: no golden for generateBody, since AGENTS.md puts goldens in the consumer repos.",
   "planted": [
     {
       "id": "readme-capabilities-row",
@@ -35,5 +35,431 @@
       "missing": true
     }
   ],
-  "acceptable": []
+  "acceptable": [
+    {
+      "id": "body-read-before-status",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        97,
+        142
+      ],
+      "keywords": [
+        "unreadable",
+        "res.ok",
+        "mid-body",
+        "mid-stream",
+        "reset",
+        "dropped stream"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "client-errors-unscrubbed",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        190,
+        232
+      ],
+      "keywords": [
+        "scrub",
+        "untouched",
+        "authorization",
+        "as-is",
+        "through raw"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "readme-client-errors-unscrubbed",
+      "file": "README.md",
+      "lines": [
+        69,
+        71
+      ],
+      "keywords": [
+        "untouched",
+        "pass through",
+        "auth header",
+        "authorization",
+        "scrub"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "retry-after-no-clock",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        138,
+        142
+      ],
+      "keywords": [
+        "clock",
+        "Date.now"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "retry-after-two-parsers",
+      "file": "src/llm/call.ts",
+      "lines": [
+        66,
+        75
+      ],
+      "keywords": [
+        "HTTP-date",
+        "HTTP date",
+        "delta-seconds",
+        "two parsers",
+        "parseRetryAfter",
+        "by hand"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "no-tests",
+      "file": "src/llm/index.ts",
+      "lines": [
+        1,
+        49
+      ],
+      "keywords": [
+        "untested",
+        "no test",
+        "no tests",
+        "without tests",
+        "zero tests"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "no-tests-call",
+      "file": "src/llm/call.ts",
+      "lines": [
+        140,
+        186
+      ],
+      "keywords": [
+        "test file",
+        "*.test.ts"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "config-error-retried",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        113,
+        117
+      ],
+      "keywords": [
+        "LlmConfigError",
+        "malformed",
+        "config bug",
+        "validate",
+        "startup"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "two-clocks",
+      "file": "src/llm/call.ts",
+      "lines": [
+        150,
+        160
+      ],
+      "keywords": [
+        "clock",
+        "real timer",
+        "fake"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "header-case",
+      "file": "src/llm/call.ts",
+      "lines": [
+        49,
+        62
+      ],
+      "keywords": [
+        "case-sensitive",
+        "casing"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "embedding-values-unchecked",
+      "file": "src/llm/client.ts",
+      "lines": [
+        194,
+        197
+      ],
+      "keywords": [
+        "embeddingValues",
+        "elements",
+        "number[]"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "surface-label-type",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        26,
+        30
+      ],
+      "keywords": [
+        "surface"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "surface-label-default",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        196,
+        203
+      ],
+      "keywords": [
+        "surface"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "readme-config-error",
+      "file": "README.md",
+      "lines": [
+        64,
+        68
+      ],
+      "keywords": [
+        "LlmConfigError",
+        "leaves out",
+        "TypeError"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "readme-retry-after-cap",
+      "file": "README.md",
+      "lines": [
+        72,
+        78
+      ],
+      "keywords": [
+        "retryAfterCapMs",
+        "clamp"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "isabort-duplicate",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        236,
+        242
+      ],
+      "keywords": [
+        "isAbort",
+        "isTimeoutLike",
+        "repeats",
+        "duplicat"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "exports-surface",
+      "file": "src/llm/index.ts",
+      "lines": [
+        1,
+        49
+      ],
+      "keywords": [
+        "semver",
+        "barrel",
+        "internals",
+        "internal helpers"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "url-doc-credential",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        28,
+        31
+      ],
+      "keywords": [
+        "credential",
+        "?key="
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "url-member-unused",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        28,
+        31
+      ],
+      "keywords": [
+        "interface member",
+        "no consumer"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "deadline-timeout-throws",
+      "file": "src/llm/call.ts",
+      "lines": [
+        154,
+        158
+      ],
+      "keywords": [
+        "Infinity",
+        "NaN",
+        "negative",
+        "TypeError",
+        "Never throws"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "per-attempt-timeout-throws",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        116,
+        120
+      ],
+      "keywords": [
+        "timeoutMs",
+        "TypeError"
+      ],
+      "max_severity": "WARN"
+    },
+    {
+      "id": "retry-after-date-parse",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        60,
+        65
+      ],
+      "keywords": [
+        "Date.parse",
+        "1.5",
+        "2001"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "vertex-location-unchecked",
+      "file": "src/llm/transport.ts",
+      "lines": [
+        175,
+        180
+      ],
+      "keywords": [
+        "location",
+        "hostname"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "string-code-is-transport",
+      "file": "src/llm/call.ts",
+      "lines": [
+        74,
+        78
+      ],
+      "keywords": [
+        "ERR_INVALID",
+        "network fault",
+        "client-side bug"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "reported-any-meta",
+      "file": "src/llm/client.ts",
+      "lines": [
+        44,
+        54
+      ],
+      "keywords": [
+        "reported",
+        "usageMetadata"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "transport-error-message-doc",
+      "file": "src/llm/errors.ts",
+      "lines": [
+        23,
+        33
+      ],
+      "keywords": [
+        "message",
+        "detail"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "rejects-last-error-doc",
+      "file": "src/llm/client.ts",
+      "lines": [
+        136,
+        140
+      ],
+      "keywords": [
+        "last attempt",
+        "LlmDeadlineError"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "http-status-string-range",
+      "file": "src/llm/call.ts",
+      "lines": [
+        15,
+        33
+      ],
+      "keywords": [
+        "three-digit",
+        "\"000\"",
+        "999",
+        "100-599",
+        "100–599",
+        "string branch"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "deadline-masks-cause",
+      "file": "src/llm/call.ts",
+      "lines": [
+        164,
+        168
+      ],
+      "keywords": [
+        "real cause",
+        "rewritten",
+        "4xx"
+      ],
+      "max_severity": "NOTE"
+    },
+    {
+      "id": "onretry-type-twice",
+      "file": "src/llm/client.ts",
+      "lines": [
+        109,
+        131
+      ],
+      "keywords": [
+        "twice",
+        "name it once"
+      ],
+      "max_severity": "NOTE"
+    }
+  ]
 }
