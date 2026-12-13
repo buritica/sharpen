@@ -263,6 +263,18 @@ class RefreshTest(Repo):
         self.assertIn("run /sdlc:init", r.stderr)
         self.assertEqual(self.read("AGENTS.md"), "# x\n")
 
+    def test_block_from_a_newer_sdlc_is_not_refreshed_backwards(self):
+        newer = OLD_BLOCK.replace("sdlc 4.13.0", "sdlc 99.0.0")
+        self.write("AGENTS.md", newer)
+        r = self.agents_md("--refresh")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("newer than the installed", r.stderr)
+        self.assertEqual(self.read("AGENTS.md"), newer)
+        check = self.agents_md("--check")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("AGENTS.md | newer | rendered by sdlc 99.0.0", check.stdout)
+        self.assertNotIn("--refresh", check.stdout)
+
     def test_no_rules_no_changelog_renders_as_before(self):
         self.assertNotIn("### Docs", am.render({"test_cmd": "x", "docs_rules": []}))
 

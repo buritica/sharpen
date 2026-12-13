@@ -446,6 +446,16 @@ def stamp_check(root, claude=True):
         if found is None:
             results.append(("AGENTS.md", "no managed block", "(would change)"))
             drift = True
+        elif _newer_than_installed(found):
+            results.append(
+                (
+                    "AGENTS.md",
+                    "newer",
+                    "rendered by sdlc %s, installed %s — update sdlc here; "
+                    "don't refresh it backwards (would change)" % (found, installed),
+                )
+            )
+            drift = True
         elif found != installed:
             results.append(
                 (
@@ -554,6 +564,13 @@ def block_facts(block_lines):
     return facts
 
 
+def _newer_than_installed(stamp):
+    """True when a block's stamp names a later sdlc than this one, which a
+    refresh or re-render here would walk backwards."""
+    have, installed = mb._ver(stamp), mb._ver(plugin_version())
+    return bool(have and installed and have > installed)
+
+
 def refresh(root, overrides, check=False):
     """`/sdlc:init --refresh`: re-render the existing managed block from the
     facts it already states (plus any flag given), with the current template
@@ -565,6 +582,13 @@ def refresh(root, overrides, check=False):
             "no managed block in AGENTS.md or CLAUDE.md to refresh; run /sdlc:init"
         )
     name, lines = found
+    stamp = next((m.group(1) for m in map(STAMP_RE.search, lines) if m), "")
+    if _newer_than_installed(stamp):
+        raise WireError(
+            "%s's block was rendered by sdlc %s, newer than the installed %s; "
+            "update sdlc here instead of refreshing it backwards"
+            % (name, stamp, plugin_version())
+        )
     facts = block_facts(lines)
     facts.update({k: v for k, v in overrides.items() if v})
     facts["docs_rules"] = mb.docs_rules(root)

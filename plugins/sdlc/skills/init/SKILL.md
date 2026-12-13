@@ -39,7 +39,9 @@ the facts the block already states (commands, default branch, grumpy, deploy
 line, changelog), adds or updates the `### Docs` pointer to the repo's own docs
 rules, and changes nothing outside the markers. A second run prints
 `unchanged`. A repo with no block is refused (`run /sdlc:init`): a block needs
-the derived toolchain, which only the full command has. Any step 10 flag passed
+the derived toolchain, which only the full command has. A block rendered by a
+newer sdlc than the installed one is refused too: update sdlc on this machine
+instead of walking the block back. Any step 10 flag passed
 with `--refresh` overrides what the block says (`--grumpy` can only turn
 grumpy on). This is the fix for the
 `/sdlc:gate` NOTE "managed block rendered by sdlc X; template changed in ...",
