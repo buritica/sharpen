@@ -273,6 +273,15 @@ class DocsCheckTest(unittest.TestCase):
                 dc.main(["--root", self.repo, "--base", "main", "--reason", "x"]), 2
             )
 
+    def test_bad_flag_and_blank_reason_are_usage_errors(self):
+        for argv in (
+            ["--nope", "x"],
+            ["--root"],
+            ["--root", self.repo, "--reason", " "],
+        ):
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(dc.main(argv), 2, argv)
+
 
 class DocsCheckCarryTest(tr.ReceiptTestBase):
     """In a repo that declares a changelog, a version bump carries as
