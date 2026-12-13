@@ -86,6 +86,10 @@ HOSTS = {
             "--permission-mode",
             "acceptEdits",
             "--allowedTools={claude_tools}",
+            # A bench run is one headless turn. An agent-scheduled wakeup only
+            # idles the session, which inflates the run's recorded wall time.
+            "--disallowedTools",
+            "ScheduleWakeup",
             "--output-format",
             "json",
             "--model",
@@ -98,6 +102,10 @@ HOSTS = {
             "--permission-mode",
             "acceptEdits",
             "--allowedTools={claude_tools}",
+            # A bench run is one headless turn. An agent-scheduled wakeup only
+            # idles the session, which inflates the run's recorded wall time.
+            "--disallowedTools",
+            "ScheduleWakeup",
             "--output-format",
             "json",
             "--model",
