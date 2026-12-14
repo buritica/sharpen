@@ -74,6 +74,11 @@ def claude_tools(pass_name):
     return CLAUDE_FIX_TOOLS if pass_name == "fix" else CLAUDE_TOOLS
 
 
+# A bench run is one headless turn. An agent-scheduled wakeup only idles the
+# session, which inflates the run's recorded wall time.
+# ponytail: an agent that can't park may end its turn before background subagents finish; check this flag if a Claude run reports an aspect with no DONE line
+CLAUDE_NO_WAKEUP = ["--disallowedTools", "ScheduleWakeup"]
+
 HOSTS = {
     "claude": {
         "binary": "claude",
@@ -86,6 +91,7 @@ HOSTS = {
             "--permission-mode",
             "acceptEdits",
             "--allowedTools={claude_tools}",
+            *CLAUDE_NO_WAKEUP,
             "--output-format",
             "json",
             "--model",
@@ -98,6 +104,7 @@ HOSTS = {
             "--permission-mode",
             "acceptEdits",
             "--allowedTools={claude_tools}",
+            *CLAUDE_NO_WAKEUP,
             "--output-format",
             "json",
             "--model",

@@ -834,6 +834,13 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(argv[-1], "/grumpy:review")
         self.assertIsNone(stdin)
 
+    def test_claude_runs_cannot_schedule_a_wakeup(self):
+        # A wakeup idles a headless run and inflates its recorded time.
+        for invoke in ("native", "inline"):
+            argv, _ = bench.build_command("claude", "review", "m", invoke=invoke)
+            i = argv.index("--disallowedTools")
+            self.assertEqual(argv[i + 1], "ScheduleWakeup", invoke)
+
     def test_no_model_drops_the_flag(self):
         for host in bench.HOSTS:
             argv, _ = bench.build_command(host, "review")
