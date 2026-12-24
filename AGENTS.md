@@ -1,12 +1,12 @@
 # sharpen
 
-This repo **is** `sharpen`: the SDLC plugins (`sdlc`, `grumpy`, `sdlc-guardrails`) for four
-native hosts. Claude Code installs them from `.claude-plugin/marketplace.json`, Codex reads
-the same plugin layout and `hooks/hooks.json`, pi installs the `package.json` bundle, and
-OpenCode loads the files `install-opencode.py` lists (`docs/hosts.md` is the matrix). It
-must **dogfood its own tools**: changes here go through the same workflow the plugins
-enforce elsewhere. If a command is awkward to use on
-this repo, that is a bug report about the command, not a reason to skip it.
+This repo **is** `sharpen`: the SDLC plugins (`sdlc`, `grumpy`) for four native hosts.
+Claude Code installs them from `.claude-plugin/marketplace.json`, Codex reads the same
+plugin layout and `hooks/hooks.json`, pi installs the `package.json` bundle, and OpenCode
+loads the files `install-opencode.py` lists (`docs/hosts.md` is the matrix). It must
+**dogfood its own tools**: changes here go through the same workflow the plugins enforce
+elsewhere. If a command is awkward to use on this repo, that is a bug report about the
+command, not a reason to skip it.
 
 ## Beyond the managed block
 
@@ -145,12 +145,11 @@ need one `--write-all-in` run the first time it rebases past this point.
 - Each plugin's `hooks/hooks.json` is auto-loaded; do **not** also declare a `hooks` key in
   `plugin.json` (double-load error).
 - In command and skill text, spell every plugin path with the plugin's own variable first:
-  `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`, `${GRUMPY_PLUGIN_ROOT:-...}`,
-  `${GUARDRAILS_PLUGIN_ROOT:-...}`. Claude Code fills in only the **braced** shared name and
-  never exports it to the agent's shell, and pi sets only the per-plugin names.
-  `scripts/check-marketplace.py` fails on anything else. See `docs/hosts.md`, which is also
-  the host support matrix (regenerate its table with
-  `python3 plugins/sdlc/scripts/hosts.py --write docs/hosts.md` after changing `HOSTS`).
+  `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`, `${GRUMPY_PLUGIN_ROOT:-...}`. Claude Code
+  fills in only the **braced** shared name and never exports it to the agent's shell, and pi
+  sets only the per-plugin names. `scripts/check-marketplace.py` fails on anything else. See
+  `docs/hosts.md`, which is also the host support matrix (regenerate its table with `python3
+  plugins/sdlc/scripts/hosts.py --write docs/hosts.md` after changing `HOSTS`).
 - A native host's `HOSTS` row also needs `prose_names`, the names the docs call it by.
   `scripts/check-marketplace.py` uses them to fail a prose sentence in which two or more
   native host names sit adjacent (joined by `,`, `and`, `or`, `/` or parentheses) but the
@@ -181,10 +180,9 @@ interactive gate-confirmation replication, and the pi-only gaps (no `Skill` tool
 gates record from grumpy receipts via `--verify` and the `agent_end` sweep; flat skill names,
 so no two plugins may share a skill name).
 
-Every adapter runs the scripts through `extensions/lib/run-hook.ts`, one file copied into sdlc
-and sdlc-guardrails (`scripts/tests/pi/extensions.test.mjs` fails when the copies differ). It
-owns the contract every host shares: only exit 2 denies, and a script that can't run, crashes
-or passes its `hooks/hooks.json` timeout lets the call through with a notice (`docs/hosts.md`,
+Every adapter runs the scripts through sdlc's `extensions/lib/run-hook.ts`. It owns the
+contract every host shares: only exit 2 denies, and a script that can't run, crashes or
+passes its `hooks/hooks.json` timeout lets the call through with a notice (`docs/hosts.md`,
 "When a hook can't run").
 
 When a hook script changes, the pi extension needs no change (it only names the script); when a
@@ -195,7 +193,7 @@ both version syncs and that every referenced hook script still exists.
 ## OpenCode support
 
 Each plugin also ships an OpenCode plugin at `plugins/<name>/opencode/<name>.ts` (sdlc,
-grumpy, guardrails), listed by absolute path in a consumer's `opencode.json`. Like the pi
+grumpy), listed by absolute path in a consumer's `opencode.json`. Like the pi
 extensions they are thin: they reuse the pi adapter's `extensions/lib/run-hook.ts`, map
 OpenCode's `tool.execute.before` / `tool.execute.after` / `session.idle` onto the same python
 scripts, and throw to deny. Each exports exactly one function, because OpenCode calls every
@@ -259,7 +257,7 @@ fails a push), and `.claude/settings.json`, which runs `scripts/pre-merge-check.
 `gh pr create` / `gh pr merge` under Claude Code.
 
 <!-- sdlc:begin -->
-<!-- rendered by sdlc 4.37.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
+<!-- rendered by sdlc 4.38.0 from templates/agents-sdlc.md; `agents_md.py --check` reports drift -->
 ## SDLC
 
 Managed by `/sdlc:init` between the `sdlc:begin`/`sdlc:end` markers — re-running init updates this block and nothing else. Repo rules go outside the markers, in this file. `CLAUDE.md` includes this file via `@AGENTS.md`; hosts that read `AGENTS.md` directly (Codex, Gemini, Cursor, Copilot) get the same contract.

@@ -2,7 +2,7 @@
 
 An opinionated, local SDLC: a gate chain that runs before the pull request exists, and an adversarial reviewer that means it.
 
-Three plugins that make review and enforcement real instead of aspirational: [sdlc](plugins/sdlc/) runs `plan → gate → ship` and blocks the pull request until the gate chain is done, on your machine, [grumpy](plugins/grumpy/) is the reviewer that actually reads the diff, and [sdlc-guardrails](plugins/sdlc-guardrails/) keeps commits off your default branch. They run natively on four coding agents (Claude Code, Codex, pi and OpenCode), and grumpy's review also runs with no agent at all. Point them at any repo: they read the codebase and derive the toolchain, they don't ship one.
+Two plugins that make review and enforcement real instead of aspirational: [sdlc](plugins/sdlc/) runs `plan → gate → ship` and blocks the pull request until the gate chain is done, on your machine, and [grumpy](plugins/grumpy/) is the reviewer that actually reads the diff. They run natively on four coding agents (Claude Code, Codex, pi and OpenCode), and grumpy's review also runs with no agent at all. Point them at any repo: they read the codebase and derive the toolchain, they don't ship one.
 
 On Claude Code:
 
@@ -46,9 +46,8 @@ Every step is a real command you can run by hand and inspect. None of it is a bl
 |---|---|
 | [sdlc](plugins/sdlc/) | `init → plan → gate → ship → CI → deploy`. Scaffolds your CI and deploy pipelines by reading the repo. Makes `ci-pass` the one required check. |
 | [grumpy](plugins/grumpy/) | Review from a principal engineer who's been paged at 3am too many times. Fans out specialized reviewers, then fixes what they find. |
-| [sdlc-guardrails](plugins/sdlc-guardrails/) | Blocks direct commits to your default branch. Opt-in per repo. |
 
-`sdlc` works alone, running self-review when nothing else is installed. Add `grumpy` and the gate chain runs real reviews instead. Add `sdlc-guardrails` and `main` gets protected. They find each other by command availability at runtime, so nothing breaks when one is missing — and nothing here requires installing all three.
+`sdlc` works alone, running self-review when nothing else is installed. Add `grumpy` and the gate chain runs real reviews instead. sdlc can also refuse pushes to your default branch, [opt-in per repo](plugins/sdlc/README.md#protecting-the-default-branch). The two find each other by command availability at runtime, so nothing breaks when one is missing — and nothing here requires installing both.
 
 ## grumpy argues with your diff
 
@@ -92,7 +91,7 @@ Codex reads the same `hooks/hooks.json` as Claude Code, so the same plugins work
 codex plugin marketplace add buritica/sharpen
 ```
 
-Then install `sdlc` (and `grumpy`, `sdlc-guardrails` if you want them) from `/plugins` inside a Codex session, and review and trust their hooks with `/hooks`. Codex skips a plugin's hooks until they are trusted, and asks again after an update changes them, so until then nothing blocks. The install path and the hook-trust behaviour are unverified until someone runs them; see [`docs/hosts.md`](docs/hosts.md#verifying-codex).
+Then install `sdlc` (and `grumpy` if you want it) from `/plugins` inside a Codex session, and review and trust their hooks with `/hooks`. Codex skips a plugin's hooks until they are trusted, and asks again after an update changes them, so until then nothing blocks. The install path and the hook-trust behaviour are unverified until someone runs them; see [`docs/hosts.md`](docs/hosts.md#verifying-codex).
 
 A Codex session has been seen blocking `gh pr create` on an incomplete cycle and arming a cycle on the first commit. Codex fires no `Skill` event, so run `record-gate.py --verify <pass>` after each grumpy pass to record it from the pass's receipt (`/sdlc:gate` does this). Several Codex behaviours are still unverified, among them MCP PR tools and the `Stop` hook. [`docs/hosts.md`](docs/hosts.md#verifying-codex) lists them with the checks that would settle them.
 
@@ -101,7 +100,7 @@ A Codex session has been seen blocking `gh pr create` on an incomplete cycle and
 The [pi coding agent](https://github.com/earendil-works/pi-coding-agent) has no Claude-style hook events and no `Skill` tool, so each plugin ships a small pi extension that turns pi's lifecycle events into the hook payloads the Python scripts read.
 
 ```sh
-# one install, all three plugins (a top-level package.json bundles them)
+# one install, both plugins (a top-level package.json bundles them)
 pi install git:https://github.com/buritica/sharpen
 
 # or per plugin, if you only want one
@@ -142,7 +141,6 @@ On Claude Code:
 ```sh
 claude plugin remove sdlc
 claude plugin remove grumpy
-claude plugin remove sdlc-guardrails
 ```
 
 On OpenCode, `install-opencode.py --uninstall` takes every sharpen entry out of `opencode.json`.

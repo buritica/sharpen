@@ -605,8 +605,8 @@ class PiManifestTest(unittest.TestCase):
         self.assertIn("ghost.py", out)
 
     def test_extension_referencing_hooks_script_is_fine(self):
-        # guardrails' script lives under hooks/, not scripts/ — a bare ref to
-        # it must resolve there, not false-error.
+        # A plugin may keep its scripts under hooks/, not scripts/ — a bare ref
+        # to one must resolve there, not false-error.
         spec = {"pi": {"extensions": ["./extensions/hooks.ts"]}}
         root = make_marketplace({"foo": spec})
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -614,8 +614,8 @@ class PiManifestTest(unittest.TestCase):
         os.makedirs(os.path.join(pdir, "extensions"))
         os.makedirs(os.path.join(pdir, "hooks"))
         with open(os.path.join(pdir, "extensions", "hooks.ts"), "w") as f:
-            f.write('runGuard("_block-main-commits.py")\n')
-        with open(os.path.join(pdir, "hooks", "_block-main-commits.py"), "w") as f:
+            f.write('runGuard("guard-hook.py")\n')
+        with open(os.path.join(pdir, "hooks", "guard-hook.py"), "w") as f:
             f.write("import json\n")
         r = run(root)
         self.assertEqual(r.returncode, 0, r.stdout.decode())
@@ -661,10 +661,10 @@ class PluginRootSpellingTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout.decode())
 
     def test_unbraced_fallback_inside_own_variable_is_an_error(self):
-        # The sdlc-guardrails guard command shipped exactly this.
+        # The removed sdlc-guardrails plugin's guard command shipped this shape.
         r = self._run_with(
-            "sdlc-guardrails",
-            'PLUGIN_ROOT="${GUARDRAILS_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}"',
+            "sdlc",
+            'PLUGIN_ROOT="${SDLC_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}"',
         )
         self.assertEqual(r.returncode, 1, r.stdout.decode())
 

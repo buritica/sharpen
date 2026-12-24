@@ -42,7 +42,9 @@ On Claude Code, Codex, pi and OpenCode:
 - A git pre-push hook warns (or, with `git config sharpen.prePush block`,
   refuses) when a pushed branch's gates are missing or stale. It is the floor
   under the PR hook for what no tool hook reads: scripts, aliases, `curl`, a
-  push followed by the web UI. Auto-init installs it when it arms a cycle, and
+  push followed by the web UI. With `sharpen.protectDefaultBranch` on, it also
+  refuses pushes to the default branch ([sdlc's
+  README](../plugins/sdlc/README.md#protecting-the-default-branch)). Auto-init installs it when it arms a cycle, and
   every `/sdlc:gate` refreshes it.
 - The first commit to a feature branch arms a gate cycle (`small-medium`, or
   `tiny` for a docs-only diff).
@@ -94,8 +96,8 @@ result, since a headless session has no user, and pi also shows them through
 its debug log, so the adapters drop it.
 
 pi and OpenCode run the scripts through one runner,
-`extensions/lib/run-hook.ts`, copied into sdlc and sdlc-guardrails. It reads
-each script's timeout from that plugin's `hooks/hooks.json`, so a hook gets the
+sdlc's `extensions/lib/run-hook.ts`. It reads
+each script's timeout from the plugin's `hooks/hooks.json`, so a hook gets the
 same time on every host. The script runs in its own process group, so when
 it runs over the runner kills the group, the `git` it started included, and
 lets go of the pipes: an orphaned child can neither keep writing to the repo
@@ -177,7 +179,6 @@ variable first, falling back to the braced shared name:
 |---|---|
 | sdlc | `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` |
 | grumpy | `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` |
-| sdlc-guardrails | `${GUARDRAILS_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` |
 
 Why this shape:
 

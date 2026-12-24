@@ -266,10 +266,11 @@ silent no-op.
 - **FAIL: the repo's primary lint surface (e.g. Ansible: ansible-lint + yamllint)
   isn't recognized** by gate auto-detection → "leave it to the gate" is false
 
-**P9-B: Main-branch protection posture** — report (don't grade) whether
-`sdlc-guardrails` is active for this repo (check `${CLAUDE_CONFIG_DIR:-~/.claude}/sdlc-guardrails.json`
-for the repo path / `protectMainDefault`) and whether a pre-commit main-guard is
-present. Surface the advisory-vs-enforced state so it's never invisible.
+**P9-B: Main-branch protection posture** — report (don't grade) whether the
+local default-branch guard is on (`git config --bool sharpen.protectDefaultBranch`
+prints `true`, and `install-pre-push.py --check` in sdlc's `scripts/` finds the
+pre-push hook that enforces it) and whether a pre-commit main-guard is present.
+Surface the advisory-vs-enforced state so it's never invisible.
 
 ## 4. Build the findings table
 
@@ -280,7 +281,7 @@ written above (`P1-A`, `P8`, `P9-B`), a severity, and the one-line reason:
 {"repo": "<OWNER_REPO>", "findings": [
   {"check": "P2-B", "severity": "FAIL", "finding": "CI exists but no required status check; merge proceeds on red"},
   {"check": "P4", "severity": "PASS", "finding": "gitleaks job found"},
-  {"check": "P9-B", "severity": "INFO", "finding": "sdlc-guardrails not active; no pre-commit main-guard"}
+  {"check": "P9-B", "severity": "INFO", "finding": "default-branch push guard off; no pre-commit main-guard"}
 ]}
 ```
 

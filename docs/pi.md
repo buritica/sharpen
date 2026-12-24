@@ -1,6 +1,6 @@
 # sharpen under pi
 
-This repo's three plugins — `sdlc`, `grumpy`, `sdlc-guardrails` — also install
+This repo's two plugins — `sdlc` and `grumpy` — also install
 into the [pi coding agent](https://github.com/earendil-works/pi-coding-agent).
 pi has no Claude Code `PreToolUse`/`PostToolUse`/`SessionStart` hook events and
 no `Skill` tool, so the hooks are ported as pi **extensions** that translate pi
@@ -22,12 +22,11 @@ pi install git:https://github.com/buritica/sharpen
 # or one plugin at a time
 pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc
 pi install git:https://github.com/buritica/sharpen --dir plugins/grumpy
-pi install git:https://github.com/buritica/sharpen --dir plugins/sdlc-guardrails
 ```
 
 Each plugin has its own `package.json` with a `pi` manifest (skills +
 extensions); the top-level `package.json` is pi's analog of the
-`.claude-plugin/marketplace.json` listing, bundling all three for a single
+`.claude-plugin/marketplace.json` listing, bundling both for a single
 install. The bundle's version is sdlc's version, so it moves whenever sdlc does.
 `scripts/check-marketplace.py` keeps both registries consistent, versions included.
 
@@ -39,7 +38,6 @@ install. The bundle's version is sdlc's version, so it moves whenever sdlc does.
 | `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` then `block-direct-gate-record.py`; block on exit 2 |
 | `PreToolUse` MCP PR tools | `tool_call` (any tool named `*create_pull_request` / `*create_merge_request`; pi has no built-in MCP, so this sees an MCP tool only when an extension registers it as its own pi tool, e.g. pi-mcp-extension's `mcp_<server>_create_pull_request` in direct mode. An adapter that routes every call through one proxy tool is not seen; the git pre-push floor covers it) | run `enforce-sdlc-gates.py` with the real tool name and input; block on exit 2 |
 | `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; append its exit-2 stderr and any `systemMessage` to the tool result and `ctx.ui.notify` them; drop exit-0 stderr (Claude Code's debug log) |
-| `PreToolUse` Bash (guardrails) | `tool_call` (bash) | run `hooks/_block-main-commits.py`; block on exit 2 |
 | `PostToolUse` Skill | — | **no pi equivalent** (pi has no `Skill` tool); not needed, gates record from receipts |
 | `Stop` | `agent_end` | run `sweep-skill-receipts.py`: record every skill gate whose grumpy receipt is on disk; never blocks |
 
@@ -87,10 +85,10 @@ the fail-closed posture working as designed, not a bug.
 ## Plugin roots in the shared SKILL.md bodies
 
 Every plugin path in a `SKILL.md` is spelled
-`${<PLUGIN>_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`, with `SDLC`, `GRUMPY` or
-`GUARDRAILS` as the prefix. pi has no text substitution and runs every plugin in one
+`${<PLUGIN>_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`, with `SDLC` or `GRUMPY`
+as the prefix. pi has no text substitution and runs every plugin in one
 process, so each extension exports its own variable (`SDLC_PLUGIN_ROOT`,
-`GRUMPY_PLUGIN_ROOT`, `GUARDRAILS_PLUGIN_ROOT`) at load, and none of them sets
+`GRUMPY_PLUGIN_ROOT`) at load, and neither sets
 the shared `CLAUDE_PLUGIN_ROOT`: one shared value would point every plugin at
 whichever extension loaded last. pi's bash tool spawns shells inheriting
 `process.env`, so the skill bodies run verbatim. The sdlc extension also
@@ -119,22 +117,13 @@ rejects any plugin path that isn't spelled this way. See
 - **`$ARGUMENTS` in SKILL.md bodies** is a documented cross-host limitation (no
   shared arg convention); pi appends args as `User: <args>` text. Left as-is.
 
-## Guardrails under pi
-
-`sdlc-guardrails` is opt-in per repo (config at
-`${CLAUDE_CONFIG_DIR:-~/.claude}/sdlc-guardrails.json`, or `/guard on`). The pi
-extension shells out to the same `hooks/_block-main-commits.py`; a denied
-main-branch commit shows the interactive override (TUI) or fails closed
-(headless). `SDLC_ALLOW_MAIN=1` on the command itself still bypasses, as on
-Claude Code.
-
 ## Testing
 
 `scripts/tests/pi/extensions.test.mjs` exercises the adapters against a real
 repo: an incomplete gate cycle, a
 `gh pr create` tool call (blocked headless; in the TUI the human can override
 or uphold), a hand-stamped skill gate (blocked), and a first commit (arms a
-cycle), plus the guardrails extension on protected and unprotected branches.
+cycle).
 It also pins the shared runner's contract: only exit 2 denies, while no
 `python3`, a missing script, a crash and a timeout each let the call through
 with a notice on the tool result (keeping its `structuredContent`), each
@@ -168,8 +157,8 @@ and again loaded per run with `-e` and `--skill`. A local mock
 OpenAI-compatible server scripted the model's bash calls, so this proves the
 event wiring, not a model following the skills:
 
-- The bash tool saw `SDLC_PLUGIN_ROOT`, `GRUMPY_PLUGIN_ROOT`,
-  `GUARDRAILS_PLUGIN_ROOT` and `SHARPEN_HOST`, and `session_start` wrote
+- The bash tool saw `SDLC_PLUGIN_ROOT`, `GRUMPY_PLUGIN_ROOT`
+  and `SHARPEN_HOST`, and `session_start` wrote
   `capabilities.pi.json` with `x-recording: automatic`.
 - A first commit on a feature branch armed a `small-medium` cycle and
   installed the pre-push hook.

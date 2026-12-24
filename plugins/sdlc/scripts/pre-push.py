@@ -24,6 +24,15 @@ stop nearly every mid-work push. Mode, from `git config sharpen.prePush`:
 `SDLC_ALLOW_PUSH=1 git push` lets one push through in block mode. That is the
 escape hatch, not `--no-verify`, which /sdlc:ship forbids.
 
+Separately, and off by default, `git config sharpen.protectDefaultBranch true`
+makes this refuse a push that updates or deletes the remote's default branch,
+whatever the mode and whether or not a cycle exists: work committed on the
+default branch never arms a cycle, so nothing else here would see it. `install-pre-push.py
+--protect on` sets it and installs this hook. git names the exact refs being
+pushed, so `git push`, `git push origin HEAD` and a linked worktree are all
+covered, on every host and for a person at a terminal. Creating the branch on
+an empty remote is allowed.
+
 Opt-in like the PR gate: a branch with no cycle is not checked. Failures in
 this script fail open with a message, so a broken hook never wedges a push.
 That holds in block mode too: a corrupt gate store, or an unexpected error
@@ -44,6 +53,7 @@ import gate_receipts as rc
 import gate_store as gs
 
 MODES = ("warn", "block", "off")
+PROTECT_KEY = "sharpen.protectDefaultBranch"
 
 
 def mode(cwd=None):
@@ -52,6 +62,61 @@ def mode(cwd=None):
     except (OSError, subprocess.CalledProcessError):
         return "warn"
     return value if value in MODES else "warn"
+
+
+def protects_default(cwd=None):
+    """Whether this repo opted in to refusing default-branch pushes. An unset
+    key is False; a value git can't read as a boolean raises ValueError."""
+    try:
+        return gs._git("config", "--bool", "--get", PROTECT_KEY, cwd=cwd) == "true"
+    except subprocess.CalledProcessError as e:
+        if e.returncode == 1:  # not set
+            return False
+        raise ValueError(f"{PROTECT_KEY} is not true or false") from e
+
+
+def default_branches(remote, cwd=None):
+    """Names of the default branch on the remote being pushed to: its recorded
+    HEAD, else origin's (a push by URL has no remote name), else both common
+    names."""
+    for name in (remote, "origin"):
+        if not name:
+            continue
+        prefix = f"refs/remotes/{name}/"
+        try:
+            ref = gs._git("symbolic-ref", "-q", prefix + "HEAD", cwd=cwd)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if ref.startswith(prefix):
+            return (ref[len(prefix) :],)
+    return ("main", "master")
+
+
+def protected_push(lines, remote=None, cwd=None):
+    """The default branch this push would update or delete, or None. A zero
+    remote sha means the branch doesn't exist there yet: the first push."""
+    if not protects_default(cwd):
+        return None
+    names = default_branches(remote, cwd)
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 4 or not parts[3].strip("0"):
+            continue
+        ref = parts[2]
+        if ref.startswith("refs/heads/") and ref[len("refs/heads/") :] in names:
+            return ref[len("refs/heads/") :]
+    return None
+
+
+def protected_message(branch):
+    return (
+        f'[sdlc] pre-push: refusing to push to "{branch}", this repo\'s '
+        "protected default branch.\n"
+        "Move the work to a feature branch and open a PR: git switch -c "
+        "feature/<name>, then git push -u origin HEAD.\n"
+        "To push anyway, once: SDLC_ALLOW_PUSH=1 git push. To stop protecting "
+        f"it: git config {PROTECT_KEY} false"
+    )
 
 
 def pushed_branches(lines, cwd=None):
@@ -143,8 +208,19 @@ def check(lines, cwd=None):
 
 
 def main():
+    lines = sys.stdin.read().splitlines()
+    remote = sys.argv[1] if len(sys.argv) > 1 else None
+    # Its own try, before the gate check: a gate store that can't be read, or
+    # sharpen.prePush off, must not turn the default-branch guard off.
     try:
-        code, message = check(sys.stdin.read().splitlines())
+        branch = protected_push(lines, remote)
+        if branch and os.environ.get("SDLC_ALLOW_PUSH") != "1":
+            sys.stderr.write(protected_message(branch) + "\n")
+            return 1
+    except Exception as e:  # never wedge a push on our own bug
+        sys.stderr.write(f"[sdlc] pre-push: default branch not checked: {e}\n")
+    try:
+        code, message = check(lines)
     except gs.StoreCorruptError as e:
         code, message = 0, f"[sdlc] pre-push: gate store unreadable ({e}); not checked."
     except Exception as e:  # never wedge a push on our own bug

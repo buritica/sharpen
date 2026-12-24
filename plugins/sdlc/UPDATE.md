@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.37.0
+# sdlc UPDATE — v4.38.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,40 +8,36 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## Added in 4.37.0 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`
+## Added in 4.38.0 — sdlc can protect the default branch; sdlc-guardrails is removed
 
-A repo keeps the managed block it was initialized with, so a rule added since never reaches
-it: rootstock's block was rendered by 4.13, and mycel and dian-tax-rag have none
-(sharpen#111). `record-gate.py --init` and `--status`, and the arming message on a branch's
-first commit, now print one line for each of these. None of them fails a gate:
+sdlc said nothing about work done on the default branch: no cycle arms there, so a commit
+and push to `main` met no gate. The git pre-push hook can now refuse it. Off by default:
 
-- `NOTE managed block rendered by sdlc 4.13.0; template changed in 4.14, ... Run
-  /sdlc:init --refresh.` when a template change landed after the block's stamp.
-- `NOTE repo docs rules found: AGENTS.md "Docs discipline" (not referenced from the managed
-  block)` when the repo has a docs-rules heading (docs, documentation, release notes or a
-  changelog, outside the markers) that the block doesn't point at, and `NOTE managed block
-  points at docs rules no longer found: ...` when a heading the pointer names is gone.
-- `WARN no sdlc managed block in AGENTS.md or CLAUDE.md; gates run with generic rules only.
-  Run /sdlc:init.`
+```sh
+python3 <sdlc>/scripts/install-pre-push.py --protect on    # in the repo; `off` undoes it
+```
 
-`/sdlc:init --refresh` (`agents_md.py --root . --refresh`) re-renders only the existing
-block, from the facts it already states, and touches nothing outside the markers; a second
-run prints `unchanged`. It refuses a block a newer sdlc rendered, and `agents_md.py --check`
-calls that block `newer` rather than stale: update sdlc on that machine instead. The block now gets a `### Docs` section with a
-`- rules: AGENTS.md "Docs discipline"` pointer when the repo has docs rules. sdlc writes it
-from the root AGENTS.md and CLAUDE.md headings and rewrites it on every init or refresh, so
-a hand-added entry for another file does not last. grumpy's docs surface (2.29) reads it,
-and `docs_check.py` names it when it fails. A repo with no docs rules and no declared changelog renders exactly as
-before.
+This sets `git config sharpen.protectDefaultBranch` and installs the hook, which refuses a
+push that updates or deletes the remote's default branch, from any agent or terminal.
+`SDLC_ALLOW_PUSH=1 git push` lets one through. Details, and what to do under husky, lefthook
+or `core.hooksPath`: [README](README.md#protecting-the-default-branch).
 
-To pick this up in a repo: run `/sdlc:init --refresh` where a block exists, or `/sdlc:init`
-where none does. Update sdlc everywhere a repo is initialized: an older sdlc's `/sdlc:init`
-re-renders the block without the pointer and with its own stamp, and 4.37 then asks for a
-refresh again.
+The sdlc-guardrails plugin, whose per-agent hook guessed from the command text and missed a
+plain `git push` and linked worktrees, is gone. If you had it:
+
+- Claude Code: `claude plugin uninstall sdlc-guardrails`. On Codex, remove it in `/plugins`.
+  On pi, `pi remove` it if you installed it on its own.
+- OpenCode: rerun `install-opencode.py`, which drops its entry. The `--guardrails` flag is
+  gone, so take it out of any setup script.
+- `/guard list` (before you uninstall) names the repos it protected; run `--protect on` in
+  each. `git config --global sharpen.protectDefaultBranch true` replaces `/guard default-on`
+  for every repo that has the hook. `~/.claude/sdlc-guardrails.json` and `SDLC_ALLOW_MAIN`
+  are no longer read; delete the file.
+- What changes: a commit on the default branch is no longer stopped, only its push.
 
 ## Coming from 4.13 or earlier
 
-Twenty-seven releases (4.14 to 4.37) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-eight releases (4.14 to 4.38) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -84,7 +80,8 @@ Twenty-seven releases (4.14 to 4.37) ship together. In upgrade order, what each 
 - **4.34.2 — hooks judge the directory Codex reports** ([CHANGELOG](CHANGELOG.md)). Nothing to do; on Codex, trust the hooks again.
 - **4.35 — a changelog check at gate 1, opt-in** ([CHANGELOG](CHANGELOG.md)). Nothing to do unless the repo publishes versions; then re-run `/sdlc:init` step 10 with `--changelog`.
 - **4.36 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying** ([CHANGELOG](CHANGELOG.md)). A docs-only tiny cycle needs `/grumpy:review docs` (grumpy 2.28) before the PR opens; a repo without grumpy needs it installed for docs-only PRs.
-- **4.37 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`** (above). Run `/sdlc:init --refresh` (or `agents_md.py --refresh`) when `--init` or `--status` says the block is stale; a repo with no block runs `/sdlc:init`.
+- **4.37 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`** ([CHANGELOG](CHANGELOG.md)). Run `/sdlc:init --refresh` (or `agents_md.py --refresh`) when `--init` or `--status` says the block is stale; a repo with no block runs `/sdlc:init`.
+- **4.38 — opt-in default-branch protection; sdlc-guardrails is removed** (above). Uninstall sdlc-guardrails if you have it, and run `--protect on` where you want `main` protected.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
 for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records

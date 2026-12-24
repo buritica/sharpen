@@ -2,7 +2,8 @@
 """
 Install (or refresh) sdlc's git pre-push hook in a repo.
 
-    install-pre-push.py [--root <dir>] [--mode warn|block|off] [--check]
+    install-pre-push.py [--root <dir>] [--mode warn|block|off]
+                        [--protect on|off] [--check]
 
 Writes a small shell shim to the repo's COMMON hooks dir (`git rev-parse
 --git-common-dir`/hooks), so every linked worktree gets it. The shim does not
@@ -25,7 +26,12 @@ rewritten whenever its content differs from SHIM, so a fix to it reaches
 repos that installed an older one.
 
 `--mode` sets `git config sharpen.prePush` (default warn; see pre-push.py).
-`--check` reports whether the shim is installed and current, changing nothing.
+`--protect on` sets `git config sharpen.protectDefaultBranch`, so the hook also
+refuses pushes to the default branch (see pre-push.py). It installs the hook in
+the same run, because a repo that only sees work on its default branch never
+arms the gate cycle that would install it.
+`--check` reports whether the shim is installed and current, and whether the
+default branch is protected, changing nothing.
 Under `core.hooksPath` it can't see whether the chain line was added, so it
 says so and exits 0.
 
@@ -51,6 +57,9 @@ fi
 echo "[sdlc] pre-push: sdlc scripts not found (sharpen.sdlcScripts=$dir); not checked. Run the sdlc plugin's scripts/install-pre-push.py, or /sdlc:gate, which runs it, to refresh." >&2
 exit 0
 """
+
+
+PROTECT_KEY = "sharpen.protectDefaultBranch"
 
 
 def git(root, *args, check=True):
@@ -136,6 +145,22 @@ def _read(path):
         return f.read()
 
 
+def protected(root):
+    return git(root, "config", "--bool", "--get", PROTECT_KEY, check=False) == "true"
+
+
+def protect_line(root, status):
+    """What `--protect` left in force, given how the hook install went."""
+    if not protected(root):
+        return "default branch: not protected"
+    if status == "elsewhere":
+        return (
+            "default branch: protection is set but not enforced until the "
+            "pre-push hook above runs sdlc's check"
+        )
+    return "default branch: protected; pushes to it are refused"
+
+
 def install(root=".", mode=None):
     """Install or refresh the shim -> (status, message). status is one of
     "installed", "updated", "current", "elsewhere". Raises SystemExit when
@@ -174,10 +199,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=".")
     ap.add_argument("--mode", choices=("warn", "block", "off"))
+    ap.add_argument(
+        "--protect",
+        choices=("on", "off"),
+        help="refuse pushes to the default branch; also installs the hook",
+    )
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
 
     if a.check:
+        print(f"default branch: protection {'on' if protected(a.root) else 'off'}")
         common = common_dir(a.root)
         hooks_path = git(a.root, "config", "--get", "core.hooksPath", check=False)
         content = _read(os.path.join(common, "hooks", "pre-push"))
@@ -197,7 +228,12 @@ def main(argv=None):
         print(f"pre-push: installed ({'current' if fresh else 'stale'})")
         return 0 if fresh else 1
 
-    print(install(a.root, a.mode)[1])
+    status, message = install(a.root, a.mode)
+    print(message)
+    if a.protect:
+        value = "true" if a.protect == "on" else "false"
+        git(a.root, "config", PROTECT_KEY, value)
+        print(protect_line(a.root, status))
     return 0
 
 

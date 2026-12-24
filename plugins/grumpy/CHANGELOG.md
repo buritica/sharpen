@@ -3,6 +3,10 @@
 Version-specific migration notes. Nothing reads this file programmatically — it exists so a
 past release's behavior change stays discoverable without bloating the current README.
 
+## 2.29.1 — a comment stops naming the removed sdlc-guardrails plugin
+
+No behavior change.
+
 ## 2.29.0 — the docs surface reads sdlc's docs-rules pointer
 
 sdlc 4.37 writes a `- rules: FILE "Heading"` line into the managed block's `### Docs`

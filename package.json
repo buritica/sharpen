@@ -1,7 +1,7 @@
 {
   "name": "sharpen",
-  "version": "4.37.0",
-  "description": "A local, pre-PR SDLC gate chain, an adversarial code reviewer, and opt-in branch protection — shipped as a pi package. Bundles the sdlc, grumpy, and sdlc-guardrails plugins for `pi install`.",
+  "version": "4.38.0",
+  "description": "A local, pre-PR SDLC gate chain, an adversarial code reviewer, and opt-in branch protection — shipped as a pi package. Bundles the sdlc and grumpy plugins for `pi install`.",
   "private": true,
   "type": "module",
   "keywords": ["pi-package"],
@@ -12,12 +12,10 @@
   "pi": {
     "skills": [
       "./plugins/sdlc/skills",
-      "./plugins/grumpy/skills",
-      "./plugins/sdlc-guardrails/skills"
+      "./plugins/grumpy/skills"
     ],
     "extensions": [
       "./plugins/sdlc/extensions/sdlc-hooks.ts",
-      "./plugins/sdlc-guardrails/extensions/guardrails-hooks.ts",
       "./plugins/grumpy/extensions/grumpy-env.ts"
     ]
   }

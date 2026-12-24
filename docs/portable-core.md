@@ -88,7 +88,7 @@ Shared data resolves in this order: an explicit environment override, `.sharpen/
 The gate is local, and it is the product. Everything runs on the developer's machine, inside the agent's session, before a pull request exists: the hooks and the CLI read and write a gitignored gate store, and opening a PR stays blocked until the branch's cycle is complete. Two layers do the blocking:
 
 - **Host hooks** stop every PR path `pr_paths.py` recognizes (`gh pr create`, `gh api` POSTs, `glab`, `hub`, `git push -o merge_request.create`, MCP PR tools) on hosts that run them: Claude Code and Codex through `hooks/hooks.json`, pi through its extension, OpenCode through its plugin.
-- **A git pre-push hook** (`pre-push.py`, installed by `/sdlc:gate`) is the floor under them: host-agnostic, it runs the same missing/stale check for whatever a script, alias or the web UI opens after the push. It warns by default and refuses only when the repo opts in with `git config sharpen.prePush block`.
+- **A git pre-push hook** (`pre-push.py`, installed by `/sdlc:gate`) is the floor under them: host-agnostic, it runs the same missing/stale check for whatever a script, alias or the web UI opens after the push. It warns by default and refuses only when the repo opts in with `git config sharpen.prePush block`. A second opt-in, `sharpen.protectDefaultBranch`, makes it refuse pushes to the default branch.
 
 Nothing is sent to CI, and no CI job checks gate evidence.
 

@@ -296,8 +296,12 @@ chain's floor, not an echo of CI.)
     yet, an empty repo), say the hooks arm on the first install, not that they
     are wired.
 
-> If `sdlc-guardrails` is installed, its hook already guards main commits.
-> Mention it and offer to drop the `pre-commit` main-guard to avoid double-guarding.
+> The `pre-commit` main-guard stops a commit on the default branch. sdlc's own
+> pre-push hook can also refuse a push to it, from any agent or terminal. Offer
+> it, and only with a yes run (it installs the hook in this clone too):
+> `python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/install-pre-push.py" --protect on`.
+> If it reports hooks managed elsewhere, as after the `core.hooksPath` wiring
+> above, add the line it prints to the repo's pre-push hook, or nothing enforces it.
 
 ## 6. Enforcement: require `ci-pass` on the default branch (pattern 2)
 

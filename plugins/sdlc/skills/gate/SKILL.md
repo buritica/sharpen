@@ -187,7 +187,7 @@ Gate tracking + enforcement are **pure python (stdlib)** — no `bun`, no extern
 python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/install-pre-push.py" --root "${WT:-.}"
 ```
 
-It warns on a push of a branch whose gates are missing or stale and never blocks unless the repo opted in with `git config sharpen.prePush block`. If it reports that hooks are managed elsewhere (husky, lefthook, `core.hooksPath`), pass its chain line (or, for lefthook, its `lefthook.yml` snippet) on to the user rather than editing their hook yourself. Auto-init runs the same installer whenever it arms a cycle.
+It warns on a push of a branch whose gates are missing or stale and never blocks unless the repo opted in, with `git config sharpen.prePush block` for unfinished gates or `--protect on` for any push to the default branch. If it reports that hooks are managed elsewhere (husky, lefthook, `core.hooksPath`), pass its chain line (or, for lefthook, its `lefthook.yml` snippet) on to the user rather than editing their hook yourself. Auto-init runs the same installer whenever it arms a cycle.
 
 ## Is AGENTS.md current?
 

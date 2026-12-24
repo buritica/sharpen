@@ -20,12 +20,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const SDLC_EXT = join(ROOT, "plugins", "sdlc", "extensions", "sdlc-hooks.ts");
-const GUARD_EXT = join(ROOT, "plugins", "sdlc-guardrails", "extensions", "guardrails-hooks.ts");
 const RUN_HOOK = join(ROOT, "plugins", "sdlc", "extensions", "lib", "run-hook.ts");
-const GUARD_RUN_HOOK = join(ROOT, "plugins", "sdlc-guardrails", "extensions", "lib", "run-hook.ts");
 const RECORD = join(ROOT, "plugins", "sdlc", "scripts", "record-gate.py");
-const GUARD_CONFIG = join(ROOT, "plugins", "sdlc-guardrails", "hooks", "_guardrails_config.py");
-const MAIN = "ma" + "in"; // split so the guardrails hook never sees a literal
+const MAIN = "main";
 
 const temps = [];
 function tmp(prefix) {
@@ -113,9 +110,7 @@ async function withoutPython(fn) {
 const resultText = (patch) => (patch?.content ?? []).map((c) => c.text).join("\n");
 
 let sdlc;
-let guard;
 let hook; // plugins/sdlc/extensions/lib/run-hook.ts
-let guardHook; // the sdlc-guardrails copy
 // One gate store for the whole file, and the store is keyed by branch name
 // only, not by repo. Every test that touches it uses its own feature/<letter>
 // branch so one test's cycle can't leak into another's decision.
@@ -123,7 +118,7 @@ let gatesPath;
 
 before(async () => {
   // Hermetic env for the python hooks the extensions spawn (they inherit
-  // process.env): no global git config, a private guardrails config dir and
+  // process.env): no global git config, a private config dir and
   // gate store.
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   process.env.CLAUDE_CONFIG_DIR = tmp("pi-ext-cfg-");
@@ -135,10 +130,7 @@ before(async () => {
 
   sdlc = fakePi();
   (await import(pathToFileURL(SDLC_EXT).href)).default(sdlc);
-  guard = fakePi();
-  (await import(pathToFileURL(GUARD_EXT).href)).default(guard);
   hook = await import(pathToFileURL(RUN_HOOK).href);
-  guardHook = await import(pathToFileURL(GUARD_RUN_HOOK).href);
 });
 
 after(() => {
@@ -146,10 +138,6 @@ after(() => {
 });
 
 // --- run-hook.ts: the contract every adapter shares ---------------------------
-
-test("run-hook: the runner is the same file in every plugin that has one", () => {
-  assert.equal(readFileSync(GUARD_RUN_HOOK, "utf8"), readFileSync(RUN_HOOK, "utf8"));
-});
 
 test("run-hook: only exit 2 denies", async () => {
   const cwd = tmp("pi-rh-");
@@ -259,30 +247,15 @@ test("run-hook: timeouts come from each plugin's hooks.json", () => {
     "sweep-skill-receipts.py": 10,
   };
   for (const [script, secs] of Object.entries(expected)) assert.equal(hook.timeoutFor(script), secs, script);
-  assert.equal(guardHook.timeoutFor("_block-main-commits.py"), 5);
   assert.equal(hook.timeoutFor("not-in-hooks-json.py"), hook.DEFAULT_TIMEOUT_S);
 });
 
 test("run-hook: withNotes keeps the result's structuredContent", () => {
   const structured = { url: "https://example.test/pull/7", number: 7 };
-  for (const h of [hook, guardHook]) {
-    const patch = h.withNotes({ content: [{ type: "text", text: "ok" }], structuredContent: structured }, ["n"]);
-    assert.deepEqual(patch.structuredContent, structured);
-    assert.equal(resultText(patch), "ok\n[sharpen] n");
-    assert.equal("structuredContent" in h.withNotes({ content: [] }, ["n"]), false);
-  }
-});
-
-test("run-hook: the guardrails copy keeps the same contract", async () => {
-  const cwd = tmp("pi-rh-");
-  const run = (body, ms) =>
-    withFakePython(body, () => guardHook.runHook("_block-main-commits.py", {}, cwd, ms));
-  const deny = await run("echo nope >&2; exit 2");
-  assert.equal(deny.denied, true);
-  assert.equal(guardHook.denyReason(deny), "nope");
-  assert.equal((await run("exit 1")).failure, "exit 1");
-  assert.equal((await run("exec sleep 30", 300)).failure, "timed out after 0.3s");
-  assert.equal((await guardHook.runHook("no-such-hook.py", {}, cwd)).failure, "script not found");
+  const patch = hook.withNotes({ content: [{ type: "text", text: "ok" }], structuredContent: structured }, ["n"]);
+  assert.deepEqual(patch.structuredContent, structured);
+  assert.equal(resultText(patch), "ok\n[sharpen] n");
+  assert.equal("structuredContent" in hook.withNotes({ content: [] }, ["n"]), false);
 });
 
 test("run-hook: a script that exits without reading its payload still gives its verdict", async () => {
@@ -294,11 +267,9 @@ test("run-hook: a script that exits without reading its payload still gives its 
   try {
     // Bigger than a pipe buffer, so the write hits a closed stdin (EPIPE).
     const big = { blob: "x".repeat(4 << 20) };
-    for (const h of [hook, guardHook]) {
-      const r = await h.runHook(h === hook ? "enforce-sdlc-gates.py" : "_block-main-commits.py", big, cwd);
-      assert.equal(r.denied, false);
-      assert.equal(r.failure, undefined);
-    }
+    const r = await hook.runHook("enforce-sdlc-gates.py", big, cwd);
+    assert.equal(r.denied, false);
+    assert.equal(r.failure, undefined);
   } finally {
     process.env.PATH = path;
   }
@@ -503,48 +474,4 @@ test("sdlc: non-commit bash results never spawn the auto-init hook", async () =>
   const c = ctx(makeRepo("feature/g"));
   assert.equal(await sdlc.handlers.get("tool_result")({ ...bash("ls -la"), isError: false }, c), undefined);
   assert.equal(c.notes.length, 0);
-});
-
-// --- guardrails-hooks.ts ----------------------------------------------------
-
-test("guardrails: registers tool_call and tool_result, and exports its own plugin root", () => {
-  assert.deepEqual([...guard.handlers.keys()], ["tool_call", "tool_result"]);
-  assert.equal(process.env.GUARDRAILS_PLUGIN_ROOT, join(ROOT, "plugins", "sdlc-guardrails"));
-});
-
-test("guardrails: commit on a protected default branch is blocked when headless", async () => {
-  const repo = makeRepo(null);
-  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
-  const r = await guard.handlers.get("tool_call")(bash(`git -C ${repo} commit -m wip`), ctx(repo));
-  assert.equal(r?.block, true, "expected the protected-branch guard to deny");
-  assert.equal(r?.terminate, true);
-});
-
-test("guardrails: commit on a feature branch is allowed", async () => {
-  const repo = makeRepo("feature/h");
-  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
-  const r = await guard.handlers.get("tool_call")(bash(`git -C ${repo} commit -m wip`), ctx(repo));
-  assert.equal(r, undefined);
-});
-
-test("guardrails: commit on an unprotected default branch is allowed", async () => {
-  const repo = makeRepo(null);
-  const r = await guard.handlers.get("tool_call")(bash(`git -C ${repo} commit -m wip`), ctx(repo));
-  assert.equal(r, undefined);
-});
-
-test("guardrails: a guard that can't run lets the commit through, and says so", async () => {
-  const repo = makeRepo(null);
-  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
-  const c = ctx(repo);
-  const r = await withoutPython(() =>
-    guard.handlers.get("tool_call")(bash(`git -C ${repo} commit -m wip`, "t11"), c),
-  );
-  assert.equal(r, undefined);
-  assert.match(c.notes[0]?.msg ?? "", /_block-main-commits\.py could not run .* not checked/);
-  const patch = await guard.handlers.get("tool_result")(
-    { toolName: "bash", toolCallId: "t11", input: {}, content: [{ type: "text", text: "ok" }] },
-    c,
-  );
-  assert.match(resultText(patch), /\[sharpen\] _block-main-commits\.py could not run/);
 });

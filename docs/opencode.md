@@ -11,7 +11,6 @@ extensions:
 |---|---|---|
 | sdlc | `plugins/sdlc/opencode/sdlc.ts` | The hook layer (below), sdlc's skills and `/sdlc:*` commands |
 | grumpy | `plugins/grumpy/opencode/grumpy.ts` | grumpy's skills and `/grumpy:*` commands, `GRUMPY_PLUGIN_ROOT` |
-| sdlc-guardrails | `plugins/sdlc-guardrails/opencode/guardrails.ts` | The main-branch guard, the `guard` skill and `/sdlc-guardrails:guard` |
 
 As on pi, these files contain no gate logic. They turn OpenCode events into
 the Claude hook payloads that the stdlib `scripts/*.py` read on stdin, and
@@ -35,9 +34,8 @@ gets sharpen. Other targets and options:
 |---|---|
 | `--project DIR` | Write `DIR/opencode.json` instead, to commit with the repo |
 | `--config PATH` | Write any other file |
-| `--guardrails` | Also add sdlc-guardrails, the opt-in main-branch guard. A later run keeps it while the file lists it. To drop only the guard, run `--uninstall`, then install again without `--guardrails` |
 | `--uninstall` | Take every sharpen entry out |
-| `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1. When the file lists a guard from any checkout, this checkout's sdlc-guardrails is required too, so a stale guard path fails the check, and the check says why, until the installer is rerun |
+| `--check` | Change nothing; exit 0 if the file lists this checkout's plugins and they exist, else 1. An entry from another checkout, or for the removed sdlc-guardrails plugin, fails the check until the installer is rerun |
 
 Any mode exits 2 when the file can't be read as plain JSON or can't be written, and says what to do by hand: the entries to add, to look for (`--check`), or which entries to remove (`--uninstall`).
 
@@ -104,7 +102,7 @@ session has no user to show them to, so the sdlc plugin appends them to the
 bash tool's output, prefixed `[sharpen]`, where the model reads them.
 
 **Plugin roots.** Each plugin sets its own variable (`SDLC_PLUGIN_ROOT`,
-`GRUMPY_PLUGIN_ROOT`, `GUARDRAILS_PLUGIN_ROOT`) through OpenCode's `shell.env`
+`GRUMPY_PLUGIN_ROOT`) through OpenCode's `shell.env`
 hook, which reaches every shell the bash tool starts. The sdlc plugin also
 sets `SHARPEN_HOST=opencode`. None sets the shared `CLAUDE_PLUGIN_ROOT`:
 OpenCode runs every plugin in one process, so one shared value would be wrong
@@ -126,7 +124,7 @@ pi. `.sharpen/models.yaml` has no effect there.
 
 These were checked live on 2026-12-03. OpenCode 1.19.6 was installed from npm
 and pointed at a local mock OpenAI-compatible server that scripted the model's
-tool calls. In a throwaway repo, with the three plugins listed in
+tool calls. In a throwaway repo, with sharpen's plugins listed in
 `opencode.json`:
 
 - The bash tool saw `SDLC_PLUGIN_ROOT`, `GRUMPY_PLUGIN_ROOT` and
@@ -183,7 +181,7 @@ Open-Inspect's `.openinspect/setup.sh`):
 ```sh
 # Pin a release: Inspect rebuilds images on a schedule, and an unpinned clone
 # would change the gate rules under a running team. Each plugin version is
-# tagged <plugin>-v<version>; all three plugins come from the one checkout.
+# tagged <plugin>-v<version>; both plugins come from the one checkout.
 git clone https://github.com/buritica/sharpen /opt/sharpen
 git -C /opt/sharpen checkout sdlc-v4.30.0
 python3 /opt/sharpen/plugins/sdlc/scripts/install-opencode.py

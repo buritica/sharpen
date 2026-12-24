@@ -60,7 +60,7 @@ limit. The gate is not an adversarial control (docs/portable-core.md,
 not someone hiding a command from it. Don't grow this module chasing
 adversarial evasions.
 
-## Newlines and heredocs (deliberate, and different from sdlc-guardrails)
+## Newlines and heredocs (deliberate)
 
 Newlines ARE command separators here: `foo\ngh pr create` is two commands and
 the second must be seen. Heredoc bodies are the reason that's normally unsafe —
@@ -72,11 +72,7 @@ in
 
 the body is argument data, not commands. `_strip_heredocs` removes those bodies
 before anything is split, so the body can't produce segments *and* real
-newline-separated commands are still seen. The sibling hook
-`sdlc-guardrails/hooks/_block-main-commits.py` makes the opposite trade (no
-newline split, no heredoc machinery) and documents why at its own `_SHELL_SEP`;
-it cannot import this module — separate plugins, and cross-plugin
-`$CLAUDE_PLUGIN_ROOT`-relative paths don't resolve.
+newline-separated commands are still seen.
 
 ## Failure posture
 

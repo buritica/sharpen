@@ -7,6 +7,37 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.37.0 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`
+
+A repo keeps the managed block it was initialized with, so a rule added since never reaches
+it: rootstock's block was rendered by 4.13, and mycel and dian-tax-rag have none
+(sharpen#111). `record-gate.py --init` and `--status`, and the arming message on a branch's
+first commit, now print one line for each of these. None of them fails a gate:
+
+- `NOTE managed block rendered by sdlc 4.13.0; template changed in 4.14, ... Run
+  /sdlc:init --refresh.` when a template change landed after the block's stamp.
+- `NOTE repo docs rules found: AGENTS.md "Docs discipline" (not referenced from the managed
+  block)` when the repo has a docs-rules heading (docs, documentation, release notes or a
+  changelog, outside the markers) that the block doesn't point at, and `NOTE managed block
+  points at docs rules no longer found: ...` when a heading the pointer names is gone.
+- `WARN no sdlc managed block in AGENTS.md or CLAUDE.md; gates run with generic rules only.
+  Run /sdlc:init.`
+
+`/sdlc:init --refresh` (`agents_md.py --root . --refresh`) re-renders only the existing
+block, from the facts it already states, and touches nothing outside the markers; a second
+run prints `unchanged`. It refuses a block a newer sdlc rendered, and `agents_md.py --check`
+calls that block `newer` rather than stale: update sdlc on that machine instead. The block now gets a `### Docs` section with a
+`- rules: AGENTS.md "Docs discipline"` pointer when the repo has docs rules. sdlc writes it
+from the root AGENTS.md and CLAUDE.md headings and rewrites it on every init or refresh, so
+a hand-added entry for another file does not last. grumpy's docs surface (2.29) reads it,
+and `docs_check.py` names it when it fails. A repo with no docs rules and no declared changelog renders exactly as
+before.
+
+To pick this up in a repo: run `/sdlc:init --refresh` where a block exists, or `/sdlc:init`
+where none does. Update sdlc everywhere a repo is initialized: an older sdlc's `/sdlc:init`
+re-renders the block without the pointer and with its own stamp, and 4.37 then asks for a
+refresh again.
+
 ## 4.36.0 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying
 
 A docs-only diff still uses the `tiny` cycle (tests, lint and typecheck vacuous), but the

@@ -242,7 +242,6 @@ def check_skills(plugin_dir, name):
 PLUGIN_ROOT_PREFIX = {
     "sdlc": "SDLC",
     "grumpy": "GRUMPY",
-    "sdlc-guardrails": "GUARDRAILS",
 }
 SHARED_ROOT_REF = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\b\}?")
 # Underscores and digits allowed: a plugin named `foo-bar` has the prefix
@@ -708,8 +707,7 @@ def check_pi_manifests(plugin_dir, name, version):
         the two-place bump — now three)
       - every pi.skills entry resolves to a dir/file that pi will actually
         load as a skill, and every pi.extensions entry resolves to a file
-      - every extension's referenced hook script (scripts/*.py for sdlc,
-        hooks/_block-main-commits.py for guardrails) exists
+      - every extension's referenced hook script (scripts/*.py) exists
     Errors are hard failures, matching the Claude-side checks above."""
     pj_path = os.path.join(plugin_dir, "package.json")
     pj = load_json(pj_path)
