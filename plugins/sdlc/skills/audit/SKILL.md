@@ -267,9 +267,10 @@ silent no-op.
 
 **P9-B: Main-branch protection posture** — report (don't grade) whether the
 local default-branch guard is on (`git config --bool sharpen.protectDefaultBranch`
-prints `true`, and `install-pre-push.py --check` in sdlc's `scripts/` finds the
-pre-push hook that enforces it) and whether a pre-commit main-guard is present.
-Surface the advisory-vs-enforced state so it's never invisible.
+prints `true`, and `python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/install-pre-push.py" --check`
+finds the pre-push hook that enforces it; under `core.hooksPath` read that hook
+instead) and whether a pre-commit main-guard is present. Surface the
+advisory-vs-enforced state so it's never invisible.
 
 ## 4. Build the findings table
 

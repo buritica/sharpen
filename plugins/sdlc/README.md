@@ -140,6 +140,7 @@ The `scripts/` are stdlib python (`gate_store.py`, `gate_receipts.py`, `gate_con
 - `sweep-skill-receipts.py` (Stop; pi `agent_end`; OpenCode `session.idle`) — at the end of each turn, records every skill gate whose grumpy receipt is already on disk and names the branch's HEAD or an ancestor of it (a later fix may have committed). It says so when the store can't be read. Never blocks, never touches a legacy cycle.
 - `auto-init-gate-cycle.py` (PostToolUse Bash) — starts a gate cycle on the first `git commit` to a non-default branch, which is what makes enforcement opt-out rather than opt-in. Defaults to `small-medium`, auto-downgraded to `tiny` when every file changed since `main`/`master` confidently matches a docs/text/asset allowlist (conservative by construction — an unrecognized extension or an undeterminable diff keeps `small-medium`). It announces the arming (exit 2 — visible, non-blocking; the commit already ran), because for anyone who never runs `/sdlc:gate` that is the only notice of which tier landed and how to widen or narrow it. A commit that leaves the branch with *no* cycle says so the same way; genuinely routine outcomes stay quiet.
 
+- `default_branch.py` — the default-branch guard's setting and the branches it covers, shared by the next two.
 - `pre-push.py` (git pre-push, installed by `install-pre-push.py`) — the host-agnostic floor: for each branch pushed, the same missing/stale check the PR hook runs, so a PR opened by a script, an alias, another tool or the web UI after a push still meets it. Warns by default; `git config sharpen.prePush block` makes it refuse the push (one-shot escape: `SDLC_ALLOW_PUSH=1 git push`), `off` silences it. Even in block mode it lets the push through, with a message, when the gate store is unreadable or the script itself fails: a push hook must never wedge a push, and the PR hook still fails closed on the same store. A `git push origin HEAD` resolves to the checked-out branch. It reaches an instructions-only host only where the sdlc scripts are installed on the machine and the shim is in the repo (for example by a Claude Code, Codex, pi or OpenCode session); `npx skills add` ships no scripts. `install-pre-push.py` writes a path-free shim to the repo's common hooks dir (all worktrees), atomically, and records the scripts dir in `git config sharpen.sdlcScripts`; every `/sdlc:gate` run and every auto-armed cycle run it, so the path refreshes after a plugin update. The shim fails open when `python3` isn't on the hook's PATH. It never overwrites another hook: when husky or `core.hooksPath` own the hooks it prints a chain line (safe under `sh -e`, and a no-op on machines without sdlc), and when lefthook does it prints a `lefthook.yml` command with `use_stdin: true`, since lefthook regenerates its hook files and passes stdin only when asked. With `sharpen.protectDefaultBranch` it also refuses pushes to the default branch ([below](#protecting-the-default-branch)).
 - `install-opencode.py` (run by hand or by a sandbox setup step, not a hook) — writes the absolute paths of this checkout's OpenCode plugin files into an `opencode.json`: the user's global one by default, `--project DIR` for a repo's, `--config PATH` for any other. It keeps every other key and plugin entry, replaces entries from another sharpen checkout, drops one for the removed sdlc-guardrails, `--check` verifies without writing, `--uninstall` removes every sharpen entry, and it never rewrites a file that isn't plain JSON (exit 2, saying what to add, look for or remove by hand). See [`docs/opencode.md`](../../docs/opencode.md).
 
@@ -309,8 +310,10 @@ python3 <sdlc>/scripts/install-pre-push.py --protect on    # or off
 That sets `git config sharpen.protectDefaultBranch true` and installs sdlc's git pre-push
 hook, which then refuses any push that updates or deletes the remote's default branch. It
 is a git hook, so it holds for every agent and for you in a terminal, and it covers a plain
-`git push`, `git push origin HEAD` and linked worktrees. The branch name comes from the
-remote's recorded HEAD, or `main` and `master` when there is none. The first push to an
+`git push`, `git push origin HEAD` and linked worktrees. It covers `main`,
+`master` and the default branch this clone recorded for the remote, and the installer names
+them. A clone made with `git remote add` may have none recorded, and a rename on the remote
+leaves it stale: `git remote set-head origin -a` fixes both. The first push to an
 empty remote is allowed, and commits on the default branch are not stopped, only the push.
 
 - One push anyway: `SDLC_ALLOW_PUSH=1 git push`.
@@ -318,7 +321,8 @@ empty remote is allowed, and commits on the default branch are not stopped, only
   A repo gets the hook when a gate cycle starts, on `/sdlc:gate`, or from the command above.
 - Hooks managed elsewhere (husky, lefthook, `core.hooksPath`): the installer prints the line
   to add, and nothing is enforced until you add it.
-- `install-pre-push.py --check` says whether protection is on and the hook is installed.
+- `install-pre-push.py --check` says whether protection is on, which branches it covers and
+  whether the hook is installed (under `core.hooksPath` it can't tell, and says so).
 
 It is a local guard, per clone. A required check or ruleset on the host is what protects
 the branch for everyone.

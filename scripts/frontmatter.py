@@ -8,9 +8,9 @@ anything else rather than silently guessing at a shape it wasn't built for.
 
 Shapes handled:
   - `key: "quoted string"` — single-line quoted scalar.
-  - `key: bareword` — single-line unquoted scalar (e.g. guard.md's
-    `name: guard`, `model: haiku`, and `allowed-tools: Bash(python3:*)` —
-    a bare Claude Code tool-matcher pattern, not an array).
+  - `key: bareword` — single-line unquoted scalar (e.g.
+    `model: haiku`, or `allowed-tools: Bash(python3:*)` — a bare Claude Code
+    tool-matcher pattern, not an array).
   - `key:` followed by indented continuation lines, joined with spaces — a
     YAML "folded" multi-line scalar (most grumpy commands' `description:`).
   - `key: ["a", "b"]` — a single-line JSON-style array.

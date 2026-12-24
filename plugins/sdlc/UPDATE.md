@@ -18,7 +18,8 @@ python3 <sdlc>/scripts/install-pre-push.py --protect on    # in the repo; `off` 
 ```
 
 This sets `git config sharpen.protectDefaultBranch` and installs the hook, which refuses a
-push that updates or deletes the remote's default branch, from any agent or terminal.
+push that updates or deletes `main`, `master` or the remote's recorded default branch, from
+any agent or terminal.
 `SDLC_ALLOW_PUSH=1 git push` lets one through. Details, and what to do under husky, lefthook
 or `core.hooksPath`: [README](README.md#protecting-the-default-branch).
 

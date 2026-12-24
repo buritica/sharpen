@@ -71,10 +71,9 @@ That is a trade-off, not a free win. One bug that makes
 `enforce-sdlc-gates.py` throw on every call turns PR gating off on every host
 at once, and the not-checked notice is the only trace of it: a headless model
 can read past it and open the PR anyway. The git pre-push hook does not close
-that gap by default. It warns about a pushed branch with missing or stale
-gates, and refuses the push only with `git config sharpen.prePush block`, and
-a push is not a PR in any case. Where an ungated PR matters more than a stuck
-shell, set `sharpen.prePush block`.
+that gap by default. It warns about a pushed branch with missing or stale gates, and
+refuses it for them only with `git config sharpen.prePush block`, and a push is
+not a PR in any case. Where an ungated PR matters more than a stuck shell, set `sharpen.prePush block`.
 
 | Host | Deny | Can't run | Timeout | Where the notice goes |
 |---|---|---|---|---|
@@ -127,7 +126,7 @@ hook), so run `record-gate.py --init small-medium` before the pass, or
 edit code), it sees only the diff and the changed files, and with OpenAI the
 code leaves the machine. Nothing blocks a PR on this path: the git pre-push
 hook, when installed, warns about a pushed branch with missing or stale gates
-and refuses the push only with `git config sharpen.prePush block`. See
+and refuses it for them only with `git config sharpen.prePush block`. See
 grumpy's README, "No agent installed".
 
 ## Which host is running

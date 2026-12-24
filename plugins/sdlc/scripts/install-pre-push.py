@@ -44,6 +44,8 @@ import subprocess
 import sys
 import tempfile
 
+import default_branch as db
+
 MARKER = "# sdlc pre-push shim"
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 
@@ -57,9 +59,6 @@ fi
 echo "[sdlc] pre-push: sdlc scripts not found (sharpen.sdlcScripts=$dir); not checked. Run the sdlc plugin's scripts/install-pre-push.py, or /sdlc:gate, which runs it, to refresh." >&2
 exit 0
 """
-
-
-PROTECT_KEY = "sharpen.protectDefaultBranch"
 
 
 def git(root, *args, check=True):
@@ -145,20 +144,27 @@ def _read(path):
         return f.read()
 
 
-def protected(root):
-    return git(root, "config", "--bool", "--get", PROTECT_KEY, check=False) == "true"
-
-
-def protect_line(root, status):
-    """What `--protect` left in force, given how the hook install went."""
-    if not protected(root):
-        return "default branch: not protected"
-    if status == "elsewhere":
-        return (
-            "default branch: protection is set but not enforced until the "
-            "pre-push hook above runs sdlc's check"
+def protect_line(root, status=None):
+    """The default-branch guard's state. `status` is what `install` returned;
+    None (for --check) leaves the hook's own line to say if it is in force."""
+    try:
+        on = db.protected(root)
+    except ValueError as e:
+        return f"default branch: protection off ({e})"
+    if not on:
+        return "default branch: protection off"
+    line = f"default branch: protection on; covers {', '.join(db.names(cwd=root))}"
+    if db.recorded("origin", root) is None:
+        line += (
+            "\n  origin's default branch isn't recorded in this clone. If it is "
+            "none of these, run: git remote set-head origin -a"
         )
-    return "default branch: protected; pushes to it are refused"
+    if status == "elsewhere":
+        line += (
+            "\n  not enforced unless the pre-push hook named above runs that "
+            "check; this script can't tell whether it does"
+        )
+    return line
 
 
 def install(root=".", mode=None):
@@ -199,17 +205,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=".")
     ap.add_argument("--mode", choices=("warn", "block", "off"))
-    ap.add_argument(
+    one = ap.add_mutually_exclusive_group()
+    one.add_argument(
         "--protect",
         choices=("on", "off"),
         help="refuse pushes to the default branch; also installs the hook",
     )
-    ap.add_argument("--check", action="store_true")
+    one.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
 
     if a.check:
-        print(f"default branch: protection {'on' if protected(a.root) else 'off'}")
         common = common_dir(a.root)
+        print(protect_line(a.root))
         hooks_path = git(a.root, "config", "--get", "core.hooksPath", check=False)
         content = _read(os.path.join(common, "hooks", "pre-push"))
         if hooks_path:
@@ -232,7 +239,7 @@ def main(argv=None):
     print(message)
     if a.protect:
         value = "true" if a.protect == "on" else "false"
-        git(a.root, "config", PROTECT_KEY, value)
+        git(a.root, "config", db.KEY, value)
         print(protect_line(a.root, status))
     return 0
 

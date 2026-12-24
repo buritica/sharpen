@@ -170,6 +170,12 @@ class AllowTest(GuardRepo):
         self.git("remote", "add", "fresh", empty)
         self.assertPushed(self.push("fresh", "main"))
 
+    def test_moving_a_local_branch_is_not_a_push_to_the_remote(self):
+        self.protect()
+        self.git("checkout", "-q", "-b", "feature/x")
+        self.commit()
+        self.assertPushed(self.push(".", "HEAD:main"))
+
     def test_protect_off(self):
         self.protect()
         self.assertEqual(self.install("--protect", "off").returncode, 0)
@@ -188,20 +194,38 @@ class AllowTest(GuardRepo):
 class DefaultNameTest(GuardRepo):
     DEFAULT = "trunk"
 
-    def test_the_remotes_own_default_branch_is_the_protected_one(self):
-        self.protect()
-        self.commit()
-        self.assertRefused(self.push("origin", "trunk"))
-        self.git("branch", "main")
-        self.assertPushed(self.push("origin", "main"))
-
-    def test_without_a_remote_head_main_and_master_are_protected(self):
+    def test_the_recorded_default_and_the_common_names_are_covered(self):
         self.git("push", "-q", "origin", "trunk:main", "trunk:master")
+        self.assertIn("covers main, master, trunk", self.protect().stdout)
+        self.commit()
+        for branch in ("trunk", "main", "master"):
+            with self.subTest(branch=branch):
+                self.assertRefused(self.push("origin", f"HEAD:{branch}"))
+
+    def test_an_unrecorded_default_is_not_claimed_and_set_head_covers_it(self):
+        self.git("push", "-q", "origin", "trunk:main")
         self.git("remote", "set-head", "origin", "--delete")
-        self.protect()
+        out = self.protect().stdout
+        self.assertNotIn("trunk", out)
+        self.assertIn("git remote set-head origin -a", out)
         self.commit()
         self.assertRefused(self.push("origin", "HEAD:main"))
-        self.assertRefused(self.push("origin", "HEAD:master"))
+        # What the installer warned about, then its advice taken.
+        self.assertPushed(self.push("origin", "trunk"))
+        self.git("remote", "set-head", "origin", "-a")
+        self.commit()
+        self.assertRefused(self.push("origin", "trunk"))
+
+    def test_another_remotes_own_recorded_default(self):
+        fork = os.path.join(self.tmp, "fork.git")
+        self.git_in(self.tmp, "init", "-q", "--bare", "-b", "develop", fork)
+        self.git("remote", "add", "fork", fork)
+        self.git("push", "-q", "fork", "trunk:develop")
+        self.git("remote", "set-head", "fork", "develop")
+        self.protect()
+        self.commit()
+        self.assertRefused(self.push("fork", "HEAD:develop"))
+        self.assertPushed(self.push("origin", "HEAD:develop"))
 
 
 class InstallTest(GuardRepo):
@@ -210,7 +234,8 @@ class InstallTest(GuardRepo):
         self.assertFalse(os.path.exists(hook))
         r = self.protect()
         self.assertTrue(os.access(hook, os.X_OK))
-        self.assertIn("refused", r.stdout)
+        self.assertIn("protection on; covers main, master", r.stdout)
+        self.assertNotIn("not enforced", r.stdout)
 
     def test_a_global_setting_covers_a_repo_that_has_the_hook(self):
         self.assertEqual(self.install().returncode, 0)
@@ -224,7 +249,6 @@ class InstallTest(GuardRepo):
         self.git("config", "core.hooksPath", ".githooks")
         r = self.protect()
         self.assertIn("not enforced", r.stdout)
-        self.assertNotIn("are refused", r.stdout)
         # The printed line, once added, enforces it.
         line = next(ln for ln in r.stdout.splitlines() if "sharpen.sdlcScripts" in ln)
         path = os.path.join(hooks, "pre-push")
@@ -239,6 +263,25 @@ class InstallTest(GuardRepo):
         self.assertIn("default branch: protection off", self.install("--check").stdout)
         self.protect()
         self.assertIn("default branch: protection on", self.install("--check").stdout)
+        self.git("config", "sharpen.protectDefaultBranch", "enabled")
+        out = self.install("--check").stdout
+        self.assertIn("protection off (sharpen.protectDefaultBranch is not", out)
+
+    def test_check_refuses_to_be_combined_with_protect(self):
+        self.protect()
+        self.assertEqual(self.install("--check", "--protect", "off").returncode, 2)
+        self.commit()
+        self.assertRefused(self.push())
+
+    def test_check_outside_a_repo_claims_nothing(self):
+        r = subprocess.run(
+            [sys.executable, INSTALL, "--root", self.tmp, "--check"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
 
 
 if __name__ == "__main__":

@@ -589,7 +589,7 @@ class PiManifestTest(unittest.TestCase):
         )
 
     def test_extension_referencing_missing_script_is_an_error(self):
-        # The real extensions pass bare filenames to runHook/runGuard (not
+        # The real extensions pass bare filenames to runHook (not
         # `scripts/...` paths), so the checker must catch a bare reference to
         # a script that doesn't exist anywhere.
         spec = {"pi": {"extensions": ["./extensions/hooks.ts"]}}

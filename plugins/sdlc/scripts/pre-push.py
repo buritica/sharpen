@@ -13,7 +13,7 @@ same thing the PR hook checks, for each branch being pushed: every gate the
 cycle requires is recorded, and the review gates are not stale for the commit
 being pushed (gate_receipts.stale_skill_gates, the same rule enforce uses).
 
-It warns by default and blocks only when asked, because a cycle arms on a
+For unfinished gates it warns by default and blocks only when asked, because a cycle arms on a
 branch's first commit and the gates finish at the end: a blocking default would
 stop nearly every mid-work push. Mode, from `git config sharpen.prePush`:
 
@@ -27,11 +27,12 @@ escape hatch, not `--no-verify`, which /sdlc:ship forbids.
 Separately, and off by default, `git config sharpen.protectDefaultBranch true`
 makes this refuse a push that updates or deletes the remote's default branch,
 whatever the mode and whether or not a cycle exists: work committed on the
-default branch never arms a cycle, so nothing else here would see it. `install-pre-push.py
---protect on` sets it and installs this hook. git names the exact refs being
+default branch never arms a cycle, so nothing else here would see it.
+`install-pre-push.py --protect on` sets it and installs this hook. It covers
+main, master and the default this clone recorded for the remote (default_branch.py). git names the exact refs being
 pushed, so `git push`, `git push origin HEAD` and a linked worktree are all
 covered, on every host and for a person at a terminal. Creating the branch on
-an empty remote is allowed.
+an empty remote is allowed, and SDLC_ALLOW_PUSH=1 lets one push through.
 
 Opt-in like the PR gate: a branch with no cycle is not checked. Failures in
 this script fail open with a message, so a broken hook never wedges a push.
@@ -41,19 +42,20 @@ deliberate, and unlike enforce-sdlc-gates.py, which fails closed on the same
 store; the PR hook is still the gate where a tool hook can see the PR.
 
 Installed by install-pre-push.py as a shim in the repo's common hooks dir.
-Pure stdlib. @fires-on git pre-push, @blocking (block mode only)
+Pure stdlib. @fires-on git pre-push, @blocking (block mode, or
+a push to a protected default branch)
 """
 
 import os
 import subprocess
 import sys
 
+import default_branch as db
 import gate_base as gb
 import gate_receipts as rc
 import gate_store as gs
 
 MODES = ("warn", "block", "off")
-PROTECT_KEY = "sharpen.protectDefaultBranch"
 
 
 def mode(cwd=None):
@@ -64,38 +66,13 @@ def mode(cwd=None):
     return value if value in MODES else "warn"
 
 
-def protects_default(cwd=None):
-    """Whether this repo opted in to refusing default-branch pushes. An unset
-    key is False; a value git can't read as a boolean raises ValueError."""
-    try:
-        return gs._git("config", "--bool", "--get", PROTECT_KEY, cwd=cwd) == "true"
-    except subprocess.CalledProcessError as e:
-        if e.returncode == 1:  # not set
-            return False
-        raise ValueError(f"{PROTECT_KEY} is not true or false") from e
-
-
-def default_branches(remote, cwd=None):
-    """Names of the default branch on the remote being pushed to: its recorded
-    HEAD, else origin's (a push by URL has no remote name), else both common
-    names."""
-    for name in (remote or "origin", "origin"):
-        prefix = f"refs/remotes/{name}/"
-        try:
-            ref = gs._git("symbolic-ref", "-q", prefix + "HEAD", cwd=cwd)
-        except (OSError, subprocess.CalledProcessError):
-            continue
-        if ref.startswith(prefix):
-            return (ref[len(prefix) :],)
-    return ("main", "master")
-
-
 def protected_push(lines, remote=None, cwd=None):
-    """The default branch this push would update or delete, or None. A zero
-    remote sha means the branch doesn't exist there yet: the first push."""
-    if not protects_default(cwd):
+    """The protected branch this push would update or delete, or None. A zero
+    remote sha means the branch doesn't exist there yet: the first push. A
+    push to `.` moves a local branch and reaches no remote."""
+    if remote == "." or not db.protected(cwd):
         return None
-    names = default_branches(remote, cwd)
+    names = db.names(remote, cwd)
     for line in lines:
         parts = line.split()
         if len(parts) != 4 or not parts[3].strip("0"):
@@ -108,12 +85,12 @@ def protected_push(lines, remote=None, cwd=None):
 
 def protected_message(branch):
     return (
-        f'[sdlc] pre-push: refusing to push to "{branch}", this repo\'s '
-        "protected default branch.\n"
+        f'[sdlc] pre-push: refusing to push to "{branch}", a protected '
+        "branch in this repo.\n"
         "Move the work to a feature branch and open a PR: git switch -c "
         "feature/<name>, then git push -u origin HEAD.\n"
         "To push anyway, once: SDLC_ALLOW_PUSH=1 git push. To stop protecting "
-        f"it: git config {PROTECT_KEY} false"
+        f"it: git config {db.KEY} false"
     )
 
 

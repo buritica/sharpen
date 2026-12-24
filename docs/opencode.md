@@ -217,5 +217,7 @@ Open questions that need an Inspect account to answer:
 - **PRs.** Does the agent open the PR with `gh` or a GitHub MCP tool, which
   the sdlc plugin gates, or does Inspect's control plane open it, which no
   tool hook sees? In the second case the git pre-push hook is the only check,
-  and it blocks only with `git config sharpen.prePush block`.
+  and it blocks unfinished gates only with `git config sharpen.prePush
+  block` (`sharpen.protectDefaultBranch` refuses pushes to the default branch
+  either way; see [sdlc's README](../plugins/sdlc/README.md#protecting-the-default-branch)).
 - **Version.** Which OpenCode version does Inspect run?

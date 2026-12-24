@@ -796,7 +796,7 @@ BUNDLE_TRACKS = "sdlc"
 
 def check_top_level_pi_bundle(listed=None):
     """The top-level package.json is pi's analog of marketplace.json: one
-    `pi install` pulls in all three plugins. Its skills/extensions entries
+    `pi install` pulls in both plugins. Its skills/extensions entries
     must resolve to real SKILL.md dirs / files (minus `!` exclusions), and
     its version must equal the marketplace's listed version of
     `BUNDLE_TRACKS` (when that plugin is listed)."""
