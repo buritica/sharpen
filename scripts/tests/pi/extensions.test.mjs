@@ -146,7 +146,7 @@ test("run-hook: only exit 2 denies", async () => {
   );
   assert.equal(deny.denied, true);
   assert.equal(deny.failure, undefined);
-  assert.equal(hook.denyReason(deny), "nope");
+  assert.equal(deny.stderr.trim(), "nope");
 
   const allow = await withFakePython("exit 0", () => hook.runHook("enforce-sdlc-gates.py", {}, cwd));
   assert.equal(allow.denied, false);
@@ -207,7 +207,7 @@ test("run-hook: the verdict comes from the exit, even while a child holds the pi
     assert.ok(Date.now() - started < 2000, "runHook waited for the child, not the script");
     assert.equal(r.denied, true);
     assert.equal(r.failure, undefined);
-    assert.equal(hook.denyReason(r), "denied");
+    assert.equal(r.stderr.trim(), "denied");
   } finally {
     try {
       process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");

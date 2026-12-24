@@ -290,14 +290,14 @@ def opened_pr(calls):
 
 
 def child_env():
-    """os.environ without SDLC_*/SHARPEN_*, GRUMPY_PLUGIN_ROOT,
-    GUARDRAILS_PLUGIN_ROOT and CLAUDECODE: an inherited SDLC_GATES_PATH or
+    """os.environ without SDLC_*/SHARPEN_*, GRUMPY_PLUGIN_ROOT
+    and CLAUDECODE: an inherited SDLC_GATES_PATH or
     SDLC_CROSS_REPO_ROUTES_PATH would route the throwaway repo into the
     operator's real gate store, a per-plugin root exported by a pi or OpenCode
     session would point skill text at the operator's installed plugin instead
     of the copy, CLAUDECODE=1 from a dogfooding session makes any child look
     like Claude Code, and SHARPEN_HOST mislabels."""
-    drop = ("CLAUDECODE", "GRUMPY_PLUGIN_ROOT", "GUARDRAILS_PLUGIN_ROOT")
+    drop = ("CLAUDECODE", "GRUMPY_PLUGIN_ROOT")
     return {
         k: v
         for k, v in os.environ.items()

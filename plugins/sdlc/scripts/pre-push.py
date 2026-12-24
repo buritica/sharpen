@@ -79,9 +79,7 @@ def default_branches(remote, cwd=None):
     """Names of the default branch on the remote being pushed to: its recorded
     HEAD, else origin's (a push by URL has no remote name), else both common
     names."""
-    for name in (remote, "origin"):
-        if not name:
-            continue
+    for name in (remote or "origin", "origin"):
         prefix = f"refs/remotes/{name}/"
         try:
             ref = gs._git("symbolic-ref", "-q", prefix + "HEAD", cwd=cwd)

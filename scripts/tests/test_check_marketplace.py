@@ -604,22 +604,6 @@ class PiManifestTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1, out)
         self.assertIn("ghost.py", out)
 
-    def test_extension_referencing_hooks_script_is_fine(self):
-        # A plugin may keep its scripts under hooks/, not scripts/ — a bare ref
-        # to one must resolve there, not false-error.
-        spec = {"pi": {"extensions": ["./extensions/hooks.ts"]}}
-        root = make_marketplace({"foo": spec})
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        pdir = os.path.join(root, "plugins", "foo")
-        os.makedirs(os.path.join(pdir, "extensions"))
-        os.makedirs(os.path.join(pdir, "hooks"))
-        with open(os.path.join(pdir, "extensions", "hooks.ts"), "w") as f:
-            f.write('runGuard("guard-hook.py")\n')
-        with open(os.path.join(pdir, "hooks", "guard-hook.py"), "w") as f:
-            f.write("import json\n")
-        r = run(root)
-        self.assertEqual(r.returncode, 0, r.stdout.decode())
-
 
 class PluginRootSpellingTest(unittest.TestCase):
     """check_plugin_roots: every plugin path leads with the plugin's own

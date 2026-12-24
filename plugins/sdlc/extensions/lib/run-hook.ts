@@ -116,21 +116,6 @@ export function withNotes(
     : { content, structuredContent: result.structuredContent };
 }
 
-/**
- * The reason a denying script gave: the `reason` of a JSON deny envelope on
- * stderr when that is all stderr holds, else stderr as written.
- */
-export function denyReason(r: HookResult): string {
-  const text = r.stderr.trim();
-  try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed.reason === "string") return parsed.reason;
-  } catch {
-    /* plain text */
-  }
-  return text;
-}
-
 function parseSystemMessage(stdout: string): string | undefined {
   try {
     const parsed = JSON.parse(stdout);

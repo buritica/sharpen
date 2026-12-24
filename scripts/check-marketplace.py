@@ -237,12 +237,6 @@ def check_skills(plugin_dir, name):
             err("{}: {}".format(name, message))
 
 
-# Each plugin's own root variable, exported by its pi extension. A plugin not
-# listed here gets its name upper-cased with dashes as underscores.
-PLUGIN_ROOT_PREFIX = {
-    "sdlc": "SDLC",
-    "grumpy": "GRUMPY",
-}
 SHARED_ROOT_REF = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\b\}?")
 # Underscores and digits allowed: a plugin named `foo-bar` has the prefix
 # `FOO_BAR`, which `[A-Z]+` would never capture.
@@ -250,7 +244,8 @@ OWN_ROOT_REF = re.compile(r"\$\{?([A-Z][A-Z0-9_]*)_PLUGIN_ROOT\b")
 
 
 def _root_prefix(name):
-    return PLUGIN_ROOT_PREFIX.get(name, name.upper().replace("-", "_"))
+    """A plugin's own root variable, as its pi extension exports it."""
+    return name.upper().replace("-", "_")
 
 
 def plugin_root_problems(text, name):
@@ -673,9 +668,9 @@ def _check_host_list_file(rel, text, native, frags, used):
 
 
 # Extensions shell out to hook scripts by bare filename (runHook("name.py")
-# / runGuard("name.py") / join(HOOKS_DIR, "name.py")). Match only `.py`
-# filenames that appear as quoted string literals — actual call sites — and
-# resolve them against both the `scripts/` and `hooks/` dirs below. A bare
+# / join(SCRIPTS_DIR, "name.py")). Match only `.py` filenames that appear as
+# quoted string literals — actual call sites — and resolve them against the
+# plugin's `scripts/`, the only place run-hook.ts looks. A bare
 # `.py` in prose or a backtick-wrapped comment ref is not a hook script the
 # extension runs, so it must not trip the existence check.
 PI_SCRIPT_REF = re.compile(r"['\"]([\w-]+\.py)['\"]")
@@ -762,17 +757,14 @@ def check_pi_manifests(plugin_dir, name, version):
 
 def check_adapter_script_refs(plugin_dir, name, path, label):
     """Every hook script a TS adapter (pi extension, OpenCode plugin) shells
-    out to must still exist in the plugin's scripts/ or hooks/."""
+    out to must still exist in the plugin's scripts/."""
     try:
         src = open(path, encoding="utf-8").read()
     except OSError as e:
         warn("{}: could not read {} ({})".format(name, label, e))
         return
     for ref in PI_SCRIPT_REF.findall(src):
-        if any(
-            os.path.isfile(os.path.join(plugin_dir, sub, ref))
-            for sub in ("scripts", "hooks")
-        ):
+        if os.path.isfile(os.path.join(plugin_dir, "scripts", ref)):
             continue
         err("{}: {} references missing hook script {}".format(name, label, ref))
 
