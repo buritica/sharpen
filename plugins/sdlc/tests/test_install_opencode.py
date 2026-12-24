@@ -110,6 +110,17 @@ class InstallOpencodeTest(unittest.TestCase):
                 kept = ["other"] if args else ["other", SDLC, GRUMPY]
                 self.assertEqual(self.read(path), {"plugin": kept})
 
+    def test_the_dropped_guard_and_its_old_flag_are_named(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, {"plugin": [OLD_GUARD]})
+        r = self.run_cli("--config", path, "--guardrails")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ignoring --guardrails", r.stderr)
+        self.assertIn("--protect on", r.stdout)
+        self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY]})
+        self.write(path, {})
+        self.assertNotIn("guardrails", self.run_cli("--config", path).stdout)
+
     def test_check_names_a_leftover_guardrails_entry(self):
         path = os.path.join(self.dir, "opencode.json")
         self.write(path, {"plugin": [SDLC, GRUMPY, OLD_GUARD]})
@@ -122,11 +133,12 @@ class InstallOpencodeTest(unittest.TestCase):
         self.write(path, '{\n  // a comment\n  "plugin": []\n}\n')
         install = self.run_cli("--config", path)
         self.assertEqual(install.returncode, 2)
-        self.assertIn("Add these", install.stderr)
+        self.assertIn("add these", install.stderr)
+        self.assertIn("guardrails.ts", install.stderr)
         uninstall = self.run_cli("--config", path, "--uninstall")
         self.assertEqual(uninstall.returncode, 2)
         self.assertIn("Remove sharpen's entries", uninstall.stderr)
-        self.assertNotIn("Add these", uninstall.stderr)
+        self.assertNotIn("add these", uninstall.stderr)
         self.assertNotIn(json.dumps(SDLC), uninstall.stderr)
         check = self.run_cli("--config", path, "--check")
         self.assertEqual(check.returncode, 2)

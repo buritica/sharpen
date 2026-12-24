@@ -47,9 +47,8 @@ Claude shows an interactive modal when a `PreToolUse` hook denies a tool, and
 only a human can override. pi replicates this with `ctx.ui.confirm`:
 
 - **TUI mode**: the denial reason is shown in a confirmation dialog with an
-  explicit human "proceed anyway" override. This is the pi analog of the
-  `SDLC_ALLOW_MAIN=1` escape hatch surfacing as a prompt — a human decision,
-  never a model decision.
+  explicit human "proceed anyway" override: a human decision, never a model
+  decision.
 - **Headless (print/rpc/json) mode**: there is no human to ask, so the gate
   **fails closed** — the tool call is blocked with the reason, `terminate: true`.
   The model can never self-bypass, matching the fail-closed posture the scripts

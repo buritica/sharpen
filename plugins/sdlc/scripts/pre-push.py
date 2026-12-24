@@ -13,9 +13,9 @@ same thing the PR hook checks, for each branch being pushed: every gate the
 cycle requires is recorded, and the review gates are not stale for the commit
 being pushed (gate_receipts.stale_skill_gates, the same rule enforce uses).
 
-For unfinished gates it warns by default and blocks only when asked, because a cycle arms on a
-branch's first commit and the gates finish at the end: a blocking default would
-stop nearly every mid-work push. Mode, from `git config sharpen.prePush`:
+For unfinished gates it warns by default and blocks only when asked, because a
+cycle arms on a branch's first commit and the gates finish at the end: a
+blocking default would stop nearly every mid-work push. Mode, from `git config sharpen.prePush`:
 
     warn   (default) print what is missing, let the push through
     block  refuse the push until the gates are done
@@ -29,10 +29,11 @@ makes this refuse a push that updates or deletes the remote's default branch,
 whatever the mode and whether or not a cycle exists: work committed on the
 default branch never arms a cycle, so nothing else here would see it.
 `install-pre-push.py --protect on` sets it and installs this hook. It covers
-main, master and the default this clone recorded for the remote (default_branch.py). git names the exact refs being
-pushed, so `git push`, `git push origin HEAD` and a linked worktree are all
-covered, on every host and for a person at a terminal. Creating the branch on
-an empty remote is allowed, and SDLC_ALLOW_PUSH=1 lets one push through.
+main, master and the default this clone recorded for the remote
+(default_branch.py). git names the exact refs being pushed, so `git push`, `git
+push origin HEAD` and a linked worktree are all covered, on every host and for
+a person at a terminal. Creating the branch on an empty remote is allowed, and
+SDLC_ALLOW_PUSH=1 lets one push through.
 
 Opt-in like the PR gate: a branch with no cycle is not checked. Failures in
 this script fail open with a message, so a broken hook never wedges a push.
@@ -67,9 +68,10 @@ def mode(cwd=None):
 
 
 def protected_push(lines, remote=None, cwd=None):
-    """The protected branch this push would update or delete, or None. A zero
-    remote sha means the branch doesn't exist there yet: the first push. A
-    push to `.` moves a local branch and reaches no remote."""
+    """(branch, whether the push deletes it) for the protected branch this push
+    would change, or None. A zero remote sha means the branch doesn't exist
+    there yet: the first push. A push to `.` moves a local branch and reaches
+    no remote."""
     if remote == "." or not db.protected(cwd):
         return None
     names = db.names(remote, cwd)
@@ -79,16 +81,40 @@ def protected_push(lines, remote=None, cwd=None):
             continue
         ref = parts[2]
         if ref.startswith("refs/heads/") and ref[len("refs/heads/") :] in names:
-            return ref[len("refs/heads/") :]
+            return ref[len("refs/heads/") :], not parts[1].strip("0")
     return None
 
 
-def protected_message(branch):
+def unrecorded_note(lines, remote=None, cwd=None):
+    """What to say when protection is on, this push changes a branch the remote
+    already has, and this clone never recorded which one is the default, so the
+    guard can't tell whether that was it. "" otherwise."""
+    if remote == "." or not db.protected(cwd):
+        return ""
+    if db.recorded(remote or "origin", cwd) or db.recorded("origin", cwd):
+        return ""
+    refs = [p[2] for p in map(str.split, lines) if len(p) == 4 and p[3].strip("0")]
+    branches = [r[len("refs/heads/") :] for r in refs if r.startswith("refs/heads/")]
+    if not branches:
+        return ""
     return (
-        f'[sdlc] pre-push: refusing to push to "{branch}", a protected '
-        "branch in this repo.\n"
-        "Move the work to a feature branch and open a PR: git switch -c "
+        f"[sdlc] pre-push: can't tell whether {', '.join(branches)} is the remote's "
+        "default branch, so it was not protected. Record the default once: git "
+        "remote set-head <remote> -a\n"
+    )
+
+
+def protected_message(branch, deletes=False):
+    what = f'to delete "{branch}"' if deletes else f'to push to "{branch}"'
+    advice = (
+        ""
+        if deletes
+        else "Move the work to a feature branch and open a PR: git switch -c "
         "feature/<name>, then git push -u origin HEAD.\n"
+    )
+    return (
+        f"[sdlc] pre-push: refusing {what}, a protected branch in this repo.\n"
+        f"{advice}"
         "To push anyway, once: SDLC_ALLOW_PUSH=1 git push. To stop protecting "
         f"it: git config {db.KEY} false"
     )
@@ -183,17 +209,30 @@ def check(lines, cwd=None):
 
 
 def main():
-    lines = sys.stdin.read().splitlines()
+    # Bytes, decoded leniently: a ref name that isn't UTF-8 must not crash the
+    # hook, which would refuse the push.
+    lines = sys.stdin.buffer.read().decode("utf-8", "replace").splitlines()
     remote = sys.argv[1] if len(sys.argv) > 1 else None
     # Its own try, before the gate check: a gate store that can't be read, or
     # sharpen.prePush off, must not turn the default-branch guard off.
     try:
-        branch = protected_push(lines, remote)
-        if branch and os.environ.get("SDLC_ALLOW_PUSH") != "1":
-            sys.stderr.write(protected_message(branch) + "\n")
+        found = protected_push(lines, remote)
+        if found and os.environ.get("SDLC_ALLOW_PUSH") != "1":
+            sys.stderr.write(protected_message(*found) + "\n")
             return 1
+        if found:
+            # Said every time, so a variable exported for good is noticed.
+            sys.stderr.write(
+                f'[sdlc] pre-push: "{found[0]}" is protected; letting this push '
+                "through because SDLC_ALLOW_PUSH=1.\n"
+            )
+        else:
+            sys.stderr.write(unrecorded_note(lines, remote))
     except Exception as e:  # never wedge a push on our own bug
-        sys.stderr.write(f"[sdlc] pre-push: default branch not checked: {e}\n")
+        sys.stderr.write(
+            f"[sdlc] pre-push: default branch not checked, so this push "
+            f"is not guarded: {e}\n"
+        )
     try:
         code, message = check(lines)
     except gs.StoreCorruptError as e:

@@ -310,15 +310,22 @@ python3 <sdlc>/scripts/install-pre-push.py --protect on    # or off
 That sets `git config sharpen.protectDefaultBranch true` and installs sdlc's git pre-push
 hook, which then refuses any push that updates or deletes the remote's default branch. It
 is a git hook, so it holds for every agent and for you in a terminal, and it covers a plain
-`git push`, `git push origin HEAD` and linked worktrees. It covers `main`,
-`master` and the default branch this clone recorded for the remote, and the installer names
-them. A clone made with `git remote add` may have none recorded, and a rename on the remote
-leaves it stale: `git remote set-head origin -a` fixes both. The first push to an
-empty remote is allowed, and commits on the default branch are not stopped, only the push.
+`git push`, `git push origin HEAD` and linked worktrees. It
+covers `main`, `master` and the default branch this clone recorded for the remote, and the
+installer names them. A clone made with `git remote add` may have none recorded, and a rename
+on the remote leaves it stale: `git remote set-head origin -a` fixes both. The first push to
+an empty remote is allowed, and commits on the default branch are not stopped, only the push.
 
 - One push anyway: `SDLC_ALLOW_PUSH=1 git push`.
 - Every repo that has the hook: `git config --global sharpen.protectDefaultBranch true`.
   A repo gets the hook when a gate cycle starts, on `/sdlc:gate`, or from the command above.
+  A hook installed by an sdlc before 4.38 ignores the setting until one of those runs again.
+- It fails open, with a line on stderr, when `python3` is missing, the setting isn't a
+  boolean, or the sdlc version that installed the hook has been deleted. The hook's path is
+  refreshed by a gate cycle starting, `/sdlc:gate`, or an agent's commit on a protected
+  `main` or `master`; if you only use a terminal, rerun the command after updating sdlc.
+- Every agent in a repo shares that path, so update sdlc in all of them: one still before 4.38
+  points the hook at scripts that don't know the setting. `--check` then says `stale`.
 - Hooks managed elsewhere (husky, lefthook, `core.hooksPath`): the installer prints the line
   to add, and nothing is enforced until you add it.
 - `install-pre-push.py --check` says whether protection is on, which branches it covers and

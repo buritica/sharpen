@@ -24,7 +24,8 @@ reader to choose a tier; it fires at most once per branch.
 
 Everything else stays at 0 and stays quiet, because nothing was lost and
 nothing is being asked: not a commit at all, `main`/`master` (gating them is
-meaningless), detached HEAD (routine mid-rebase, and the work lands on a branch
+meaningless, though one there refreshes a protected repo's pre-push hook),
+detached HEAD (routine mid-rebase, and the work lands on a branch
 that has its own cycle), a cycle already present, and the overlay opt-out.
 
 Arming a cycle also installs (or refreshes) sdlc's git pre-push floor via
@@ -43,6 +44,7 @@ import subprocess
 import sys
 
 import capabilities
+import default_branch as db
 import gate_base as gb
 import gate_convergence as gc
 import gate_receipts as rc
@@ -288,6 +290,23 @@ def _install_pre_push(workdir):
     )
 
 
+def _guard_default_branch(workdir):
+    """After a commit on main or master, where no cycle arms: refresh the
+    pre-push hook when the repo protects its default branch. Arming is what
+    refreshes it elsewhere, so without this a repo that only sees work here
+    would keep pointing at the old version's scripts after a plugin update,
+    until they are deleted and pushes stop being checked."""
+    note = db.leftover_note(workdir)
+    if note:
+        return ho.notify("auto-init", f"{COMMIT_OK}. {note}")
+    try:
+        if db.protected(workdir):
+            _install_pre_push(workdir)
+    except ValueError:
+        pass  # the hook and --check both report an unreadable setting
+    return 0
+
+
 def _base(workdir):
     """The review round's base for the branch checked out in `workdir`
     (gate_base.snapshot, without the network `gh` lookup a hook must not
@@ -435,7 +454,7 @@ def main():
         # cycle would be keyed to the literal string "HEAD" and match every
         # future detached state in the repo. main/master are quiet because
         # gating them is meaningless.
-        return 0
+        return 0 if branch == "HEAD" else _guard_default_branch(workdir)
 
     if has_project_overlay(cwd=workdir):
         # The one no-cycle case that stays quiet: the repo shipped the overlay
@@ -583,9 +602,8 @@ def main():
                 + push_note
             )
         # Once per branch, like the rest of this message (sharpen#111).
-        block_notes = mb.safe_notes(workdir)
-        if block_notes:
-            detail += " " + " ".join(block_notes)
+        notes = [*mb.safe_notes(workdir), db.leftover_note(workdir)]
+        detail += "".join(f" {n}" for n in notes if n)
         return ho.notify("auto-init", f"{COMMIT_OK}. {detail}")
     return 0
 

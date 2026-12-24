@@ -147,6 +147,8 @@ On OpenCode, `install-opencode.py --uninstall` takes every sharpen entry out of 
 
 On pi, `pi remove` with the source you passed to `pi install` should take it out again, and on Codex the plugins come out from the same `/plugins` screen they went in from. Neither has been run against sharpen; [`docs/hosts.md`](docs/hosts.md#verifying-codex) tracks the Codex install path as unverified.
 
+A repo's git pre-push hook outlives `sdlc` too. Delete `.git/hooks/pre-push` if it says `sdlc pre-push shim`; until then it prints that the scripts are missing, or, from a sharpen clone still on disk, keeps checking pushes.
+
 Removing `sdlc` doesn't touch a repo's own `AGENTS.md` contract or its `.sharpen/data/gates.json` history — both are plain files that outlive the plugin that wrote them.
 
 ## Contributing

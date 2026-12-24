@@ -155,8 +155,16 @@ def write_config(path, config):
             os.remove(tmp)
 
 
+REMOVED = (
+    "sdlc-guardrails is no longer shipped. To refuse pushes to a repo's default "
+    "branch, run install-pre-push.py --protect on in it"
+)
+
+
 REFUSAL_ADVICE = {
-    "install": "Add these to its `plugin` array by hand",
+    "install": "Edit its `plugin` array by hand: remove any "
+    "plugins/sdlc-guardrails/opencode/guardrails.ts entry, which is no longer "
+    "shipped, and add these",
     "uninstall": "Remove sharpen's entries (paths ending in "
     "plugins/<plugin>/opencode/<name>.ts) from its `plugin` array by hand",
     "check": "Look for these in its `plugin` array by hand",
@@ -201,8 +209,12 @@ def main(argv=None):
         help="change nothing; exit 0 when the file lists this checkout's plugins "
         "and they exist, else 1",
     )
+    # Accepted so a setup script written before sdlc 4.38 still installs the rest.
+    p.add_argument("--guardrails", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
 
+    if args.guardrails:
+        sys.stderr.write(f"install-opencode: ignoring --guardrails. {REMOVED}\n")
     path = target_path(args)
     mode = "uninstall" if args.uninstall else "check" if args.check else "install"
     config, problem = read_config(path)
@@ -232,6 +244,13 @@ def main(argv=None):
         return 0
     names = ", ".join(n for n, _ in CORE)
     print(f"install-opencode: wrote {names} to {path}")
+    dropped = any(
+        "/sdlc-guardrails/" in (_entry_path(e) or "").replace("\\", "/")
+        for e in config.get("plugin") or []
+        if is_sharpen(e)
+    )
+    if dropped:
+        print(f"install-opencode: dropped its guardrails entry. {REMOVED}")
     print("Restart OpenCode to load them; `opencode debug skill` lists the skills.")
     return 0
 

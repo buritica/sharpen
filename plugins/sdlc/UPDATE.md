@@ -26,14 +26,20 @@ or `core.hooksPath`: [README](README.md#protecting-the-default-branch).
 The sdlc-guardrails plugin, whose per-agent hook guessed from the command text and missed a
 plain `git push` and linked worktrees, is gone. If you had it:
 
+- First, in each repo it protected, run `--protect on`. `/guard list` names them; if that is
+  gone already, they are `protectedRepos` in `sdlc-guardrails.json` (in `$CLAUDE_CONFIG_DIR`,
+  or `~/.claude`). `record-gate.py --init` and `--status`, and a commit on `main` through an
+  agent, also print a note in such a repo until you run `--protect on` or `off`.
+- If you used `/guard default-on`: `git config --global sharpen.protectDefaultBranch true`,
+  then `--protect off` in each `unprotectedRepos` entry. It takes effect in a repo once its
+  hook is from 4.38: run `install-pre-push.py` or `/sdlc:gate` there once.
 - Claude Code: `claude plugin uninstall sdlc-guardrails`. On Codex, remove it in `/plugins`.
   On pi, `pi remove` it if you installed it on its own.
-- OpenCode: rerun `install-opencode.py`, which drops its entry. The `--guardrails` flag is
-  gone, so take it out of any setup script.
-- `/guard list` (before you uninstall) names the repos it protected; run `--protect on` in
-  each. `git config --global sharpen.protectDefaultBranch true` replaces `/guard default-on`
-  for every repo that has the hook. `~/.claude/sdlc-guardrails.json` and `SDLC_ALLOW_MAIN`
-  are no longer read; delete the file.
+- OpenCode: rerun `install-opencode.py`, which drops its entry; in an `opencode.jsonc`, which
+  it won't rewrite, delete the `guardrails.ts` line yourself. `--guardrails` is ignored now.
+- Then delete `sdlc-guardrails.json`. `SDLC_ALLOW_MAIN` is no longer read.
+- Update sdlc on every agent you use in a protected repo. They share one hook path, and an
+  sdlc before 4.38 that runs last points it at scripts that don't know the setting.
 - What changes: a commit on the default branch is no longer stopped, only its push.
 
 ## Coming from 4.13 or earlier
