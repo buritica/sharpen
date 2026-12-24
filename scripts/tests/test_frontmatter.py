@@ -49,7 +49,7 @@ class ParseScalarTest(unittest.TestCase):
         self.assertEqual(result["description"], "Read-only drift report.")
 
     def test_unquoted_single_line_scalar(self):
-        # plugins/sdlc-guardrails/commands/guard.md's `name:`/`model:` shape.
+        # A command with a `name:`/`model:` shape.
         result = fm.parse("name: guard\nmodel: haiku")
         self.assertEqual(result["name"], "guard")
         self.assertEqual(result["model"], "haiku")
@@ -91,7 +91,7 @@ class ParseArrayTest(unittest.TestCase):
         self.assertEqual(result["allowed-tools"], ["Bash", "Edit", "AskUserQuestion"])
 
     def test_bare_matcher_string_is_not_mistaken_for_an_array(self):
-        # plugins/sdlc-guardrails/commands/guard.md's shape: not an array,
+        # A plain scalar shape: not an array,
         # not quoted — a bare Claude Code tool-matcher pattern.
         result = fm.parse("allowed-tools: Bash(python3:*)")
         self.assertEqual(result["allowed-tools"], "Bash(python3:*)")

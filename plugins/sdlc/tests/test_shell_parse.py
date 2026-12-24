@@ -106,7 +106,7 @@ class InvokesNegativeTest(unittest.TestCase):
 
 class HeredocTest(unittest.TestCase):
     """Heredoc bodies are argument data, not commands (see the module
-    docstring for why this differs from the sdlc-guardrails hook)."""
+    docstring)."""
 
     def test_heredoc_body_is_not_a_command(self):
         cmd = (

@@ -15,9 +15,6 @@ Targets (pick one; `--global` is the default):
     --config PATH     any other file
 
 Options:
-    --guardrails      also add sdlc-guardrails (the opt-in main-branch guard);
-                      a later run keeps it while the file lists it, and only
-                      `--uninstall`, then a fresh install, drops it
     --uninstall       remove every sharpen entry instead
     --check           change nothing; exit 0 when the file lists this
                       checkout's plugins and they exist, else 1
@@ -27,12 +24,10 @@ script then prints what to do by hand: the entries to add (install) or look
 for (`--check`), or the pattern of entries to remove (`--uninstall`).
 
 Entries from another sharpen checkout are replaced, so running it again after
-moving the clone leaves one set, and sdlc-guardrails stays when the file
-already lists it, so a plain rerun after a `git pull` doesn't drop the guard
-(`--uninstall` then a fresh install takes it out). Other plugin entries and
-keys are kept. A file that isn't plain JSON (an `opencode.jsonc` with
-comments, say) is never rewritten: the script exits 2 and prints what to do
-by hand.
+moving the clone leaves one set, and an entry for sdlc-guardrails, a plugin
+sharpen no longer ships, is dropped. Other plugin entries and keys are kept. A
+file that isn't plain JSON (an `opencode.jsonc` with comments, say) is never
+rewritten: the script exits 2 and prints what to do by hand.
 
 Stdlib only.
 """
@@ -49,20 +44,15 @@ PLUGINS_DIR = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
 CORE = (("sdlc", "sdlc.ts"), ("grumpy", "grumpy.ts"))
-GUARDRAILS = (("sdlc-guardrails", "guardrails.ts"),)
-# Any sharpen plugin file, from this checkout or another one.
+# Any sharpen plugin file, from this checkout or another one, including the
+# removed sdlc-guardrails, so a rerun or --uninstall clears its old entry.
 SHARPEN_ENTRY = re.compile(
     r"/plugins/(?:sdlc|grumpy|sdlc-guardrails)/opencode/[\w-]+\.ts$"
 )
-# The sdlc-guardrails plugin file, from this checkout or another one.
-GUARD_ENTRY = re.compile(r"/plugins/sdlc-guardrails/opencode/[\w-]+\.ts$")
 
 
-def plugin_paths(guardrails=False):
-    return [
-        os.path.join(PLUGINS_DIR, name, "opencode", f)
-        for name, f in CORE + (GUARDRAILS if guardrails else ())
-    ]
+def plugin_paths():
+    return [os.path.join(PLUGINS_DIR, name, "opencode", f) for name, f in CORE]
 
 
 def global_config():
@@ -93,48 +83,6 @@ def _entry_path(entry):
 def is_sharpen(entry):
     path = _entry_path(entry)
     return bool(path) and bool(SHARPEN_ENTRY.search(path.replace("\\", "/")))
-
-
-def is_guard(entry):
-    """Whether a `plugin` entry is sdlc-guardrails, from any checkout."""
-    path = _entry_path(entry)
-    return bool(path) and bool(GUARD_ENTRY.search(path.replace("\\", "/")))
-
-
-def lists_guardrails(config):
-    """Whether `config` already lists sdlc-guardrails, from any checkout."""
-    plugins = config.get("plugin")
-    return isinstance(plugins, list) and any(is_guard(e) for e in plugins)
-
-
-# A JSON string, or a `//` or `/* */` comment, matched together: a `//`
-# inside a string is then not a comment, and a commented-out entry is not a
-# string.
-_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
-
-
-def names_guardrails(path):
-    """Whether the file at `path` names an sdlc-guardrails entry, read as
-    text: for a file that isn't plain JSON (a JSONC with comments, say),
-    where lists_guardrails has no config to look in. Only a string that
-    is_guard accepts counts, as in lists_guardrails, so a commented-out
-    guard doesn't. None when the file can't be read, so whether it names
-    the guard is unknown."""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            text = f.read()
-    except OSError:
-        return None
-    for m in _STRING_OR_COMMENT.finditer(text):
-        if not m.group().startswith('"'):
-            continue
-        try:
-            entry = json.loads(m.group())
-        except ValueError:
-            continue
-        if is_guard(entry):
-            return True
-    return False
 
 
 def merged(config, paths):
@@ -171,6 +119,11 @@ def check(config, paths):
     listed = [_entry_path(e) for e in config.get("plugin") or []]
     problems = [f"not listed: {p}" for p in paths if p not in listed]
     problems += [f"missing on disk: {p}" for p in paths if not os.path.isfile(p)]
+    problems += [
+        f"stale: {_entry_path(e)} (run the installer once to replace it)"
+        for e in config.get("plugin") or []
+        if is_sharpen(e) and _entry_path(e) not in paths
+    ]
     return problems
 
 
@@ -202,8 +155,16 @@ def write_config(path, config):
             os.remove(tmp)
 
 
+REMOVED = (
+    "sdlc-guardrails is no longer shipped. To refuse pushes to a repo's default "
+    "branch, run install-pre-push.py --protect on in it"
+)
+
+
 REFUSAL_ADVICE = {
-    "install": "Add these to its `plugin` array by hand",
+    "install": "Edit its `plugin` array by hand: remove any "
+    "plugins/sdlc-guardrails/opencode/guardrails.ts entry, which is no longer "
+    "shipped, and add these",
     "uninstall": "Remove sharpen's entries (paths ending in "
     "plugins/<plugin>/opencode/<name>.ts) from its `plugin` array by hand",
     "check": "Look for these in its `plugin` array by hand",
@@ -238,13 +199,6 @@ def main(argv=None):
         "--project", metavar="DIR", help="DIR/opencode.json, to commit with the repo"
     )
     where.add_argument("--config", metavar="PATH", help="any other file")
-    p.add_argument(
-        "--guardrails",
-        action="store_true",
-        help="also add sdlc-guardrails, the opt-in main-branch guard; a later run "
-        "keeps it while the file lists it, and only --uninstall then a fresh "
-        "install drops it",
-    )
     what = p.add_mutually_exclusive_group()
     what.add_argument(
         "--uninstall", action="store_true", help="remove every sharpen entry instead"
@@ -253,39 +207,24 @@ def main(argv=None):
         "--check",
         action="store_true",
         help="change nothing; exit 0 when the file lists this checkout's plugins "
-        "(a listed guard counts) and they exist, else 1",
+        "and they exist, else 1",
     )
+    # Accepted so a setup script written before sdlc 4.38 still installs the rest.
+    p.add_argument("--guardrails", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
 
+    if args.guardrails:
+        sys.stderr.write(f"install-opencode: ignoring --guardrails. {REMOVED}\n")
     path = target_path(args)
     mode = "uninstall" if args.uninstall else "check" if args.check else "install"
     config, problem = read_config(path)
-    # True or False, or None when the file can't be read to tell.
-    guard = args.guardrails or (
-        lists_guardrails(config) if config is not None else names_guardrails(path)
-    )
+    paths = plugin_paths()
     if problem or path.endswith(".jsonc"):
         why = problem or f"{path} is JSONC, and rewriting it would drop its comments"
-        if guard is None:
-            # Listing a guard the file may not name beats dropping one it does.
-            guard = True
-            if mode != "uninstall":
-                why += (
-                    "; whether it lists sdlc-guardrails is unknown, so it is included"
-                )
-        return refuse(why, plugin_paths(guard), mode)
-    paths = plugin_paths(guard)
+        return refuse(why, paths, mode)
 
     if args.check:
         problems = check(config, paths)
-        if guard and not args.guardrails and f"not listed: {paths[-1]}" in problems:
-            # The guard is wanted because of an entry the file already holds,
-            # not because anyone asked: say so, or a check that was green
-            # before the guard counted reads as a demand from nowhere.
-            problems.append(
-                "sdlc-guardrails is wanted because the file lists it from another "
-                "checkout (a stale path); run the installer once to replace it"
-            )
         for line in problems:
             print(f"install-opencode: {line}")
         if not problems:
@@ -303,13 +242,15 @@ def main(argv=None):
     if args.uninstall:
         print(f"install-opencode: removed sharpen from {path}")
         return 0
-    names = ", ".join(n for n, _ in CORE + (GUARDRAILS if guard else ()))
-    kept = (
-        " (sdlc-guardrails kept: the file listed it)"
-        if guard and not args.guardrails
-        else ""
+    names = ", ".join(n for n, _ in CORE)
+    print(f"install-opencode: wrote {names} to {path}")
+    dropped = any(
+        "/sdlc-guardrails/" in (_entry_path(e) or "").replace("\\", "/")
+        for e in config.get("plugin") or []
+        if is_sharpen(e)
     )
-    print(f"install-opencode: wrote {names} to {path}{kept}")
+    if dropped:
+        print(f"install-opencode: dropped its guardrails entry. {REMOVED}")
     print("Restart OpenCode to load them; `opencode debug skill` lists the skills.")
     return 0
 

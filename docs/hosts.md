@@ -42,7 +42,9 @@ On Claude Code, Codex, pi and OpenCode:
 - A git pre-push hook warns (or, with `git config sharpen.prePush block`,
   refuses) when a pushed branch's gates are missing or stale. It is the floor
   under the PR hook for what no tool hook reads: scripts, aliases, `curl`, a
-  push followed by the web UI. Auto-init installs it when it arms a cycle, and
+  push followed by the web UI. With `sharpen.protectDefaultBranch` on, it also
+  refuses pushes to the default branch ([sdlc's
+  README](../plugins/sdlc/README.md#protecting-the-default-branch)). Auto-init installs it when it arms a cycle, and
   every `/sdlc:gate` refreshes it.
 - The first commit to a feature branch arms a gate cycle (`small-medium`, or
   `tiny` for a docs-only diff).
@@ -69,10 +71,9 @@ That is a trade-off, not a free win. One bug that makes
 `enforce-sdlc-gates.py` throw on every call turns PR gating off on every host
 at once, and the not-checked notice is the only trace of it: a headless model
 can read past it and open the PR anyway. The git pre-push hook does not close
-that gap by default. It warns about a pushed branch with missing or stale
-gates, and refuses the push only with `git config sharpen.prePush block`, and
-a push is not a PR in any case. Where an ungated PR matters more than a stuck
-shell, set `sharpen.prePush block`.
+that gap by default. It warns about a pushed branch with missing or stale gates, and
+refuses it for them only with `git config sharpen.prePush block`, and a push is
+not a PR in any case. Where an ungated PR matters more than a stuck shell, set `sharpen.prePush block`.
 
 | Host | Deny | Can't run | Timeout | Where the notice goes |
 |---|---|---|---|---|
@@ -94,8 +95,8 @@ result, since a headless session has no user, and pi also shows them through
 its debug log, so the adapters drop it.
 
 pi and OpenCode run the scripts through one runner,
-`extensions/lib/run-hook.ts`, copied into sdlc and sdlc-guardrails. It reads
-each script's timeout from that plugin's `hooks/hooks.json`, so a hook gets the
+sdlc's `extensions/lib/run-hook.ts`. It reads
+each script's timeout from the plugin's `hooks/hooks.json`, so a hook gets the
 same time on every host. The script runs in its own process group, so when
 it runs over the runner kills the group, the `git` it started included, and
 lets go of the pipes: an orphaned child can neither keep writing to the repo
@@ -125,7 +126,7 @@ hook), so run `record-gate.py --init small-medium` before the pass, or
 edit code), it sees only the diff and the changed files, and with OpenAI the
 code leaves the machine. Nothing blocks a PR on this path: the git pre-push
 hook, when installed, warns about a pushed branch with missing or stale gates
-and refuses the push only with `git config sharpen.prePush block`. See
+and refuses it for them only with `git config sharpen.prePush block`. See
 grumpy's README, "No agent installed".
 
 ## Which host is running
@@ -177,7 +178,6 @@ variable first, falling back to the braced shared name:
 |---|---|
 | sdlc | `${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` |
 | grumpy | `${GRUMPY_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` |
-| sdlc-guardrails | `${GUARDRAILS_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}` |
 
 Why this shape:
 

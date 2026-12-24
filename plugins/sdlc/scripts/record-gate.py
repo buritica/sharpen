@@ -55,6 +55,7 @@ Store path: $SDLC_GATES_PATH, or <main-checkout>/.sharpen/data/gates.json
 
 import sys
 
+import default_branch as db
 import gate_base as gb
 import gate_convergence as gc
 import gate_receipts as rc
@@ -758,7 +759,8 @@ def main(argv):
                     f"({cross_repo_info['target_root']})"
                 )
             _log(f"[gate] initialized {tier} cycle for {branch} at {bd['created_at']}")
-            for line in mb.safe_notes():  # sharpen#111: stale or missing block
+            # sharpen#111: stale or missing block; then a lost guardrail
+            for line in filter(None, [*mb.safe_notes(), db.leftover_note()]):
                 _log(f"[gate] {line}")
             if dropped:
                 _log(
@@ -861,9 +863,9 @@ def main(argv):
                     )
             if note:
                 out += f"\n\n{note}"
-            block_notes = mb.safe_notes()
-            if block_notes:
-                out += "\n\n" + "\n".join(block_notes)
+            notes = list(filter(None, [*mb.safe_notes(), db.leftover_note()]))
+            if notes:
+                out += "\n\n" + "\n".join(notes)
             sys.stdout.write(out + "\n")
         elif command == "--oneline":
             bd = gs.load_store(path).get(branch)

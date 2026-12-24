@@ -27,7 +27,8 @@ _spec.loader.exec_module(inst)
 
 SDLC = os.path.join(PLUGINS, "sdlc", "opencode", "sdlc.ts")
 GRUMPY = os.path.join(PLUGINS, "grumpy", "opencode", "grumpy.ts")
-GUARD = os.path.join(PLUGINS, "sdlc-guardrails", "opencode", "guardrails.ts")
+# An entry an older install left; sharpen no longer ships this plugin.
+OLD_GUARD = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
 
 
 class InstallOpencodeTest(unittest.TestCase):
@@ -55,8 +56,7 @@ class InstallOpencodeTest(unittest.TestCase):
 
     def test_plugin_paths_point_at_files_in_this_checkout(self):
         self.assertEqual(inst.plugin_paths(), [SDLC, GRUMPY])
-        self.assertEqual(inst.plugin_paths(guardrails=True), [SDLC, GRUMPY, GUARD])
-        for p in inst.plugin_paths(guardrails=True):
+        for p in inst.plugin_paths():
             self.assertTrue(os.path.isabs(p))
             self.assertTrue(os.path.isfile(p), p)
 
@@ -72,14 +72,14 @@ class InstallOpencodeTest(unittest.TestCase):
         self.write(
             path, {"$schema": "s", "model": "m", "plugin": ["other", ["x", {"a": 1}]]}
         )
-        r = self.run_cli("--project", self.dir, "--guardrails")
+        r = self.run_cli("--project", self.dir)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(
             self.read(path),
             {
                 "$schema": "s",
                 "model": "m",
-                "plugin": ["other", ["x", {"a": 1}], SDLC, GRUMPY, GUARD],
+                "plugin": ["other", ["x", {"a": 1}], SDLC, GRUMPY],
             },
         )
 
@@ -101,105 +101,44 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertEqual(self.run_cli("--config", path, "--uninstall").returncode, 0)
         self.assertEqual(self.read(path), {"model": "m"})
 
-    def test_a_plain_rerun_keeps_guardrails_from_any_checkout(self):
+    def test_a_rerun_drops_the_removed_guardrails_entry(self):
         path = os.path.join(self.dir, "opencode.json")
-        self.assertEqual(self.run_cli("--config", path, "--guardrails").returncode, 0)
-        self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY, GUARD]})
-        self.assertIn("already up to date", self.run_cli("--config", path).stdout)
-        self.write(
-            path,
-            {"plugin": ["/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"]},
-        )
-        rerun = self.run_cli("--config", path)
-        self.assertEqual(rerun.returncode, 0)
-        self.assertIn("wrote sdlc, grumpy, sdlc-guardrails to", rerun.stdout)
-        self.assertIn("sdlc-guardrails kept", rerun.stdout)
-        self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY, GUARD]})
-        self.assertEqual(self.run_cli("--config", path, "--check").returncode, 0)
-        self.assertEqual(self.run_cli("--config", path, "--uninstall").returncode, 0)
-        self.assertEqual(self.read(path), {})
+        for args in ((), ("--uninstall",)):
+            with self.subTest(args=args):
+                self.write(path, {"plugin": ["other", OLD_GUARD, SDLC, GRUMPY]})
+                self.assertEqual(self.run_cli("--config", path, *args).returncode, 0)
+                kept = ["other"] if args else ["other", SDLC, GRUMPY]
+                self.assertEqual(self.read(path), {"plugin": kept})
 
-    def test_check_wants_this_checkouts_guardrails_over_an_old_ones(self):
+    def test_the_dropped_guard_and_its_old_flag_are_named(self):
         path = os.path.join(self.dir, "opencode.json")
-        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
-        self.write(path, {"plugin": [SDLC, GRUMPY, old]})
+        self.write(path, {"plugin": [OLD_GUARD]})
+        r = self.run_cli("--config", path, "--guardrails")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ignoring --guardrails", r.stderr)
+        self.assertIn("--protect on", r.stdout)
+        self.assertEqual(self.read(path), {"plugin": [SDLC, GRUMPY]})
+        self.write(path, {})
+        self.assertNotIn("guardrails", self.run_cli("--config", path).stdout)
+
+    def test_check_names_a_leftover_guardrails_entry(self):
+        path = os.path.join(self.dir, "opencode.json")
+        self.write(path, {"plugin": [SDLC, GRUMPY, OLD_GUARD]})
         r = self.run_cli("--config", path, "--check")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("not listed: " + GUARD, r.stdout)
-        # The user never asked for the guard: the check says where the demand
-        # came from. An explicit --guardrails asked, so it gets no such line.
-        self.assertIn("lists it from another checkout", r.stdout)
-        asked = self.run_cli("--config", path, "--check", "--guardrails")
-        self.assertEqual(asked.returncode, 1)
-        self.assertNotIn("another checkout", asked.stdout)
-        # This checkout's guard listed and only grumpy missing: no guard line.
-        self.write(path, {"plugin": [SDLC, GUARD]})
-        other = self.run_cli("--config", path, "--check")
-        self.assertEqual(other.returncode, 1)
-        self.assertIn("not listed: " + GRUMPY, other.stdout)
-        self.assertNotIn("sdlc-guardrails is wanted", other.stdout)
-
-    def test_an_explicit_guardrails_flag_is_not_reported_as_kept(self):
-        path = os.path.join(self.dir, "opencode.json")
-        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
-        self.write(path, {"plugin": [old]})
-        r = self.run_cli("--config", path, "--guardrails")
-        self.assertEqual(r.returncode, 0)
-        self.assertIn("wrote sdlc, grumpy, sdlc-guardrails to", r.stdout)
-        self.assertNotIn("kept", r.stdout)
-
-    def test_a_commented_out_guard_is_not_a_listed_one(self):
-        path = os.path.join(self.dir, "opencode.jsonc")
-        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
-        # Two commented-out entries, and a `//` and the guard's directory
-        # inside a string that is not a plugin entry: none of them lists it.
-        self.write(
-            path,
-            "{\n"
-            f"  // {json.dumps(old)},\n"
-            f"  /* {json.dumps(old)} */\n"
-            '  "plugin": [],\n'
-            '  "note": "https://example.com/plugins/sdlc-guardrails/opencode/"\n'
-            "}\n",
-        )
-        self.assertFalse(inst.names_guardrails(path))
-        r = self.run_cli("--config", path)
-        self.assertEqual(r.returncode, 2)
-        self.assertNotIn(json.dumps(GUARD), r.stderr)
-        # The same entry as a real string, with options, counts.
-        self.write(
-            path, f'{{\n  // a comment\n  "plugin": [[{json.dumps(old)}, {{}}]]\n}}\n'
-        )
-        self.assertTrue(inst.names_guardrails(path))
-
-    def test_a_jsonc_refusal_keeps_guardrails_from_any_checkout(self):
-        path = os.path.join(self.dir, "opencode.jsonc")
-        old = "/old/sharpen/plugins/sdlc-guardrails/opencode/guardrails.ts"
-        # A .jsonc whose body happens to parse, and one with the comments
-        # JSONC is for, which json.load refuses: both must still find the guard.
-        bodies = (
-            json.dumps({"plugin": [old]}),
-            f'{{\n  // an older checkout\n  "plugin": [{json.dumps(old)}],\n}}\n',
-        )
-        for body, why in zip(bodies, ("JSONC", "not plain JSON")):
-            self.write(path, body)
-            for args in ((), ("--check",)):
-                with self.subTest(body=body, args=args):
-                    r = self.run_cli("--config", path, *args)
-                    self.assertEqual(r.returncode, 2)
-                    self.assertIn(why, r.stderr)
-                    self.assertIn(json.dumps(GUARD), r.stderr)
+        self.assertIn("stale: " + OLD_GUARD, r.stdout)
 
     def test_a_refusal_says_what_to_do_in_each_mode(self):
         path = os.path.join(self.dir, "opencode.json")
         self.write(path, '{\n  // a comment\n  "plugin": []\n}\n')
         install = self.run_cli("--config", path)
         self.assertEqual(install.returncode, 2)
-        self.assertIn("Add these", install.stderr)
+        self.assertIn("add these", install.stderr)
+        self.assertIn("guardrails.ts", install.stderr)
         uninstall = self.run_cli("--config", path, "--uninstall")
         self.assertEqual(uninstall.returncode, 2)
         self.assertIn("Remove sharpen's entries", uninstall.stderr)
-        self.assertNotIn("Add these", uninstall.stderr)
+        self.assertNotIn("add these", uninstall.stderr)
         self.assertNotIn(json.dumps(SDLC), uninstall.stderr)
         check = self.run_cli("--config", path, "--check")
         self.assertEqual(check.returncode, 2)
@@ -280,19 +219,6 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertIsNone(config)
         self.assertIn("can't read", problem)
 
-    def test_an_unreadable_config_leaves_guardrails_unknown_and_listed(self):
-        path = os.path.join(self.dir, "opencode.json")
-        self.write(path, '{"plugin": ["/x/plugins/sdlc-guardrails/opencode/g.ts"]}')
-        self.assertTrue(inst.names_guardrails(path))
-        with mock.patch("builtins.open", side_effect=PermissionError("denied")):
-            self.assertIsNone(inst.names_guardrails(path))
-            with mock.patch.object(sys, "stderr", new=io.StringIO()) as err:
-                code = inst.main(["--config", path])
-        self.assertEqual(code, 2)
-        self.assertIn("can't read", err.getvalue())
-        self.assertIn("sdlc-guardrails is unknown", err.getvalue())
-        self.assertIn(json.dumps(GUARD), err.getvalue())
-
     def test_an_unwritable_target_exits_2_and_leaves_no_temp_file(self):
         path = os.path.join(self.dir, "opencode.json")
         with mock.patch.object(inst.os, "replace", side_effect=OSError("ro")):
@@ -312,9 +238,7 @@ class InstallOpencodeTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir, "opencode.json")))
 
     def test_is_sharpen_matches_entries_from_any_checkout_only(self):
-        self.assertTrue(
-            inst.is_sharpen("/a/plugins/sdlc-guardrails/opencode/guardrails.ts")
-        )
+        self.assertTrue(inst.is_sharpen(OLD_GUARD))
         self.assertTrue(
             inst.is_sharpen(["C:\\s\\plugins\\grumpy\\opencode\\grumpy.ts", {}])
         )

@@ -2,7 +2,8 @@
 """
 Install (or refresh) sdlc's git pre-push hook in a repo.
 
-    install-pre-push.py [--root <dir>] [--mode warn|block|off] [--check]
+    install-pre-push.py [--root <dir>] [--mode warn|block|off]
+                        [--protect on|off] [--check]
 
 Writes a small shell shim to the repo's COMMON hooks dir (`git rev-parse
 --git-common-dir`/hooks), so every linked worktree gets it. The shim does not
@@ -10,7 +11,8 @@ embed this plugin's path: plugin caches are version-nested and move on every
 update, and a hook pointing at a deleted path would fail every push. Instead
 the path lives in `git config sharpen.sdlcScripts`, which this script refreshes
 on every run (`/sdlc:gate` runs it on every invocation, and
-auto-init-gate-cycle.py runs it whenever it arms a cycle), and the shim fails
+auto-init-gate-cycle.py runs it whenever it arms a cycle, or on a commit to a
+protected main or master, where none arms), and the shim fails
 open with a message when that path is gone, or when `python3` isn't on the
 hook's PATH (GUI git clients, unloaded pyenv shims).
 
@@ -25,7 +27,12 @@ rewritten whenever its content differs from SHIM, so a fix to it reaches
 repos that installed an older one.
 
 `--mode` sets `git config sharpen.prePush` (default warn; see pre-push.py).
-`--check` reports whether the shim is installed and current, changing nothing.
+`--protect on` sets `git config sharpen.protectDefaultBranch`, so the hook also
+refuses pushes to the default branch (see pre-push.py). It installs the hook in
+the same run, because a repo that only sees work on its default branch never
+arms the gate cycle that would install it.
+`--check` reports whether the shim is installed and current, and whether the
+default branch is protected, changing nothing.
 Under `core.hooksPath` it can't see whether the chain line was added, so it
 says so and exits 0.
 
@@ -38,6 +45,8 @@ import subprocess
 import sys
 import tempfile
 
+import default_branch as db
+
 MARKER = "# sdlc pre-push shim"
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 
@@ -48,7 +57,7 @@ dir=$(git config --get sharpen.sdlcScripts || true)
 if [ -n "$dir" ] && [ -f "$dir/pre-push.py" ]; then
   exec python3 "$dir/pre-push.py" "$@"
 fi
-echo "[sdlc] pre-push: sdlc scripts not found (sharpen.sdlcScripts=$dir); not checked. Run the sdlc plugin's scripts/install-pre-push.py, or /sdlc:gate, which runs it, to refresh." >&2
+echo "[sdlc] pre-push: sdlc scripts not found (sharpen.sdlcScripts=$dir); not checked, not even a protected default branch. Run the sdlc plugin's scripts/install-pre-push.py, or /sdlc:gate, which runs it, to refresh." >&2
 exit 0
 """
 
@@ -136,6 +145,37 @@ def _read(path):
         return f.read()
 
 
+def protect_line(root, status=None):
+    """The default-branch guard's state. `status` is what `install` returned;
+    None (for --check) leaves the hook's own line to say if it is in force."""
+    try:
+        on = db.protected(root)
+    except ValueError as e:
+        return f"default branch: protection off ({e})"
+    if not on:
+        return "default branch: protection off"
+    remotes = git(root, "remote").split()
+    recorded = {r: db.recorded(r, root) for r in remotes}
+    extra = [f"{b} on {r}" for r, b in recorded.items() if b and b not in db.COMMON]
+    line = f"default branch: protection on; covers {', '.join([*db.COMMON, *extra])}"
+    for r in (r for r, b in recorded.items() if b is None):
+        line += (
+            f"\n  {r}'s default branch isn't recorded in this clone. If it is "
+            f"neither main nor master, run: git remote set-head {r} -a"
+        )
+    if status == "elsewhere":
+        line += (
+            "\n  not enforced unless the pre-push hook named above runs that "
+            "check; this script can't tell whether it does"
+        )
+    return line
+
+
+def is_current(hook, content):
+    """Our shim, unedited and executable: git skips a hook that isn't."""
+    return content == SHIM and os.access(hook, os.X_OK)
+
+
 def install(root=".", mode=None):
     """Install or refresh the shim -> (status, message). status is one of
     "installed", "updated", "current", "elsewhere". Raises SystemExit when
@@ -161,9 +201,11 @@ def install(root=".", mode=None):
             )
         return "elsewhere", (
             f"pre-push: not installed, because git hooks are managed elsewhere ({where}).\n"
-            f"Add this line to that pre-push hook to chain sdlc's check:\n  {chain_line()}"
+            "Add this line to that pre-push hook to chain sdlc's check, before "
+            "anything that reads stdin (it needs the refs git sends there):\n"
+            f"  {chain_line()}"
         )
-    if ours and content == SHIM:
+    if is_current(hook, content):
         return "current", "pre-push: already installed; scripts path refreshed"
     _write_atomic(hook, SHIM)
     status = "updated" if ours else "installed"
@@ -174,13 +216,21 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=".")
     ap.add_argument("--mode", choices=("warn", "block", "off"))
-    ap.add_argument("--check", action="store_true")
+    one = ap.add_mutually_exclusive_group()
+    one.add_argument(
+        "--protect",
+        choices=("on", "off"),
+        help="refuse pushes to the default branch; also installs the hook",
+    )
+    one.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
 
     if a.check:
         common = common_dir(a.root)
+        print(protect_line(a.root))
         hooks_path = git(a.root, "config", "--get", "core.hooksPath", check=False)
-        content = _read(os.path.join(common, "hooks", "pre-push"))
+        hook = os.path.join(common, "hooks", "pre-push")
+        content = _read(hook)
         if hooks_path:
             print(
                 f"pre-push: hooks managed elsewhere ({hooks_path}); can't tell "
@@ -193,11 +243,24 @@ def main(argv=None):
             return 1
         # A stale sharpen.sdlcScripts (an old cache dir kept after a plugin
         # update) reports here as "stale"; the shim itself can't tell.
-        fresh = current == SCRIPTS and content == SHIM
-        print(f"pre-push: installed ({'current' if fresh else 'stale'})")
-        return 0 if fresh else 1
+        if current == SCRIPTS and is_current(hook, content):
+            print("pre-push: installed (current)")
+            return 0
+        print(
+            f"pre-push: installed (stale: it runs {current or 'nothing'}, which may "
+            "not enforce the above; rerun this script without --check)"
+        )
+        return 1
 
-    print(install(a.root, a.mode)[1])
+    status, message = install(a.root, a.mode)
+    print(message)
+    if a.protect:
+        value = "true" if a.protect == "on" else "false"
+        try:
+            git(a.root, "config", "--replace-all", db.KEY, value)
+        except SystemExit as e:  # say which half of the run didn't happen
+            raise SystemExit(f"default branch: protection NOT changed: {e}") from e
+        print(protect_line(a.root, status))
     return 0
 
 

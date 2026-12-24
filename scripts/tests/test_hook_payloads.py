@@ -22,9 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 FIXTURES = os.path.join(HERE, "fixtures", "hook-payloads")
 SDLC = os.path.join(ROOT, "plugins", "sdlc", "scripts")
-GUARD = os.path.join(ROOT, "plugins", "sdlc-guardrails", "hooks")
 RECORD = os.path.join(SDLC, "record-gate.py")
-MAIN = "ma" + "in"  # split so the guardrails hook never sees a literal
+MAIN = "main"
 # Two provenances, kept apart so a test failure says which kind of payload
 # broke. transcribed/<host>/ is written from the host's hook reference;
 # recorded/<host>/ is captured from a live session. Both replay through the
@@ -158,29 +157,6 @@ class HookPayloadReplay(unittest.TestCase):
                 self.assertNotIn("Traceback", err)
                 self.assertIn(branch, self.store(), err)
                 self.assertIn("tier", self.store()[branch])
-
-    def test_commit_on_protected_default_branch_is_denied(self):
-        subprocess.run(
-            [
-                sys.executable,
-                os.path.join(GUARD, "_guardrails_config.py"),
-                "protect",
-                self.repo,
-            ],
-            env=self.env,
-            check=True,
-            capture_output=True,
-        )
-        for label, p in self.sources("pretooluse-git-commit"):
-            with self.subTest(payload=label):
-                r = self.run_hook(os.path.join(GUARD, "_block-main-commits.py"), p)
-                self.assertEqual(r.returncode, 2, r.stderr.decode())
-
-    def test_commit_on_unprotected_default_branch_is_allowed(self):
-        for label, p in self.sources("pretooluse-git-commit"):
-            with self.subTest(payload=label):
-                r = self.run_hook(os.path.join(GUARD, "_block-main-commits.py"), p)
-                self.assertEqual(r.returncode, 0, r.stderr.decode())
 
 
 if __name__ == "__main__":

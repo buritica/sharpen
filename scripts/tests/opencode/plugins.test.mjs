@@ -22,8 +22,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PLUGINS = join(ROOT, "plugins");
 const RECORD = join(PLUGINS, "sdlc", "scripts", "record-gate.py");
 const RECEIPT = join(PLUGINS, "grumpy", "scripts", "receipt.py");
-const GUARD_CONFIG = join(PLUGINS, "sdlc-guardrails", "hooks", "_guardrails_config.py");
-const MAIN = "ma" + "in"; // split so the guardrails hook never sees a literal
+const MAIN = "main";
 
 const temps = [];
 function tmp(prefix) {
@@ -102,7 +101,7 @@ const bashArgs = (command) => ({ args: { command, description: "test" } });
 
 before(async () => {
   // Hermetic env for the python hooks the plugins spawn (they inherit
-  // process.env): no global git config, a private guardrails config and store.
+  // process.env): no global git config, a private config dir and store.
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   process.env.CLAUDE_CONFIG_DIR = tmp("oc-cfg-");
   gatesPath = join(tmp("oc-store-"), "gates.json");
@@ -112,12 +111,10 @@ before(async () => {
   const load = async (rel) => import(pathToFileURL(join(PLUGINS, rel)).href);
   const sdlc = await load("sdlc/opencode/sdlc.ts");
   const grumpy = await load("grumpy/opencode/grumpy.ts");
-  const guard = await load("sdlc-guardrails/opencode/guardrails.ts");
   // OpenCode calls every exported function as a plugin: one export each.
   assert.deepEqual(Object.keys(sdlc), ["SharpenSdlc"]);
   assert.deepEqual(Object.keys(grumpy), ["SharpenGrumpy"]);
-  assert.deepEqual(Object.keys(guard), ["SharpenGuardrails"]);
-  mods = { sdlc: sdlc.SharpenSdlc, grumpy: grumpy.SharpenGrumpy, guard: guard.SharpenGuardrails };
+  mods = { sdlc: sdlc.SharpenSdlc, grumpy: grumpy.SharpenGrumpy };
 });
 
 after(() => {
@@ -127,24 +124,22 @@ after(() => {
 // --- shared ------------------------------------------------------------------
 
 test("the skills helper is the same file in every plugin", () => {
-  const copies = ["sdlc", "grumpy", "sdlc-guardrails"].map((p) =>
+  const copies = ["sdlc", "grumpy"].map((p) =>
     readFileSync(join(PLUGINS, p, "opencode", "lib", "skills.ts"), "utf8"),
   );
   assert.equal(copies[1], copies[0], "grumpy's copy differs from sdlc's");
-  assert.equal(copies[2], copies[0], "sdlc-guardrails' copy differs from sdlc's");
 });
 
 test("each plugin puts only its own root, and the host, into bash's env", async () => {
   const repo = makeRepo("feature/env");
   const env = {};
-  for (const name of ["sdlc", "grumpy", "guard"]) {
+  for (const name of ["sdlc", "grumpy"]) {
     await (await hooks(name, repo))["shell.env"]({ cwd: repo }, { env });
   }
   assert.deepEqual(env, {
     SDLC_PLUGIN_ROOT: join(PLUGINS, "sdlc"),
     SHARPEN_HOST: "opencode",
     GRUMPY_PLUGIN_ROOT: join(PLUGINS, "grumpy"),
-    GUARDRAILS_PLUGIN_ROOT: join(PLUGINS, "sdlc-guardrails"),
   });
   assert.equal(process.env.CLAUDE_PLUGIN_ROOT, undefined);
 });
@@ -152,12 +147,11 @@ test("each plugin puts only its own root, and the host, into bash's env", async 
 test("config adds skill paths and /plugin:skill commands, keeping the user's own", async () => {
   const repo = makeRepo("feature/cfg");
   const cfg = { command: { "sdlc:gate": { template: "mine" } } };
-  for (const name of ["sdlc", "grumpy", "guard"]) await (await hooks(name, repo)).config(cfg);
+  for (const name of ["sdlc", "grumpy"]) await (await hooks(name, repo)).config(cfg);
 
   const names = cfg.skills.paths.map((p) => p.split("/").slice(-3).join("/"));
   assert.ok(names.includes("sdlc/skills/gate"));
   assert.ok(names.includes("grumpy/skills/review"));
-  assert.ok(names.includes("sdlc-guardrails/skills/guard"));
   // Skill names are flat in OpenCode, so grumpy's whole-project pass is `survey`.
   assert.ok(names.includes("grumpy/skills/survey"));
   for (const p of cfg.skills.paths) assert.ok(existsSync(join(p, "SKILL.md")), p);
@@ -165,7 +159,6 @@ test("config adds skill paths and /plugin:skill commands, keeping the user's own
   assert.equal(cfg.command["sdlc:gate"].template, "mine");
   assert.match(cfg.command["grumpy:review"].template, /"review" skill/);
   assert.ok(cfg.command["grumpy:review"].description.length > 0);
-  assert.ok(cfg.command["sdlc-guardrails:guard"]);
   assert.ok(cfg.command["grumpy:survey"]);
   assert.equal(cfg.command["grumpy:audit"], undefined);
 });
@@ -319,40 +312,4 @@ test("sdlc: a record-gate call neither gate script could check says so twice", a
   });
   await h["tool.execute.after"]({ ...call("bash", "c10"), args: { command } }, out);
   assert.match(out.output, /enforce-sdlc-gates\.py could not run .*\n\n\[sharpen\] block-direct-gate-record\.py could not run/s);
-});
-
-// --- guardrails --------------------------------------------------------------
-
-test("guardrails: commit on a protected default branch throws", async () => {
-  const repo = makeRepo(null);
-  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
-  const h = await hooks("guard", repo);
-  await assert.rejects(h["tool.execute.before"](call("bash"), bashArgs(`git -C ${repo} commit -m wip`)));
-});
-
-test("guardrails: a guard that can't run lets the commit through, and says so", async () => {
-  const repo = makeRepo(null);
-  execFileSync("python3", [GUARD_CONFIG, "protect", repo], { env: process.env });
-  const h = await hooks("guard", repo);
-  const command = `git -C ${repo} commit -m wip`;
-  const out = { title: "", output: "ok", metadata: { exit: 0 } };
-  await withoutPython(async () => {
-    await h["tool.execute.before"](call("bash", "c8"), bashArgs(command));
-  });
-  await h["tool.execute.after"]({ ...call("bash", "c8"), args: { command } }, out);
-  assert.match(out.output, /^ok\n\n\[sharpen\] _block-main-commits\.py could not run \(.+\), so this call was not checked\.$/);
-});
-
-test("guardrails: commit on a feature branch, or an unprotected repo, is allowed", async () => {
-  const feature = makeRepo("feature/h");
-  execFileSync("python3", [GUARD_CONFIG, "protect", feature], { env: process.env });
-  await (await hooks("guard", feature))["tool.execute.before"](
-    call("bash"),
-    bashArgs(`git -C ${feature} commit -m wip`),
-  );
-  const open = makeRepo(null);
-  await (await hooks("guard", open))["tool.execute.before"](
-    call("bash"),
-    bashArgs(`git -C ${open} commit -m wip`),
-  );
 });

@@ -20,9 +20,8 @@
  * Timeouts are the ones `hooks/hooks.json` gives Claude Code, read from that
  * file, so a hook gets the same time on every host.
  *
- * This file is copied into every plugin that runs hook scripts (sdlc,
- * sdlc-guardrails): a plugin can't import another's directory.
- * scripts/tests/pi/extensions.test.mjs fails when the copies differ.
+ * sdlc is the only plugin that runs hook scripts, so it holds the only copy;
+ * its OpenCode plugin imports this one.
  *
  * Node stdlib only — the repo's "pure stdlib" constraint, in TS.
  */
@@ -34,9 +33,6 @@ import { basename, dirname, join } from "node:path";
 
 /** `plugins/<name>` — the plugin root, from this file at extensions/lib/. */
 export const PLUGIN_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-
-/** Where a plugin keeps its hook scripts: sdlc in scripts/, guardrails in hooks/. */
-const SCRIPT_DIRS = ["scripts", "hooks"];
 
 /** Used when hooks.json names no timeout for a script (Claude Code's own default is longer). */
 export const DEFAULT_TIMEOUT_S = 10;
@@ -120,21 +116,6 @@ export function withNotes(
     : { content, structuredContent: result.structuredContent };
 }
 
-/**
- * The reason a denying script gave: the `reason` of a JSON deny envelope on
- * stderr when that is all stderr holds, else stderr as written.
- */
-export function denyReason(r: HookResult): string {
-  const text = r.stderr.trim();
-  try {
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed.reason === "string") return parsed.reason;
-  } catch {
-    /* plain text */
-  }
-  return text;
-}
-
 function parseSystemMessage(stdout: string): string | undefined {
   try {
     const parsed = JSON.parse(stdout);
@@ -148,7 +129,7 @@ function parseSystemMessage(stdout: string): string | undefined {
 /**
  * Run one hook script, feeding it the Claude hook payload on stdin.
  *
- * @param script a bare filename in this plugin's scripts/ or hooks/ (never a path)
+ * @param script a bare filename in this plugin's scripts/ (never a path)
  * @param payload the Claude hook JSON payload (tool_name, tool_input, cwd, ...)
  * @param cwd session working directory for the child
  * @param timeoutMs overrides the hooks.json timeout (tests use it)
@@ -159,11 +140,9 @@ export function runHook(
   cwd: string,
   timeoutMs?: number,
 ): Promise<HookResult> {
-  const path = SCRIPT_DIRS.map((d) => join(PLUGIN_ROOT, d, basename(script))).find((p) =>
-    existsSync(p),
-  );
+  const path = join(PLUGIN_ROOT, "scripts", basename(script));
   // `python3 missing.py` exits 2, which would read as a denial: catch it here.
-  if (!path) {
+  if (!existsSync(path)) {
     return Promise.resolve({
       stdout: "",
       stderr: "",

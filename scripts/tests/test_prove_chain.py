@@ -456,7 +456,6 @@ class ChecksTest(unittest.TestCase):
             "CLAUDECODE": "1",
             "SDLC_PLUGIN_ROOT": "/installed/sdlc",
             "GRUMPY_PLUGIN_ROOT": "/installed/grumpy",
-            "GUARDRAILS_PLUGIN_ROOT": "/installed/guardrails",
             "KEEP_ME": "z",
         }
         with mock.patch.dict(os.environ, poison):

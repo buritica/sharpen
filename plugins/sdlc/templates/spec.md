@@ -358,5 +358,6 @@ invisible:
   enforcer smell.
 - Does any pre-commit fixer **fight the repo's own config** (the auto-fix footgun)?
 - Does the gate/lint tooling **recognize this repo's stack** (e.g. Ansible)?
-- Is `sdlc-guardrails` active for this repo, and is the pre-commit main-guard
-  present? (the two main-branch-protection layers — agent-side + shell-side)
+- Is `sharpen.protectDefaultBranch` on for this repo, and is the pre-commit
+  main-guard present? (the two local main-branch-protection layers, at push and
+  at commit)
