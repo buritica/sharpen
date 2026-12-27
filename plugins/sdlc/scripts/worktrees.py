@@ -7,17 +7,19 @@ finished ones.
 
 Finished means GitHub says the branch's PR merged, the worktree is at one of that
 PR's commits, no running process is in it, and nothing in it would be lost: no
-uncommitted, untracked or hidden (skip-worktree) edit, no other worktree, and no
-gitignored file that the main checkout doesn't have the same copy of. What does
+uncommitted, untracked or hidden (skip-worktree) edit, no other worktree or git
+repo, and no gitignored file that the main checkout doesn't have the same copy of. What does
 go with it: gitignored folders (`node_modules/`), folders that ignore themselves
-(`.venv/`, sharpen's reports), links, and the files in JUNK. Everything else is
-listed with the reason it stays.
+(`.venv/`, sharpen's reports), links, and the files in JUNK. A gitignored folder
+that the main checkout lacks is named. Everything else is listed with the reason
+it stays.
 
 Merged is read from the PR, never from git ancestry: a worktree opened a minute
 ago has no commits of its own, which looks the same as merged.
 
 `--clean` uses `git worktree remove` without `--force`, so git's own refusals
-hold, then deletes the local branch and prints the commit it pointed at.
+hold, then deletes the local branch. It looks again right before each removal,
+and prints the branch and its commit first, so a run cut short still says them.
 
 worktree-note.py uses `leftovers` for its session-start line.
 
@@ -38,9 +40,14 @@ import default_branch as db
 
 # A PR from one of these merging doesn't mean the branch is done.
 LONG_LIVED = ("develop", "development", "dev", "staging", "production", "release")
-JUNK = (".DS_Store", ".pyc")
+JUNK = (
+    *(".DS_Store", ".pyc", ".tsbuildinfo", "next-env.d.ts"),
+    *(".coverage", ".eslintcache", ".stylelintcache"),
+)
 GH_TIMEOUT = 15
-NOTE_TIMEOUT = 4  # a session is waiting; hooks.json allows 10
+# A session is waiting for these two; hooks.json allows 10.
+NOTE_TIMEOUT = 4
+LSOF_TIMEOUT = 4
 
 
 class Unknown(Exception):
@@ -119,20 +126,22 @@ def of_branch(branch, prs):
 def _contains(pr, head, root, fetch):
     """Whether `head` is one of the PR's own commits; None when the PR's last
     commit isn't here to compare."""
-    last = pr["head"]["sha"]
+    last, base = pr["head"]["sha"], pr["base"]["sha"]
     if last == head:
         return True
-    if _git("cat-file", "-e", f"{last}^{{commit}}", cwd=root).returncode:
-        # GitHub's "Update branch" adds a commit nobody pulled.
-        if not fetch or not _fetch(f"refs/pull/{pr['number']}/head", root):
-            return None
+    # GitHub's "Update branch" adds a commit nobody pulled, on a base nobody
+    # pulled either.
+    for sha, ref in ((last, f"refs/pull/{pr['number']}/head"), (base, base)):
+        if _git("cat-file", "-e", f"{sha}^{{commit}}", cwd=root).returncode:
+            if not fetch or not _fetch(ref, root):
+                return None
 
     def before(sha):
         return _git("merge-base", "--is-ancestor", head, sha, cwd=root).returncode
 
     # A commit the base already had is not the PR's: a new worktree on a reused
     # branch name sits on one.
-    return before(last) == 0 and before(pr["base"]["sha"]) == 1
+    return before(last) == 0 and before(base) == 1
 
 
 def _fetch(ref, root):
@@ -152,14 +161,14 @@ def pr_reason(wt, prs, root, fetch=True):
         return None, f"PR #{still_open['number']} is open"
     merged = [p for p in prs if p.get("merged_at")]
     if not merged:
-        what = f"PR #{prs[0]['number']} was closed unmerged" if prs else "no PR"
+        what = f"PR #{prs[0]['number']} was closed unmerged" if prs else "no PR found"
         return None, f"{what}, last commit {_age(root, wt['HEAD'])}"
     held = [_contains(p, wt["HEAD"], root, fetch) for p in merged]
     if True in held:
         return merged[held.index(True)]["number"], None
     number = merged[0]["number"]
     if None in held:
-        return None, f"PR #{number} merged, but its last commit can't be fetched"
+        return None, f"PR #{number} merged, but its commits can't be fetched"
     return None, f"PR #{number} merged, but it doesn't have this worktree's commit"
 
 
@@ -176,7 +185,8 @@ def _inside(path, folder):
 
 def running_dirs():
     """The directory each running process is in, where the OS says: /proc, or
-    `lsof` on macOS. Another agent's session or a dev server shows up here."""
+    `lsof` on macOS; None when it can't say. Another agent's session or a dev
+    server shows up here."""
     if os.path.isdir("/proc/self"):
         found = []
         for pid in filter(str.isdigit, os.listdir("/proc")):
@@ -191,11 +201,12 @@ def running_dirs():
             capture_output=True,
             text=True,
             errors="replace",
-            timeout=3,
+            timeout=LSOF_TIMEOUT,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    return [line[1:] for line in r.stdout.splitlines() if line.startswith("n")]
+        return None
+    # This process has a directory too, so an empty answer is a failed one.
+    return [line[1:] for line in r.stdout.splitlines() if line.startswith("n")] or None
 
 
 def local_reason(wt, root, wts, busy, delete_ignored=False):
@@ -209,12 +220,17 @@ def local_reason(wt, root, wts, busy, delete_ignored=False):
         return "not on a branch"
     if branch in LONG_LIVED or branch in db.names(cwd=root):
         return "a long-lived branch"
-    if any(w is not wt and _inside(w["worktree"], path) for w in wts):
+    if any(w["worktree"] != path and _inside(w["worktree"], path) for w in wts):
         return "another worktree is inside it"
     if _inside(os.getcwd(), path):
         return "this session is in it"
+    if busy is None:
+        return "can't tell whether a running process is in it (lsof failed)"
     if any(_inside(d, path) for d in busy):
         return "a running process is in it"
+    git_dir = _git("rev-parse", "--absolute-git-dir", cwd=path).stdout.strip()
+    if os.path.isdir(os.path.join(git_dir, "modules")):
+        return "it has submodules, and git won't remove those without --force"
     return _content_reason(path, root, delete_ignored)
 
 
@@ -231,20 +247,29 @@ def _content_reason(path, root, delete_ignored):
     entries = [e for e in status.stdout.split("\0") if e]
     if any(not e.startswith("!! ") for e in entries):
         return "uncommitted changes"
-    # `S` is skip-worktree and lowercase assume-unchanged: git status says
-    # nothing about edits to these. A sparse checkout's `S` files aren't here.
-    hidden = [
-        e[2:]
-        for e in files.stdout.split("\0")
-        if e and (e[0] == "S" or e[0].islower())
-        if os.path.lexists(os.path.join(path, e[2:]))
-    ]
+    hidden = _unwatched(files.stdout, path)
     if hidden:
         return f"files git was told not to watch: {_some(hidden)}"
-    only_here = _only_here([e[3:] for e in entries], path, root)
+    names = _shown([e[3:] for e in entries])
+    repos = [n for n in names if _holds_repo(os.path.join(path, n))]
+    if repos:
+        return f"a git repo in a gitignored folder: {_some(repos)}"
+    only_here = [n for n in names if n[-1] != "/" and not _replaceable(n, path, root)]
     if only_here and not delete_ignored:
         return f"gitignored files that exist only here: {_some(only_here)}"
     return None
+
+
+def _unwatched(ls_files, path):
+    """Files git status says nothing about when they're edited: `S` is
+    skip-worktree, lowercase assume-unchanged. A sparse checkout's `S` files
+    aren't here."""
+    return [
+        e[2:]
+        for e in ls_files.split("\0")
+        if e and (e[0] == "S" or e[0].islower())
+        if os.path.lexists(os.path.join(path, e[2:]))
+    ]
 
 
 def _some(names):
@@ -252,33 +277,48 @@ def _some(names):
     return ", ".join(names[:5]) + more
 
 
-def _only_here(names, path, root):
-    """The gitignored `names` that removing the worktree would lose."""
+def _shown(names):
+    """The gitignored `names` worth a mention."""
     # A folder whose own .gitignore is ignored hides itself: sharpen's reports,
     # `.venv`, `.pytest_cache`.
     own = tuple(n[: -len(".gitignore")] for n in names if n.endswith("/.gitignore"))
     return [
-        n
-        for n in names
-        if not (own and n.startswith(own))
-        and not n.endswith(JUNK)
-        and not _replaceable(n, path, root)
+        n for n in names if not (own and n.startswith(own)) and not n.endswith(JUNK)
     ]
 
 
-def _replaceable(name, path, root):
-    """An ignored folder (an install, a build), unless it is or directly holds a
-    git repo; a link; or a file the main checkout has the same copy of."""
-    here = os.path.join(path, name)
-    if os.path.islink(here):
-        return True
+def _holds_repo(folder):
+    """Whether an ignored folder is, or directly holds, a git repo."""
+    if not folder.endswith("/") or os.path.islink(folder[:-1]):
+        return False
     try:
-        if name.endswith("/"):
-            folders = [here, *(e.path for e in os.scandir(here))]
-            return not any(os.path.lexists(os.path.join(f, ".git")) for f in folders)
-        return filecmp.cmp(here, os.path.join(root, name), shallow=False)
+        folders = [folder, *(e.path for e in os.scandir(folder))]
+    except OSError:  # can't look: assume it does
+        return True
+    return any(os.path.lexists(os.path.join(f, ".git")) for f in folders)
+
+
+def _replaceable(name, path, root):
+    """An ignored link, or a file the main checkout has the same copy of."""
+    here = os.path.join(path, name)
+    try:
+        return os.path.islink(here) or filecmp.cmp(
+            here, os.path.join(root, name), shallow=False
+        )
     except OSError:
         return False
+
+
+def _folders_only_here(path, root):
+    """Ignored folders that go with the worktree and that the main checkout
+    lacks: a build, or data someone wants."""
+    r = _git("status", "--porcelain", "-z", "--ignored=matching", cwd=path)
+    names = _shown([e[3:] for e in r.stdout.split("\0") if e.startswith("!! ")])
+    return [
+        n
+        for n in names
+        if n.endswith("/") and not os.path.lexists(os.path.join(root, n))
+    ]
 
 
 def judge(wt, root, wts, busy, recent, delete_ignored=False):
@@ -295,16 +335,32 @@ def judge(wt, root, wts, busy, recent, delete_ignored=False):
     return number, "; ".join(filter(None, [why, kept])) or None
 
 
-def remove(wt, root):
-    """Remove a finished worktree and its branch: (whether it went, what else
+def remove(wt, root, delete_ignored):
+    """Remove a finished worktree and its branch: (whether it failed, what
     happened)."""
     path, branch, head = wt["worktree"], wt["branch"], wt["HEAD"]
+
+    def listed():
+        wts = linked(root)[1]
+        return wts if any(w["worktree"] == path for w in wts) else None
+
+    wts = listed()
+    if wts is None:
+        return False, "already gone, another run removed it"
+    # Minutes may have passed since the listing, and git's own check knows
+    # nothing of processes or ignored files.
+    kept = local_reason(wt, root, wts, running_dirs(), delete_ignored)
+    if kept:
+        return False, f"kept: {kept}"
     # git checks for changes again, and must see what _content_reason saw.
     look = ("-c", "status.showUntrackedFiles=all")
     r = _git(*look, "worktree", "remove", path, cwd=root)
-    if r.returncode:
-        return False, f"git refused: {r.stderr.strip()}"
-    return True, _delete_branch(branch, head, root)
+    if r.returncode and listed():
+        return True, f"kept, git refused: {r.stderr.strip()}"
+    if r.returncode and os.path.lexists(path):
+        what = f"half removed, delete the folder by hand: {r.stderr.strip()}"
+        return True, f"{what}; {_delete_branch(branch, head, root)}"
+    return False, f"removed; {_delete_branch(branch, head, root)}"
 
 
 def _delete_branch(branch, head, root):
@@ -314,7 +370,7 @@ def _delete_branch(branch, head, root):
     r = _git("branch", "-D", branch, cwd=root)
     if r.returncode:
         return f"kept branch {branch}: {r.stderr.strip()}"
-    return f"deleted branch {branch} (was {head[:12]})"
+    return f"deleted branch {branch}"
 
 
 def report(root, clean, delete_ignored):
@@ -331,23 +387,27 @@ def report(root, clean, delete_ignored):
         verdicts = list(
             pool.map(lambda w: judge(w, root, wts, busy, recent, delete_ignored), wts)
         )
-    gone, stay, refused = [], [], 0
-    for wt, (number, why) in zip(wts, verdicts):
-        name = f"  {wt['worktree']}  ({wt['branch'] or wt['HEAD'][:12]}"
-        if why:
-            stay.append(f"{name}): {why}")
-            continue
-        went, what = remove(wt, root) if clean else (True, "")
-        refused += not went
-        tail = f": {what}" if what else ""
-        (gone if went else stay).append(f"{name}, PR #{number} merged){tail}")
-    if gone:
-        print(
-            "Removed:" if clean else "Finished, nothing here to lose:", *gone, sep="\n"
-        )
+    done = [(w, number) for w, (number, why) in zip(wts, verdicts) if not why]
+    stay = [(w, why) for w, (_, why) in zip(wts, verdicts) if why]
+    failed = 0
+    if done:
+        print("Removing:" if clean else "Finished:")
+    for wt, number in done:
+        folders = _folders_only_here(wt["worktree"], root)
+        also = f"; gitignored folders only here: {_some(folders)}" if folders else ""
+        at = f"{wt['branch']} at {wt['HEAD'][:12]}, PR #{number} merged"
+        # Flushed first: this is what brings the branch back.
+        print(f"  {wt['worktree']}  ({at}{also})", end="", flush=True)
+        if clean:
+            error, what = remove(wt, root, delete_ignored)
+            failed += error
+            print(f": {what}", end="")
+        print(flush=True)
     if stay:
-        print("Kept:" if clean else "Staying:", *stay, sep="\n")
-    return 1 if refused else 0
+        print("Kept:" if clean else "Staying:")
+    for wt, why in stay:
+        print(f"  {wt['worktree']}  ({wt['branch'] or wt['HEAD'][:12]}): {why}")
+    return 1 if failed else 0
 
 
 def leftovers(root):
@@ -355,7 +415,9 @@ def leftovers(root):
     which is where a leftover is. For a session waiting to start."""
     root, wts = linked(root)
     busy = running_dirs() if wts else []
-    clean = [w for w in wts if not local_reason(w, root, wts, busy)]
+    with ThreadPoolExecutor(8) as pool:
+        kept = list(pool.map(lambda w: local_reason(w, root, wts, busy), wts))
+    clean = [w for w, why in zip(wts, kept) if not why]
     if not clean:
         return []
     recent = recent_pulls(root, NOTE_TIMEOUT)

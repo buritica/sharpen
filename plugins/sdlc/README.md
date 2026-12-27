@@ -382,10 +382,11 @@ worktree and its branch behind; `/sdlc:worktrees` clears those (`scripts/worktre
 It removes a worktree and its local branch only when the PR merged, the worktree's last commit is
 one of the PR's, no running process is in it (seen on Linux and macOS), and nothing in it would
 be lost: no uncommitted or untracked files, no tracked file marked `--skip-worktree` or
-`--assume-unchanged`, no other worktree inside, and no gitignored file the main checkout lacks a
-copy of. What goes with it: gitignored folders (`node_modules/`) that don't hold a git repo,
-folders that ignore themselves (`.venv/`, sharpen's reports), links, `.DS_Store` and `.pyc`
-files. It prints the commit each branch was at, so a branch can be brought
+`--assume-unchanged`, no submodule, no other worktree or git repo inside, and no gitignored file
+the main checkout lacks a copy of. What goes with it: gitignored folders (`node_modules/`; one
+the main checkout doesn't have is named), folders that ignore themselves (`.venv/`, sharpen's
+reports), links, and files tools write again (`.DS_Store`, `*.pyc`, `*.tsbuildinfo`). It looks
+again right before each removal. It prints the commit each branch was at, so a branch can be brought
 back. The rest stay, each with its reason; one that looks abandoned (no PR, or one closed
 unmerged) is only ever listed. Merged is what GitHub says through `gh`, so without `gh` signed
 in nothing is removed.

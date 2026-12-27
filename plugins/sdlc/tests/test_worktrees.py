@@ -146,7 +146,7 @@ class Clean(Repo):
         self.assertTrue(os.path.isdir(path), out)
         line = next(x for x in out.splitlines() if x.startswith(f"  {path} "))
         self.assertIn(why, line)
-        self.assertNotIn("Removed:", out)
+        self.assertNotIn(": removed", out)
 
     def test_a_merged_worktree_and_its_branch_go_and_can_come_back(self):
         path = self.merged("done")
@@ -155,19 +155,20 @@ class Clean(Repo):
         self.assertFalse(os.path.exists(path))
         self.assertEqual(self.git("branch", "--list", "fix/done"), "")
         self.assertIn("PR #1 merged", out)
-        self.assertIn(f"deleted branch fix/done (was {sha[:12]})", out)
+        self.assertIn(f"(fix/done at {sha[:12]}, PR #1 merged)", out)
+        self.assertIn(": removed; deleted branch fix/done", out)
         self.git("branch", "fix/done", sha[:12])
 
     def test_listing_changes_nothing(self):
         path = self.merged("done")
         r = self.run_script("worktrees.py")
-        self.assertIn("Finished, nothing here to lose:\n  " + path, r.stdout)
+        self.assertIn("Finished:\n  " + path, r.stdout)
         self.assertTrue(os.path.isdir(path))
 
     def test_the_pr_state_decides(self):
         fresh = os.path.join(self.tmp, "fresh")
         self.git("worktree", "add", "-q", "-b", "fix/fresh", fresh)
-        self.keeps(fresh, "no PR, last commit today")
+        self.keeps(fresh, "no PR found, last commit today")
         closed = self.worktree("closed")
         self.pr(closed, "closed")
         self.keeps(closed, "PR #1 was closed unmerged")
@@ -200,8 +201,14 @@ class Clean(Repo):
         self.commit(other, "update-branch")
         sha = self.git("rev-parse", "HEAD", cwd=other)
         self.pr(path, sha=sha)
-        self.keeps(path, "its last commit can't be fetched")
-        self.git("push", "-q", "origin", "HEAD:refs/pull/1/head", cwd=other)
+        # main moved on too, and nobody here has pulled it.
+        self.git("checkout", "-q", "main", cwd=other)
+        self.commit(other, "main-moved")
+        self.prs[0]["base"]["sha"] = self.git("rev-parse", "main", cwd=other)
+        self.keeps(path, "its commits can't be fetched")
+        self.git("push", "-q", "origin", f"{sha}:refs/pull/1/head", cwd=other)
+        self.keeps(path, "its commits can't be fetched")
+        self.git("push", "-q", "origin", "main", cwd=other)
         self.clean()
         self.assertFalse(os.path.exists(path))
 
@@ -229,7 +236,7 @@ class Clean(Repo):
         # gh and GitHub between them answer a `branch-*` name with every PR.
         fresh = os.path.join(self.tmp, "fresh")
         self.git("worktree", "add", "-q", "-b", "branch-protection", fresh)
-        self.assertIn("(branch-protection): no PR", self.clean())
+        self.assertIn("(branch-protection): no PR found", self.clean())
         # The same name as a merged PR, with no commit of its own yet.
         self.git("worktree", "add", "-q", "-b", "fix/old", old)
         self.keeps(old, "it doesn't have this worktree's commit")
@@ -279,12 +286,94 @@ class Clean(Repo):
     def test_a_repo_in_an_ignored_folder_keeps_it(self):
         path = self.merged("clone")
         self.git("init", "-q", os.path.join(path, "node_modules", "fork"))
-        self.keeps(path, "exist only here: node_modules/")
+        why = "a git repo in a gitignored folder: node_modules/"
+        self.keeps(path, why)
+        self.assertIn(why, self.clean("--delete-ignored"))
+        self.assertTrue(os.path.isdir(path))
+
+    def test_ignored_folders_only_here_are_named(self):
+        path = self.merged("data")
+        self.write(self.repo, ".git/info/exclude", "data/\n")
+        self.write(self.repo, "node_modules/x.js")
+        self.write(path, "node_modules/x.js")
+        self.write(path, "data/app.sqlite")
+        said = "PR #1 merged; gitignored folders only here: data/)"
+        self.assertIn(said, self.run_script("worktrees.py").stdout)
+        self.assertIn(said, self.clean())
+
+    def git_script(self, on, then):
+        """A `git` that runs `then` before the call that has `on` in it."""
+        with open(os.path.join(self.bin, "git"), "w") as f:
+            f.write(
+                f'#!/bin/sh\ncase "$*" in *"{on}"*) {then};; esac\n'
+                f'exec "{shutil.which("git")}" "$@"\n'
+            )
+        os.chmod(os.path.join(self.bin, "git"), 0o755)
+
+    def test_it_looks_again_right_before_removing(self):
+        path = self.merged("late")
+        # The listing for the removal is the second one.
+        flag = os.path.join(self.tmp, "listed")
+        self.git_script(
+            "worktree list",
+            f'if [ -e "{flag}" ]; then echo K >"{path}/.env"; fi; : >"{flag}"',
+        )
+        self.keeps(path, "kept: gitignored files that exist only here: .env")
+
+    def test_a_removal_that_stops_halfway_says_so(self):
+        path = self.merged("half")
+        real = shutil.which("git")
+        self.git_script(
+            "worktree remove",
+            f'"{real}" worktree remove "$5"; mkdir "$5"; echo no >&2; exit 1',
+        )
+        r = self.run_script("worktrees.py", "--clean")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("half removed, delete the folder by hand: no;", r.stdout)
+        self.assertIn("deleted branch fix/half", r.stdout)
+        self.assertTrue(os.path.isdir(path))
+
+    def test_one_another_run_removed_is_not_an_error(self):
+        path = self.merged("twice")
+        flag = os.path.join(self.tmp, "listed")
+        self.git_script(
+            "worktree list",
+            f'if [ -e "{flag}" ]; then "{shutil.which("git")}" worktree remove '
+            f'"{path}"; fi; : >"{flag}"',
+        )
+        self.assertIn("already gone, another run removed it", self.clean())
+
+    def test_processes_it_cannot_see_keep_it(self):
+        path = self.merged("mac")
+        # As on macOS, with an lsof that answers, then one that fails.
+        code = (
+            "import os, sys, worktrees as w; real = os.path.isdir;"
+            "os.path.isdir = lambda p: p != '/proc/self' and real(p);"
+            "sys.exit(w.main(['--clean']))"
+        )
+        lsof = os.path.join(self.bin, "lsof")
+        self.run_script("worktrees.py")
+        for body, why in (
+            ("exit 1", "can't tell whether a running process is in it"),
+            (f"printf 'p1\\nn{path}/sub\\n'", "a running process is in it"),
+        ):
+            with open(lsof, "w") as f:
+                f.write(f"#!/bin/sh\n{body}\n")
+            os.chmod(lsof, 0o755)
+            r = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=self.repo,
+                env=dict(self.env, PYTHONPATH=SCRIPTS),
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn(why, r.stdout, r.stderr)
 
     def test_what_can_be_made_again_does_not_keep_it(self):
         path = self.merged("junk")
-        self.write(self.repo, ".git/info/exclude", ".DS_Store\nlink\n")
+        self.write(self.repo, ".git/info/exclude", ".DS_Store\nlink\n*.tsbuildinfo\n")
         self.write(path, ".DS_Store")
+        self.write(path, "tsconfig.tsbuildinfo")
         self.write(path, ".sharpen/sdlc/.gitignore", "*\n")
         self.write(path, ".sharpen/sdlc/fix/plan.md")
         os.symlink(self.repo, os.path.join(path, "link"))
@@ -339,6 +428,14 @@ class Clean(Repo):
         self.keeps(path, "PR state unknown: gh is not installed")
 
     def test_git_refusing_is_reported_and_fails(self):
+        path = self.merged("refused")
+        self.git_script("worktree remove", "echo no >&2; exit 1")
+        r = self.run_script("worktrees.py", "--clean")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("kept, git refused: no", r.stdout)
+        self.assertTrue(os.path.isdir(path))
+
+    def test_submodules_keep_it(self):
         path = self.merged("sub")
         self.git("config", "protocol.file.allow", "always")
         self.git(
@@ -349,11 +446,7 @@ class Clean(Repo):
         self.git("commit", "-q", "-m", "sub", cwd=path)
         self.prs = []
         self.pr(path)
-        r = self.run_script("worktrees.py", "--clean")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("git refused:", r.stdout)
-        self.assertNotIn("Removed:", r.stdout)
-        self.assertTrue(os.path.isdir(path))
+        self.keeps(path, "it has submodules")
 
     def test_no_linked_worktrees(self):
         self.assertEqual(self.clean(), "No linked worktrees.\n")
