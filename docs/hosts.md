@@ -414,13 +414,19 @@ its hooks show "Failed" until they are trusted again in `/plugins`.
    the Codex plugins docs describe (look there rather than guessing a path).
    Until it is run either way, those steps say "unverified", and so does the
    Codex `install` cell in `hosts.py`.
+7. **Worktree guard.** In a throwaway repo with a commit, run
+   `git config sharpen.requireWorktree true`, then ask Codex to edit a tracked
+   file, and separately to `git commit`. It passes if both are refused with
+   "requires agent work to happen in a linked worktree".
 
 When a check is confirmed, update `hosts.py` and the `unverified` marks go with
 it. Items 1-3: update `HOSTS` (and `detect_host()` for 3), then regenerate this
 page. Item 4: fix the ids in the `codex` column of grumpy's `models.yaml`.
 Item 5: nothing to update; it only says whether an older grumpy works. Item 6:
 as above, and take `unverified` off the Codex `install` cell in `HOSTS` (or, on a
-fail, put the real steps there), then regenerate this page. A `HOSTS` cell marked unverified without an item here (the MCP
+fail, put the real steps there), then regenerate this page. Item 7: take
+`unverified` off the Codex worktree cell in `HOSTS`, then regenerate this page.
+A `HOSTS` cell marked unverified without an item here (the MCP
 `pr_block`) needs its own check first.
 
 ## Verifying pi

@@ -199,8 +199,8 @@ Codex", has the checks):
 
 - The install path above: `codex plugin marketplace add`, `/plugins` and
   trusting the hooks with `/hooks`.
-- MCP PR tools. The second `PreToolUse` entry in `hooks/hooks.json` (matcher
-  `Monitor|mcp__.*create_(pull|merge)_request$`) blocks an MCP
+- MCP PR tools. The `PreToolUse` entry in `hooks/hooks.json` whose matcher
+  is `Monitor|mcp__.*create_(pull|merge)_request$` blocks an MCP
   `create_pull_request` call and a `Monitor` call running `gh pr create` on
   Claude Code. Codex's hooks docs say `PreToolUse` fires for MCP tools under the
   same `mcp__<server>__<tool>` names, but nobody has watched it. The git
@@ -365,6 +365,12 @@ pi and OpenCode ([`docs/hosts.md`](../../docs/hosts.md) says how on each).
   already isolated and doesn't have it, so nothing is blocked there.
 - It fails open with a notice when the setting isn't a boolean, git can't read the repo, or
   the hook can't run.
+- To check it is on: `git config --get sharpen.requireWorktree` should print `true`, and an
+  agent asked to edit a tracked file in the main checkout should be refused. An agent on sdlc
+  4.38 or earlier, or a Codex whose hooks aren't trusted again after an update, edits as if
+  the setting were off.
+- A merge or rebase in progress in the main checkout can only be finished there. The agent is
+  told to abort it if it started it, and to leave it to you if not.
 
 ## OpenCode support
 

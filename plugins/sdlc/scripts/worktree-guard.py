@@ -13,9 +13,9 @@ the setting off unless someone turns it on there.
 What it lets through, always:
   - anything in a linked worktree, or outside a git repo;
   - a gitignored file (local settings, `.sharpen/` artifacts, scratch output);
-  - a commit in a directory that doesn't exist yet, because `git worktree add X
-    && cd X && git commit` is the flow it asks for, and X isn't there when this
-    runs;
+  - a commit in a directory the same command creates, because `git worktree add
+    X && cd X && git commit` is the flow it asks for, and X isn't there when
+    this runs;
   - a repo with no commits yet, which no worktree can be opened from.
 
 A commit whose directory the command text can't say (`cd "$DIR"`) is let
@@ -47,6 +47,15 @@ import shell_parse as sp
 KEY = "sharpen.requireWorktree"
 PATH_KEYS = ("file_path", "notebook_path", "filePath", "path")
 PATCH_KEYS = ("command", "patchText")
+# Files in the git dir that say an operation is unfinished, and its command.
+IN_PROGRESS = {
+    "MERGE_HEAD": "merge",
+    "CHERRY_PICK_HEAD": "cherry-pick",
+    "REVERT_HEAD": "revert",
+    "rebase-merge": "rebase",
+    "rebase-apply": "rebase",
+}
+CREATES = ("git worktree add", "git clone", "git init", "gh repo clone")
 _PATCH_FILE = re.compile(
     r"^\s*\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE
 )
@@ -137,35 +146,76 @@ def blocked_commit(command):
     """The main checkout a `git commit` in `command` would land in, if it
     requires worktrees, else None. Raises when the only thing in doubt is the
     directory, and the session's own checkout is a guarded one."""
-    dirs = sp.run_dirs(command, "git commit", os.getcwd())
-    for cwd in dirs:
-        # One that doesn't exist is a worktree this same command creates.
-        top = guarded(cwd) if cwd and os.path.isdir(cwd) else None
+    here = os.getcwd()
+    dirs = sp.run_dirs(command, "git commit", here)
+    for cwd in filter(None, dirs):
+        if not os.path.isdir(cwd):
+            if any(sp.invokes(command, c) for c in CREATES):
+                continue
+            # A worktree that is gone: the `cd` fails, and unless `&&` stops it
+            # the commit lands where the shell already was.
+            cwd = here
+        top = guarded(cwd)
         if top:
             return top
-    if None in dirs and guarded(os.getcwd()):
+    if None in dirs and guarded(here):
         raise ValueError("can't tell which directory the commit runs in")
     return None
 
 
+def _in_progress(top):
+    """What git is in the middle of in `top` ("merge", ...), or None."""
+    git_dir = _run("rev-parse", "--absolute-git-dir", cwd=top).stdout.strip()
+    for name, doing in IN_PROGRESS.items():
+        if os.path.exists(os.path.join(git_dir, name)):
+            return doing
+    return None
+
+
+def _state_advice(top, default):
+    """The paragraph a new worktree off the default branch gets wrong: an
+    unfinished merge, or the task's own branch checked out here."""
+    doing = _in_progress(top)
+    if doing:
+        return (
+            f"A {doing} is in progress in that checkout, and it can only be "
+            "finished or undone there. If you started it, undo it with "
+            f"`git {doing} --abort` and redo it in a worktree. If not, leave it "
+            "alone and tell the user.\n\n"
+        )
+    branch = _run("branch", "--show-current", cwd=top).stdout.strip()
+    if branch and branch not in (default, *db.COMMON):
+        return (
+            f"That checkout is on {branch}. If that is this task's branch, end the "
+            "last command with `HEAD` so the new worktree starts from its commits; "
+            "git won't check the same branch out twice.\n\n"
+        )
+    return ""
+
+
 def reason(action, top):
-    names = [db.recorded("origin", top), *db.COMMON]
+    default = db.recorded("origin", top)
+    names = [default, *db.COMMON]
     remote = next(
         (f"origin/{n}" for n in names if n and _exists(f"origin/{n}", top)), None
     )
     fetch = "git fetch origin && " if remote else ""
+    # --no-track: writing the upstream takes a lock on the shared .git/config,
+    # which agents opening worktrees at the same time lose.
     return (
         f"{action} is blocked: {top} is this repo's main checkout, and the repo "
         f"requires agent work to happen in a linked worktree ({KEY}).\n\n"
         "Use the worktree this task already has (`git worktree list`), or open "
         "one with /sdlc:plan, or:\n\n"
-        f"  cd {shlex.quote(top)} && {fetch}mkdir -p .claude/worktrees\n"
+        f"  cd {shlex.quote(top)} && mkdir -p .claude/worktrees\n"
         "  [ -e .claude/worktrees/.gitignore ] || "
         "printf '*\\n' > .claude/worktrees/.gitignore\n"
-        "  git worktree add -b <prefix>/<name> .claude/worktrees/<name> "
-        f"{remote or 'HEAD'}\n\n"
+        f"  {fetch}git worktree add --no-track -b <prefix>/<name> "
+        f".claude/worktrees/<name> {remote or 'HEAD'}\n\n"
+        f"{_state_advice(top, default)}"
         "Then make the change under that folder. Leave uncommitted changes in the "
-        "main checkout alone: they may be the user's. If the user wants the work "
+        "main checkout alone: they may be the user's. If some are yours, tell the "
+        "user which files. If the user wants the work "
         f"done here, they can run `git config {KEY} false`; don't change it "
         "yourself."
     )
@@ -185,7 +235,8 @@ def main():
             hit = blocked_edit(tool_input)
             denial = hit and reason(f"Editing {hit[1]}", hit[0])
     except Exception as e:  # noqa: BLE001 - a broken guard must not stop every edit
-        ho.emit(ho.warn("worktree-guard", f"this call was not checked: {e}"))
+        why = "; ".join([str(e), *problems])
+        ho.emit(ho.warn("worktree-guard", f"this call was not checked: {why}"))
         return 0
     if not denial:
         return 0

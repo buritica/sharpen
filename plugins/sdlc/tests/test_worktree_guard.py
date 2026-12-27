@@ -4,6 +4,7 @@ worktree-guard.py deny an agent's edits and commits in the main checkout. Every
 case runs the real hook on a real repo, with the payload shape each host sends.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -196,6 +197,53 @@ class Commits(GuardRepo):
         self.allowed("Bash", {"command": 'cd "$DIR" && git commit'}, cwd=self.wt)
         self.git("config", KEY, "false")
         self.allowed("Bash", {"command": 'cd "$DIR" && git commit'})
+
+    def test_a_worktree_that_is_gone_is_judged_where_the_shell_stays(self):
+        gone = f"cd {self.wt}-gone\ngit add -A\ngit commit -m x"
+        self.denied("Bash", {"command": gone})
+        self.allowed("Bash", {"command": gone}, cwd=self.wt)
+        self.allowed("Bash", {"command": "git init n && cd n && git commit"})
+
+    def test_a_vanished_session_directory_is_named_in_the_notice(self):
+        self.git("config", KEY, "maybe")
+        said = self.noticed("git commit", cwd="/nope", process_cwd=self.repo)
+        self.assertIn("'/nope' could not be", said)
+
+    def test_the_message_fits_the_state_of_the_checkout(self):
+        commit = {"command": "git commit"}
+        self.assertNotIn("That checkout is on", self.denied("Bash", commit))
+        self.git("checkout", "-q", "-b", "feature/b")
+        self.assertIn("That checkout is on feature/b", self.denied("Bash", commit))
+        self.write("src/app.py", "x = 2\n")
+        self.git("commit", "-qam", "b")
+        self.git("checkout", "-q", "main")
+        self.write("src/app.py", "x = 3\n")
+        self.git("commit", "-qam", "main")
+        for doing in ("merge", "rebase", "cherry-pick"):
+            with (
+                self.subTest(doing=doing),
+                contextlib.suppress(subprocess.CalledProcessError),
+            ):
+                self.git(doing, "feature/b")
+            self.assertIn(f"`git {doing} --abort`", self.denied("Bash", commit))
+            self.git(doing, "--abort")
+
+    def test_the_commands_in_the_message_work(self):
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("remote", "add", "origin", self.repo)
+        said = self.denied("Bash", {"command": "git commit"})
+        script = "".join(x + "\n" for x in said.splitlines() if x.startswith("  "))
+        script = script.replace("<prefix>/<name>", "fix/n").replace("<name>", "n")
+        subprocess.run(
+            ["sh", "-ec", script],
+            cwd=self.tmp,
+            env=self.env,
+            check=True,
+            capture_output=True,
+        )
+        new = os.path.join(self.repo, ".claude", "worktrees", "n", "src", "app.py")
+        self.assertTrue(os.path.exists(new))
+        self.allowed("Edit", {"file_path": new})
 
     def test_monitor_runs_shell_commands_too(self):
         self.denied("Monitor", {"command": "git commit -m x"})

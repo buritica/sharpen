@@ -20,7 +20,8 @@ git config sharpen.requireWorktree true    # in the repo; false undoes it
 An agent's file edits and `git commit` in the main checkout are then blocked, on Claude Code,
 Codex, pi and OpenCode, with a reason that says how to open a worktree. Your own edits and
 commits are never touched. Gitignored files stay editable, and a file written through the
-shell is only caught at the commit. Details:
+shell is only caught at the commit. Update sdlc on every agent you use: one still on 4.38 or
+earlier ignores the setting without saying so. Details:
 [README](README.md#keeping-agents-out-of-the-main-checkout).
 
 Nothing to do unless you want it. It adds a hook on file edits, which allows everything
