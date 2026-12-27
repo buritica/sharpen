@@ -387,10 +387,10 @@ back. The rest stay, each with its reason; one that looks abandoned (no PR, or o
 unmerged) is only ever listed. Merged is what GitHub says through `gh`, so without `gh` signed
 in nothing is removed.
 
-When a new session starts on Claude Code, Codex or pi, `worktree-note.py` says in one line that
-merged worktrees are lying around. It makes one GitHub call, only when a clean linked worktree
+When a new session starts, `worktree-note.py` says in one line that merged worktrees are lying
+around. It makes one GitHub call, only when a clean linked worktree
 exists, and stays silent when that fails. `git config sharpen.worktreeNote false` turns it off.
-OpenCode has nowhere to show it when a session starts, so it has only the command.
+OpenCode has nowhere to show a line when a session starts, so there you get only the command.
 
 ## OpenCode support
 

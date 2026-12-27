@@ -51,6 +51,7 @@ all of them at once.
 
 ## Session-start note
 
-When a session starts on Claude Code, Codex or pi and finished worktrees are lying around, sdlc
-says so in one line and names this command. It removes nothing. To turn it off:
+When a new session starts and finished worktrees are lying around, sdlc says so in one line and
+names this command (not on OpenCode, which has nowhere to show it). It removes nothing. To turn
+it off:
 `git config sharpen.worktreeNote false`.
