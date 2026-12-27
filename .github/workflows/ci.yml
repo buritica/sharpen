@@ -53,16 +53,19 @@ jobs:
       command: "ruff format --check . && ruff check ."
 
   # The hooks promise to run on "any box with python3". 3.9 is the floor
-  # (macOS's system python3); 3.13 is the newest this repo targets.
+  # (macOS's system python3); 3.13 is the newest this repo targets. Each one
+  # runs every suite, split over three parallel jobs because one job took 4 to 5
+  # minutes. The N in `--shard K/N` must match the number of shards listed here.
   test:
     strategy:
       fail-fast: false
       matrix:
         python: ["3.9", "3.13"]
+        shard: ["1/3", "2/3", "3/3"]
     uses: ./.github/workflows/setup.yml
     with:
       python-version: ${{ matrix.python }}
-      command: "python3 scripts/run-tests.py"
+      command: "python3 scripts/run-tests.py --shard ${{ matrix.shard }}"
 
   marketplace:
     uses: ./.github/workflows/setup.yml

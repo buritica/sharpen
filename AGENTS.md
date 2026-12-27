@@ -246,7 +246,9 @@ where agents run gate 1. Don't rely on file modes to make a write fail; patch th
 CI (`.github/workflows/ci.yml`) runs every job on every PR, on each push to `main`, weekly and
 by hand, with no path filter. `ci-pass` is the one check to require on `main` (branch
 protection or a ruleset; it only gates merges once that setting exists) and fails on any job
-that didn't succeed, skipped included.
+that didn't succeed, skipped included. The `test` job splits the suites over three jobs per
+Python with `run-tests.py --shard K/3`; every suite runs in exactly one of them. If one
+shard gets much slower than the others, update `SUITE_SECONDS` in that script.
 
 Two repo-local hooks back that up before a PR exists: `.githooks/pre-push` (any agent or
 human; it also chains the sdlc plugin's own `pre-push.py`, found through the
