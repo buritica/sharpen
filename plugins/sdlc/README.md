@@ -379,17 +379,20 @@ pi and OpenCode ([`docs/hosts.md`](../../docs/hosts.md) says how on each).
 `/sdlc:ship --merge` removes the task's worktree. A PR merged any other way leaves the
 worktree and its branch behind; `/sdlc:worktrees` clears those (`scripts/worktrees.py`).
 
-It removes a worktree and its local branch only when the PR merged, the PR has every commit in
-the worktree, and nothing in it would be lost: no uncommitted or untracked files, and no
-gitignored file the main checkout lacks a copy of. Gitignored folders (`node_modules/`,
-`.sharpen/`) go with it. It prints the commit each branch was at, so a branch can be brought
+It removes a worktree and its local branch only when the PR merged, the worktree's last commit is
+one of the PR's, no running process is in it (seen on Linux and macOS), and nothing in it would
+be lost: no uncommitted or untracked files, no tracked file marked `--skip-worktree` or
+`--assume-unchanged`, no other worktree inside, and no gitignored file the main checkout lacks a
+copy of. What goes with it: gitignored folders (`node_modules/`) that don't hold a git repo,
+folders that ignore themselves (`.venv/`, sharpen's reports), links, `.DS_Store` and `.pyc`
+files. It prints the commit each branch was at, so a branch can be brought
 back. The rest stay, each with its reason; one that looks abandoned (no PR, or one closed
 unmerged) is only ever listed. Merged is what GitHub says through `gh`, so without `gh` signed
 in nothing is removed.
 
 When a new session starts, `worktree-note.py` says in one line that merged worktrees are lying
-around. It makes one GitHub call, only when a clean linked worktree
-exists, and stays silent when that fails. `git config sharpen.worktreeNote false` turns it off.
+around. It makes one GitHub call, for the 100 PRs updated last, only when a clean linked
+worktree exists, and stays silent when that fails. `git config sharpen.worktreeNote false` turns it off.
 OpenCode has nowhere to show a line when a session starts, so there you get only the command.
 
 ## OpenCode support

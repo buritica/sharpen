@@ -12,11 +12,11 @@ them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex
 
 `/sdlc:ship --merge` removes a task's worktree, but a PR merged on GitHub leaves its worktree
 and branch behind. `/sdlc:worktrees` now lists every linked worktree with its PR, and removes
-the ones whose PR merged and that hold nothing uncommitted or unpushed. Abandoned ones are only
+the ones whose PR merged, that hold nothing you'd lose, and that no running process is in. Abandoned ones are only
 listed. `--list` removes nothing. Details: [README](README.md#cleaning-up-worktrees).
 
 A new session on Claude Code, Codex and pi also says in one line when merged worktrees are
-lying around. It is on by default, removes nothing, and needs `gh` signed in. To hide it:
+lying around (on Codex nobody has seen it in a live session yet). It is on by default, removes nothing, and needs `gh` signed in. To hide it:
 
 ```sh
 git config sharpen.worktreeNote false    # add --global for every repo

@@ -13,8 +13,9 @@ import unittest
 SCRIPTS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
 )
-# Answers as GitHub does: one branch's PRs for `head=owner:branch`, else the
-# closed ones. A fail.txt beside it is gh failing with that message.
+# Answers as GitHub does: one branch's PRs for `head=owner:branch`, else all.
+# gh fills in a leading `:branch` itself, which leaves GitHub no colon to filter
+# on. A fail.txt beside it is gh failing with that message.
 GH = """#!{python}
 import json, os, sys, urllib.parse
 here = os.path.dirname(os.path.abspath(__file__))
@@ -24,11 +25,12 @@ if os.path.exists(fail):
 with open(os.path.join(here, "calls"), "a") as f:
     f.write(sys.argv[2] + "\\n")
 prs = json.load(open(os.path.join(here, "prs.json")))
-query = dict(urllib.parse.parse_qsl(sys.argv[2].split("?")[1]))
-if "head" in query:
-    prs = [p for p in prs if "{{owner}}:" + p["head"]["ref"] == query["head"]]
-else:
-    prs = [p for p in prs if p["state"] == query["state"]]
+url = sys.argv[2].replace(":branch", "main")
+head = dict(urllib.parse.parse_qsl(url.split("?")[1])).get("head", "")
+if ":" in head:
+    prs = [p for p in prs if "{{owner}}:" + p["head"]["ref"] == head and not p["fork"]]
+elif not head:
+    prs = [p for p in prs if not p["old"]]
 print(json.dumps(prs))
 """
 
@@ -85,12 +87,15 @@ class Repo(unittest.TestCase):
         self.git("add", ".", cwd=path)
         self.git("commit", "-q", "-m", name, cwd=path)
 
-    def pr(self, path, state="merged", sha=None):
+    def pr(self, path, state="merged", sha=None, fork=False, old=False):
         self.prs.append(
             {
                 "number": len(self.prs) + 1,
                 "state": "open" if state == "open" else "closed",
                 "merged_at": "2026-01-01T00:00:00Z" if state == "merged" else None,
+                "fork": fork,
+                "old": old,
+                "base": {"sha": self.git("rev-parse", "main")},
                 "head": {
                     "ref": self.git("branch", "--show-current", cwd=path),
                     "sha": sha or self.git("rev-parse", "HEAD", cwd=path),
@@ -117,6 +122,10 @@ class Repo(unittest.TestCase):
     def gh_fails(self, text):
         with open(os.path.join(self.bin, "fail.txt"), "w") as f:
             f.write(text)
+
+    def gh_script(self, body):
+        with open(os.path.join(self.bin, "gh"), "w") as f:
+            f.write(f"#!/bin/sh\n{body}\n")
 
     def gh_calls(self):
         try:
@@ -169,7 +178,7 @@ class Clean(Repo):
     def test_commits_the_pr_does_not_have_keep_it(self):
         path = self.merged("more")
         self.commit(path, "later")
-        self.keeps(path, "there are commits here it doesn't have")
+        self.keeps(path, "it doesn't have this worktree's commit")
 
     def test_a_pr_that_went_further_on_github_still_counts(self):
         path = self.worktree("behind")
@@ -214,6 +223,89 @@ class Clean(Repo):
         self.clean()
         self.assertFalse(os.path.exists(path))
 
+    def test_a_fresh_worktree_is_never_taken_for_a_merged_one(self):
+        old = self.worktree("old")
+        self.pr(old)
+        # gh and GitHub between them answer a `branch-*` name with every PR.
+        fresh = os.path.join(self.tmp, "fresh")
+        self.git("worktree", "add", "-q", "-b", "branch-protection", fresh)
+        self.assertIn("(branch-protection): no PR", self.clean())
+        # The same name as a merged PR, with no commit of its own yet.
+        self.git("worktree", "add", "-q", "-b", "fix/old", old)
+        self.keeps(old, "it doesn't have this worktree's commit")
+        self.assertTrue(os.path.isdir(fresh))
+
+    def test_prs_from_a_fork_and_old_ones_are_found(self):
+        for kind in ("fork", "old"):
+            with self.subTest(kind):
+                path = self.worktree(kind)
+                self.pr(path, **{kind: True})
+                self.clean()
+                self.assertFalse(os.path.exists(path))
+
+    def test_a_worktree_inside_another_keeps_both(self):
+        outer = self.merged("outer")
+        inner = os.path.join(outer, "node_modules", "inner")
+        self.git("worktree", "add", "-q", "-b", "fix/inner", inner)
+        self.write(inner, "new.py")
+        self.keeps(outer, "another worktree is inside it")
+        self.assertTrue(os.path.exists(os.path.join(inner, "new.py")))
+
+    def test_a_running_process_keeps_it(self):
+        path = self.merged("busy")
+        p = subprocess.Popen(["sleep", "60"], cwd=path)
+        try:
+            self.keeps(path, "a running process is in it")
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_files_git_status_hides_keep_it(self):
+        self.git("config", "status.showUntrackedFiles", "no")
+        path = self.merged("untracked")
+        self.write(path, "new.py")
+        self.keeps(path, "uncommitted changes")
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            with self.subTest(flag):
+                path = self.merged("hidden" + flag)
+                self.git("update-index", flag, ".gitignore", cwd=path)
+                self.keeps(path, "files git was told not to watch: .gitignore")
+
+    def test_an_ignored_file_in_an_untracked_folder_keeps_it(self):
+        path = self.merged("nested-env")
+        self.write(path, "config/.env")
+        self.keeps(path, "exist only here: config/.env")
+
+    def test_a_repo_in_an_ignored_folder_keeps_it(self):
+        path = self.merged("clone")
+        self.git("init", "-q", os.path.join(path, "node_modules", "fork"))
+        self.keeps(path, "exist only here: node_modules/")
+
+    def test_what_can_be_made_again_does_not_keep_it(self):
+        path = self.merged("junk")
+        self.write(self.repo, ".git/info/exclude", ".DS_Store\nlink\n")
+        self.write(path, ".DS_Store")
+        self.write(path, ".sharpen/sdlc/.gitignore", "*\n")
+        self.write(path, ".sharpen/sdlc/fix/plan.md")
+        os.symlink(self.repo, os.path.join(path, "link"))
+        self.clean()
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_branch_that_moved_meanwhile_is_kept(self):
+        path = self.merged("moved")
+        sha = self.git("rev-parse", "main")
+        real = shutil.which("git")
+        # Another session commits between the removal and the branch delete.
+        with open(os.path.join(self.bin, "git"), "w") as f:
+            f.write(
+                f'#!/bin/sh\n"{real}" "$@"; rc=$?\ncase "$*" in *"worktree remove"*) '
+                f'"{real}" update-ref refs/heads/fix/moved {sha};; esac\nexit $rc\n'
+            )
+        os.chmod(os.path.join(self.bin, "git"), 0o755)
+        self.assertIn("kept branch fix/moved, which moved meanwhile", self.clean())
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.git("rev-parse", "fix/moved"), sha)
+
     def test_delete_ignored_removes_it_anyway(self):
         path = self.merged("env")
         self.write(path, ".env")
@@ -239,9 +331,12 @@ class Clean(Repo):
         path = self.merged("done")
         self.gh_fails("gh: not signed in\nmore\n")
         self.keeps(path, "PR state unknown: gh: not signed in")
-        self.env["PATH"] = os.path.dirname(shutil.which("git"))
-        if shutil.which("gh", path=self.env["PATH"]) is None:
-            self.keeps(path, "PR state unknown: gh is not installed")
+        self.gh_script("echo '<html>sign in</html>'")
+        self.keeps(path, "something other than a list of PRs")
+        os.remove(os.path.join(self.bin, "gh"))
+        os.symlink(shutil.which("git"), os.path.join(self.bin, "git"))
+        self.env["PATH"] = self.bin
+        self.keeps(path, "PR state unknown: gh is not installed")
 
     def test_git_refusing_is_reported_and_fails(self):
         path = self.merged("sub")
@@ -256,7 +351,8 @@ class Clean(Repo):
         self.pr(path)
         r = self.run_script("worktrees.py", "--clean")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("git kept it:", r.stdout)
+        self.assertIn("git refused:", r.stdout)
+        self.assertNotIn("Removed:", r.stdout)
         self.assertTrue(os.path.isdir(path))
 
     def test_no_linked_worktrees(self):
@@ -267,6 +363,8 @@ class Clean(Repo):
         r = self.run_script("worktrees.py", cwd=self.tmp)
         self.assertEqual(r.returncode, 1)
         self.assertIn("not a git repository", r.stderr)
+        r = self.run_script("worktrees.py", "--root", "/nope")
+        self.assertIn("worktrees: no such directory: /nope", r.stderr)
 
 
 class Note(Repo):
@@ -284,6 +382,10 @@ class Note(Repo):
         self.assertIn(": a, b. /sdlc:worktrees", said)
         self.assertEqual(len(self.gh_calls()), 1)
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "a")))
+
+    def test_it_agrees_with_clean_about_a_newer_open_pr(self):
+        self.pr(self.merged("a"), "open")
+        self.assertEqual(self.note(), "")
 
     def test_a_long_list_is_cut(self):
         for i in range(6):
