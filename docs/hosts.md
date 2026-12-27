@@ -51,6 +51,10 @@ On Claude Code, Codex, pi and OpenCode:
   to open a linked worktree ([sdlc's
   README](../plugins/sdlc/README.md#keeping-agents-out-of-the-main-checkout)).
   Edits made through the shell are only caught at the commit.
+- A new session says in one line when worktrees with a merged PR are lying
+  around, and `/sdlc:worktrees` removes them ([sdlc's
+  README](../plugins/sdlc/README.md#cleaning-up-worktrees)). OpenCode has the
+  command but not the line. On Codex the line is unverified.
 - The first commit to a feature branch arms a gate cycle (`small-medium`, or
   `tiny` for a docs-only diff).
 - Gates 2 to 6 record from the receipt each grumpy pass leaves, through

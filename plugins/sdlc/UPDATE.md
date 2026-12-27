@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.39.0
+# sdlc UPDATE — v4.40.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,28 +8,26 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## Added in 4.39.0 — sdlc can keep agents out of the main checkout
+## Added in 4.40.0 — merged worktrees get cleaned up
 
-`/sdlc:plan` opens a worktree, but nothing stopped an agent that skipped it from editing and
-committing in the main checkout. Now a repo can opt in:
+`/sdlc:ship --merge` removes a task's worktree, but a PR merged on GitHub leaves its worktree
+and branch behind. `/sdlc:worktrees` now lists every linked worktree with its PR, and removes
+the ones whose PR merged, that hold nothing you'd lose, and that no running process is in. Abandoned ones are only
+listed. `--list` removes nothing. Details: [README](README.md#cleaning-up-worktrees).
+
+A new session on Claude Code, Codex and pi also says in one line when merged worktrees are
+lying around (on Codex nobody has seen it in a live session yet). It is on by default, removes nothing, and needs `gh` signed in. To hide it:
 
 ```sh
-git config sharpen.requireWorktree true    # in the repo; false undoes it
+git config sharpen.worktreeNote false    # add --global for every repo
 ```
 
-An agent's file edits and `git commit` in the main checkout are then blocked, on Claude Code,
-Codex, pi and OpenCode, with a reason that says how to open a worktree. Your own edits and
-commits are never touched. Gitignored files stay editable, and a file written through the
-shell is only caught at the commit. Update sdlc on every agent you use: one still on 4.38 or
-earlier ignores the setting without saying so. Details:
-[README](README.md#keeping-agents-out-of-the-main-checkout).
-
-Nothing to do unless you want it. It adds a hook on file edits, which allows everything
-while the setting is off.
+`/sdlc:plan` now opens worktrees with `--no-track`, so agents opening several at once don't
+collide on git's config lock. Nothing to do for any of this.
 
 ## Coming from 4.13 or earlier
 
-Twenty-nine releases (4.14 to 4.39) ship together. In upgrade order, what each one asks of an existing repo
+Thirty releases (4.14 to 4.40) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -74,7 +72,8 @@ Twenty-nine releases (4.14 to 4.39) ship together. In upgrade order, what each o
 - **4.36 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying** ([CHANGELOG](CHANGELOG.md)). A docs-only tiny cycle needs `/grumpy:review docs` (grumpy 2.28) before the PR opens; a repo without grumpy needs it installed for docs-only PRs.
 - **4.37 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`** ([CHANGELOG](CHANGELOG.md)). Run `/sdlc:init --refresh` (or `agents_md.py --refresh`) when `--init` or `--status` says the block is stale; a repo with no block runs `/sdlc:init`.
 - **4.38 — opt-in default-branch protection; sdlc-guardrails is removed** ([CHANGELOG](CHANGELOG.md)). Uninstall sdlc-guardrails if you have it, and run `--protect on` where you want `main` protected.
-- **4.39 — opt-in block on agent work in the main checkout** (above). Nothing to do unless you want it.
+- **4.39 — opt-in block on agent work in the main checkout** ([CHANGELOG](CHANGELOG.md)). Nothing to do unless you want it.
+- **4.40 — `/sdlc:worktrees` removes merged worktrees**, and a new session names them (above). Nothing to do.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
 for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records

@@ -140,6 +140,8 @@ When `--merge` is passed or the user says "merge it":
 
 4. Confirm the merge landed: `gh pr view <number> --json state,mergeCommit` shows `MERGED`.
 
+A PR merged any other way (on GitHub, by someone else) leaves its worktree and branch behind; `/sdlc:worktrees` removes those.
+
 Post-merge verification is a consumer-repo concern, not generic sdlc's: repos that run a deploy + verify loop (e.g. a `verify-deploy` script, a confirmation window, Slack reporting) own that in their own `.claude/skills/sdlc/SKILL.md` overlay. Generic sdlc ships the merge and stops.
 
 ## Rules

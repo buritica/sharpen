@@ -10,6 +10,7 @@
  *
  * Event mapping (see docs/pi.md for the full contract):
  *   SessionStart     -> pi `session_start`          -> session-start.py
+ *                      (reason `startup`)         -> worktree-note.py
  *   PreToolUse Bash  -> pi `tool_call` (bash)       -> enforce-sdlc-gates.py
  *   PreToolUse MCP   -> pi `tool_call` (*create_pull_request,
  *                       *create_merge_request)     -> enforce-sdlc-gates.py
@@ -120,10 +121,16 @@ export default function (pi: ExtensionAPI) {
   const held = new Map<string, string[]>();
 
   // SessionStart: write the capability manifest the gate store reads.
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", async (event, ctx) => {
     const out = await runHook("session-start.py", {}, ctx.cwd);
     if (out.failure) {
       ctx.ui.notify(notChecked("session-start.py", out, "the capability manifest was not written"), "warning");
+    }
+    // As the `startup` matcher in hooks.json: not on a reload, resume or fork.
+    // Nobody is there to read it in a headless run.
+    if (event.reason === "startup" && ctx.hasUI) {
+      const note = await runHook("worktree-note.py", {}, ctx.cwd);
+      if (note.systemMessage) ctx.ui.notify(note.systemMessage, "info");
     }
   });
 

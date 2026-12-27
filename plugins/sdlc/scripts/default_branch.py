@@ -20,14 +20,14 @@ KEY = "sharpen.protectDefaultBranch"
 COMMON = ("main", "master")
 
 
-def config_flag(key, cwd=None):
-    """Whether git config `key` is on. An unset key is False; a value git can't
-    read as a boolean raises ValueError, so callers can say so."""
+def config_flag(key, cwd=None, default=False):
+    """Whether git config `key` is on. An unset key is `default`; a value git
+    can't read as a boolean raises ValueError, so callers can say so."""
     try:
         return gs._git("config", "--bool", "--get", key, cwd=cwd) == "true"
     except subprocess.CalledProcessError as e:
         if e.returncode == 1:  # not set
-            return False
+            return default
         raise ValueError(f"git can't read {key} as true or false") from e
 
 

@@ -36,7 +36,7 @@ That's the real text the PR gate writes (a `PreToolUse` hook on Claude Code and 
 2. `/sdlc:gate` runs the chain for that size — a docs-only tweak passes on 3 near-vacuous checks, a real change runs all 8:
    `test → simplify → review → fix → imagine → fix → lint → typecheck`.
 3. A non-critical finding can be deferred instead of fixed — a `ponytail:` marker at the site, visible in the PR, never silent, never for anything critical.
-4. `/sdlc:ship` pushes, opens the PR, and squash-merges once `ci-pass` — the one required check — is green.
+4. `/sdlc:ship` pushes, opens the PR, and squash-merges once `ci-pass` — the one required check — is green. A worktree whose PR merged some other way goes with `/sdlc:worktrees`.
 
 Every step is a real command you can run by hand and inspect. None of it is a black box that just reports "done."
 

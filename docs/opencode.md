@@ -71,7 +71,7 @@ Confirmed live on OpenCode 1.19.6 (see [What was verified](#what-was-verified)):
 
 | Claude hook | OpenCode hook | What the sdlc plugin does |
 |---|---|---|
-| `SessionStart` | plugin init (once per project directory) | Runs `session-start.py`, which writes `.sharpen/data/capabilities.opencode.json` |
+| `SessionStart` | plugin init (once per project directory) | Runs `session-start.py`, which writes `.sharpen/data/capabilities.opencode.json`. The merged-worktrees line other hosts show here has nowhere to go at plugin init, so it is left out; `/sdlc:worktrees` works |
 | `PreToolUse` Bash | `tool.execute.before`, tool `bash` | Runs `enforce-sdlc-gates.py` and `block-direct-gate-record.py`, and throws on a deny |
 | `PreToolUse` MCP | `tool.execute.before`, tool `<server>_create_pull_request` or `_create_merge_request` | Runs `enforce-sdlc-gates.py`, and throws on a deny |
 | `PreToolUse` file edits, `git commit` | `tool.execute.before`, tools `edit`, `write`, `apply_patch`, and `bash` when the command looks like a commit | Runs `worktree-guard.py`, and throws on a deny (not yet run live) |

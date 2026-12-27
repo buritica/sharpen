@@ -241,6 +241,7 @@ test("run-hook: timeouts come from each plugin's hooks.json", () => {
   // Literal, not re-derived from hooks.json, so a bad parse can't mirror itself.
   const expected = {
     "session-start.py": 5,
+    "worktree-note.py": 10,
     "enforce-sdlc-gates.py": 10,
     "block-direct-gate-record.py": 5,
     "auto-init-gate-cycle.py": 10,
@@ -296,6 +297,18 @@ test("sdlc: registers the four events and exports its own plugin root", () => {
   assert.equal(process.env.SHARPEN_HOST, "pi");
   // Neither extension sets the shared name any more.
   assert.equal(process.env.CLAUDE_PLUGIN_ROOT, undefined);
+});
+
+test("sdlc: a new session names finished worktrees; a resumed or headless one doesn't", async () => {
+  const start = async (reason, hasUI) => {
+    const c = { ...ctx(makeRepo("feature/note")), hasUI };
+    const body = 'case "$1" in *worktree-note.py) echo \'{"systemMessage":"1 worktree"}\';; esac';
+    await withFakePython(body, () => sdlc.handlers.get("session_start")({ reason }, c));
+    return c.notes.map((n) => [n.msg, n.level]);
+  };
+  assert.deepEqual(await start("startup", true), [["1 worktree", "info"]]);
+  assert.deepEqual(await start("resume", true), []);
+  assert.deepEqual(await start("startup", false), []);
 });
 
 test("sdlc: agent_end runs the receipt sweep and stays quiet with nothing to record", async () => {

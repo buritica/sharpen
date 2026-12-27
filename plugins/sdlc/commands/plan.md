@@ -29,11 +29,11 @@ Pick a branch name from the task description:
 git fetch origin main -q
 mkdir -p .claude/worktrees
 [ -e .claude/worktrees/.gitignore ] || printf '*\n' > .claude/worktrees/.gitignore  # the folder ignores itself, on any host
-git worktree add -b <prefix>/<short-name> .claude/worktrees/<short-name> origin/main
+git worktree add --no-track -b <prefix>/<short-name> .claude/worktrees/<short-name> origin/main
 cd .claude/worktrees/<short-name>
 ```
 
-`git fetch` (not `git pull`) is deliberate: it updates the `origin/main` remote-tracking ref without needing a working tree, without touching local `main`, and without merging into whatever branch you happen to be on. The worktree then branches off `origin/main` directly, so local `main` staleness is irrelevant — **never use bare `main` as the base**. If fetch fails, stop and resolve before proceeding. If `git worktree add -b` fails because the branch already exists, stop and say which worktree holds it; do not pick another name.
+`git fetch` (not `git pull`) is deliberate: it updates the `origin/main` remote-tracking ref without needing a working tree, without touching local `main`, and without merging into whatever branch you happen to be on. The worktree then branches off `origin/main` directly, so local `main` staleness is irrelevant — **never use bare `main` as the base**. If fetch fails, stop and resolve before proceeding. `--no-track` keeps agents that open worktrees at the same time from colliding on the lock of the shared `.git/config`. If `git worktree add` fails because the branch already exists, stop and say which worktree holds it; do not pick another name.
 
 If you're already inside a worktree off the right base (a re-run from the path a spec stop printed, say), skip the block above, but still run the artifact-folder block at the end of this step: Step 2 needs `$ARTIFACT_DIR` to find the spec. Otherwise, before the block above, run `git worktree list --porcelain` to find this task's worktree from an earlier run (a re-run after a spec, say): one matches when its branch equals `<prefix>/<short-name>`, or its `<path>/.sharpen/sdlc/<branch>/spec.md` or `plan.md` exists for this task. On a match, `cd` there and skip the block above (not the artifact-folder one): the spec lives in that worktree's `.sharpen/sdlc/<branch>/`, and a second worktree would never see it. If you're on main with uncommitted changes, **stop and ask the user how to handle them** before moving — do not silently discard or carry them across.
 
