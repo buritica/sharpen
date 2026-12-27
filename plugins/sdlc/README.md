@@ -136,6 +136,7 @@ The `scripts/` are stdlib python (`gate_store.py`, `gate_receipts.py`, `gate_con
 - `pr_paths.py` — the one answer to "does this tool call open a PR, for which branch, in which checkout?", shared by every host: `gh pr create` and its `gh pr new` alias, `gh api` POSTs to `repos/<o>/<r>/pulls` and the graphql `createPullRequest` mutation, `glab mr create`, `hub pull-request`, `git push -o merge_request.create`, and MCP `create_pull_request`/`create_merge_request` tools. A head the shell would expand (`--head "$(git branch --show-current)"`, `$B`, `{}`) or `HEAD`/`@` resolves to the checked-out branch instead of reading as an unknown branch. When the cwd isn't the PR's checkout (an MCP call, `-R owner/repo`, a cloud session sitting above several repos), it finds the checkout whose remote matches, comparing by path suffix so a host, URL or nested GitLab group spelling still matches. A cwd checkout whose own store has a cycle for the PR's branch is judged first, so a sibling clone of an upstream can't capture `-R upstream/repo` from a gated fork. MCP heads are read from `head`, `source_branch`, `sourceBranch`, `sourceRefName`, `headRefName` or `head_branch` (`refs/heads/` stripped); with none, the cwd's branch is judged, with a note. When none matches and the cwd is a checkout, it judges that checkout, with a note; only from a non-checkout cwd does a named repo with no checkout in reach allow, with a note. It does not try to read opaque scripts, user gh aliases, `curl` or `$GH`-style spellings; the pre-push floor covers those.
 - `enforce-sdlc-gates.py` (PreToolUse on `Bash`, plus `Monitor` and MCP PR tools) — blocks every PR path `pr_paths.py` recognizes until all required gates for the branch's tier pass. On a receipt-backed cycle it also blocks when a commit has landed since the last review gate, naming the stale gates and pointing at `--carry`. Opt-in: no cycle for the branch → allowed (an MCP PR says so, since a branch pushed only through MCP never arms a cycle); an unreadable store fails closed.
 - `block-direct-gate-record.py` (PreToolUse on `Bash` and `Monitor`) — blocks manual `--record` of skill-gated gates (`simplify`, `grumpy-*`) before the command runs, with a message pointing at the skill, and blocks hand-driving `auto-record-skill-gate.py`. It reads argv via `shell_parse.py`, so wrapped forms are caught; anything it can't resolve is left to the store, which refuses it there.
+- `worktree-guard.py` (PreToolUse on `Bash`, `Monitor` and the file-edit tools) — with `sharpen.requireWorktree` on, blocks an agent's file edits and `git commit` in the main checkout and says how to open a worktree ([below](#keeping-agents-out-of-the-main-checkout)). Off, it allows everything.
 - `auto-record-skill-gate.py` (PostToolUse Skill) — records the matching gate after `/grumpy:simplify`, `/grumpy:review`, `/grumpy:imagine`, `/grumpy:fix`. On a receipt-backed cycle it records only once the pass's receipt exists; `--verify` and the receipt sweep reach the same `authorized=True` recorder. It skips when the Skill call itself reported an error, and redirects (rather than silently no-oping) a stale invocation of an old, renamed skill name (`gate_store.RENAMED_SKILLS`). Note what it can and cannot attest: PostToolUse fires when the *tool* returns, and a Skill call returns the skill's instructions — so this proves the skill was invoked, not that the agent then followed it. The guard stops an agent talking itself past its own process gate; it is not adversarial. When the current branch has no cycle it will adopt a cycle from another checked-out branch only if there is exactly one candidate — a gate stamped on the wrong branch cannot be corrected. Recording `simplify` or either fix gate also clears any already-recorded `tests`/`lint`/`typecheck` (`gate_store.CODE_MUTATING_GATES`) — those three pass by editing code, so a bash-gate stamp from before the edit no longer verifies anything, and the hook surfaces the clear loudly rather than leaving it to `--status` to notice later. **Receipt-backed cycles** (every cycle created since 4.14.0): the Skill event fires when the instructions load, before the work, so it records only when the pass's receipt already exists; in practice `--verify` or the Stop sweep records the gate.
 - `sweep-skill-receipts.py` (Stop; pi `agent_end`; OpenCode `session.idle`) — at the end of each turn, records every skill gate whose grumpy receipt is already on disk and names the branch's HEAD or an ancestor of it (a later fix may have committed). It says so when the store can't be read. Never blocks, never touches a legacy cycle.
 - `auto-init-gate-cycle.py` (PostToolUse Bash) — starts a gate cycle on the first `git commit` to a non-default branch, which is what makes enforcement opt-out rather than opt-in. Defaults to `small-medium`, auto-downgraded to `tiny` when every file changed since `main`/`master` confidently matches a docs/text/asset allowlist (conservative by construction — an unrecognized extension or an undeterminable diff keeps `small-medium`). It announces the arming (exit 2 — visible, non-blocking; the commit already ran), because for anyone who never runs `/sdlc:gate` that is the only notice of which tier landed and how to widen or narrow it. A commit that leaves the branch with *no* cycle says so the same way; genuinely routine outcomes stay quiet.
@@ -198,12 +199,15 @@ Codex", has the checks):
 
 - The install path above: `codex plugin marketplace add`, `/plugins` and
   trusting the hooks with `/hooks`.
-- MCP PR tools. The second `PreToolUse` entry in `hooks/hooks.json` (matcher
-  `Monitor|mcp__.*create_(pull|merge)_request$`) blocks an MCP
+- MCP PR tools. The `PreToolUse` entry in `hooks/hooks.json` whose matcher
+  is `Monitor|mcp__.*create_(pull|merge)_request$` blocks an MCP
   `create_pull_request` call and a `Monitor` call running `gh pr create` on
   Claude Code. Codex's hooks docs say `PreToolUse` fires for MCP tools under the
   same `mcp__<server>__<tool>` names, but nobody has watched it. The git
   pre-push floor applies either way.
+- The worktree guard on file edits. Codex's source shows `apply_patch` reaching
+  `PreToolUse` with the patch text in `tool_input.command`, and a `Write` or `Edit`
+  matcher matching it too, but nobody has watched the block.
 - Whether Codex fills in `${CLAUDE_PLUGIN_ROOT}` in skill text.
 - Whether its `Stop` hook fires, which would make recording automatic.
 - Which environment variable names the host. Until one is known, a Codex
@@ -261,6 +265,7 @@ existing script, and maps its exit code / stderr back to a pi decision:
 |---|---|---|
 | `SessionStart` | `session_start` | run `session-start.py` (the extension exports `SHARPEN_HOST=pi` first) |
 | `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; block on exit 2 |
+| `PreToolUse` file edits, `git commit` | `tool_call` (edit, write, bash) | run `worktree-guard.py`; block on exit 2, with no override prompt |
 | `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; its exit-2 notice goes to the tool result and `ctx.ui.notify` |
 | `Stop` | `agent_end` | run `sweep-skill-receipts.py`; surface its notice |
 | `PostToolUse` Skill | — | not needed: skill gates record from receipts |
@@ -334,6 +339,39 @@ an empty remote is allowed, and commits on the default branch are not stopped, o
 It is a local guard, per clone. A required check or ruleset on the host is what protects
 the branch for everyone.
 
+## Keeping agents out of the main checkout
+
+Off by default. `/sdlc:plan` opens a linked worktree, but an agent that skips it can still
+edit and commit in your main checkout, next to your own uncommitted work. To stop that, in
+the repo:
+
+```sh
+git config sharpen.requireWorktree true    # or false
+```
+
+An agent's file edit or `git commit` in the main checkout is then blocked, on any branch,
+and the reason tells it to use the task's worktree or open one. It is an agent hook, not a
+git hook, so your own edits and commits are never touched. It works on Claude Code, Codex,
+pi and OpenCode ([`docs/hosts.md`](../../docs/hosts.md) says how on each).
+
+- Still allowed in the main checkout: gitignored files, and everything that isn't an edit or
+  a commit (reading, tests, `git pull`, `git worktree add`).
+- A file written through the shell (`sed -i`, a redirect) isn't seen; the `git commit` that
+  follows is. A commit through a git alias isn't, and one in a directory the command text
+  can't name (`cd "$DIR"`) goes through with a notice.
+- Every repo on the machine: `git config --global sharpen.requireWorktree true`. A repo with
+  no commits yet is left alone, and in one with no remote the worktree opens from `HEAD`.
+- The setting belongs to one clone and isn't committed. A cloud session's fresh clone is
+  already isolated and doesn't have it, so nothing is blocked there.
+- It fails open with a notice when the setting isn't a boolean, git can't read the repo, or
+  the hook can't run.
+- To check it is on: `git config --get sharpen.requireWorktree` should print `true`, and an
+  agent asked to edit a tracked file in the main checkout should be refused. An agent on sdlc
+  4.38 or earlier, or a Codex whose hooks aren't trusted again after an update, edits as if
+  the setting were off.
+- A merge or rebase in progress in the main checkout can only be finished there. The agent is
+  told to abort it if it started it, and to leave it to you if not.
+
 ## OpenCode support
 
 OpenCode, the agent Ramp's Inspect runs, has no Claude hooks, so this plugin
@@ -344,6 +382,7 @@ does, through the pi extension's own `runHook`:
 |---|---|---|
 | `SessionStart` | plugin init | run `session-start.py` (`SHARPEN_HOST=opencode` is set first) |
 | `PreToolUse` Bash, MCP PR tools | `tool.execute.before` | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; throw on exit 2 |
+| `PreToolUse` file edits, `git commit` | `tool.execute.before` | run `worktree-guard.py`; throw on exit 2 |
 | `PostToolUse` Bash | `tool.execute.after` | run `auto-init-gate-cycle.py`; append its exit-2 notice to the tool output |
 | `Stop` | `session.idle` event | run `sweep-skill-receipts.py` |
 
@@ -361,6 +400,7 @@ was verified live.
 - **grumpy** installed? Gates 3-6 use `/grumpy:review`, `/grumpy:fix`, `/grumpy:imagine`. Without grumpy, the agent performs self-review and announces the fallback at the start of the gate — but note that self-review **cannot record** gates 3-6: they record only from the receipt a real grumpy pass leaves. With the hooks registered and grumpy absent, a `small-medium`/`significant` cycle cannot complete, so install grumpy or use the `tiny` cycle where it genuinely applies (not for a docs-only diff, whose `tiny` cycle needs `/grumpy:review docs`).
 - **sdlc hooks registered** (from `hooks/hooks.json`)? Opening a PR (any path in `pr_paths.py`) is blocked until all required gates pass for the branch. Without hooks, the gate chain is advisory apart from the git pre-push floor.
 - **`sharpen.protectDefaultBranch`** on? The git pre-push hook also refuses pushes to the default branch, independent of gate tracking.
+- **`sharpen.requireWorktree`** on? Agent edits and commits in the main checkout are blocked, whether or not a cycle exists.
 - Works with any language/framework — runs the commands AGENTS.md declares, and auto-detects the toolchain from lock files and config for anything it doesn't.
 
 ## Worktree targeting
@@ -378,7 +418,7 @@ The hook resolves its own worktree root and, when a cycle is routed from it, rec
 ## Core principles
 
 - TDD strict: failing test → minimal pass → refactor
-- Always work in worktrees, never edit main
+- Always work in worktrees, never edit main ([enforced, if you opt in](#keeping-agents-out-of-the-main-checkout))
 - A change after the chain resets it, unless `--carry` shows it can't change what the review saw (see `commands/gate.md`, "Carry")
 - Squash merge, conventional commits
 

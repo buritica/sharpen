@@ -1,4 +1,4 @@
-# sdlc UPDATE — v4.38.0
+# sdlc UPDATE — v4.39.0
 
 `/sdlc:init` reads this file first (step 0) to learn what this version adds and what an
 existing repo may need wired up. If you are installing for the first time, there is
@@ -8,43 +8,28 @@ releases move to [`CHANGELOG.md`](CHANGELOG.md) once superseded.
 On Codex, every plugin update, this one included, leaves the hooks "Failed" until you trust
 them again in `/plugins` ([docs/hosts.md](../../docs/hosts.md), "Verifying Codex").
 
-## Added in 4.38.0 — sdlc can protect the default branch; sdlc-guardrails is removed
+## Added in 4.39.0 — sdlc can keep agents out of the main checkout
 
-sdlc said nothing about work done on the default branch: no cycle arms there, so a commit
-and push to `main` met no gate. The git pre-push hook can now refuse it. Off by default:
+`/sdlc:plan` opens a worktree, but nothing stopped an agent that skipped it from editing and
+committing in the main checkout. Now a repo can opt in:
 
 ```sh
-python3 <sdlc>/scripts/install-pre-push.py --protect on    # in the repo; `off` undoes it
+git config sharpen.requireWorktree true    # in the repo; false undoes it
 ```
 
-This sets `git config sharpen.protectDefaultBranch` and installs the hook, which refuses a
-push that updates or deletes `main`, `master` or the remote's recorded default branch, from
-any agent or terminal.
-`SDLC_ALLOW_PUSH=1 git push` lets one through. Details, and what to do under husky, lefthook
-or `core.hooksPath`: [README](README.md#protecting-the-default-branch).
+An agent's file edits and `git commit` in the main checkout are then blocked, on Claude Code,
+Codex, pi and OpenCode, with a reason that says how to open a worktree. Your own edits and
+commits are never touched. Gitignored files stay editable, and a file written through the
+shell is only caught at the commit. Update sdlc on every agent you use: one still on 4.38 or
+earlier ignores the setting without saying so. Details:
+[README](README.md#keeping-agents-out-of-the-main-checkout).
 
-The sdlc-guardrails plugin, whose per-agent hook guessed from the command text and missed a
-plain `git push` and linked worktrees, is gone. If you had it:
-
-- First, in each repo it protected, run `--protect on`. `/guard list` names them; if that is
-  gone already, they are `protectedRepos` in `sdlc-guardrails.json` (in `$CLAUDE_CONFIG_DIR`,
-  or `~/.claude`). `record-gate.py --init` and `--status`, and a commit on `main` through an
-  agent, also print a note in such a repo until you run `--protect on` or `off`.
-- If you used `/guard default-on`: `git config --global sharpen.protectDefaultBranch true`,
-  then `--protect off` in each `unprotectedRepos` entry. It takes effect in a repo once its
-  hook is from 4.38: run `install-pre-push.py` or `/sdlc:gate` there once.
-- Claude Code: `claude plugin uninstall sdlc-guardrails`. On Codex, remove it in `/plugins`.
-  On pi, `pi remove` it if you installed it on its own.
-- OpenCode: rerun `install-opencode.py`, which drops its entry; in an `opencode.jsonc`, which
-  it won't rewrite, delete the `guardrails.ts` line yourself. `--guardrails` is ignored now.
-- Then delete `sdlc-guardrails.json`. `SDLC_ALLOW_MAIN` is no longer read.
-- Update sdlc on every agent you use in a protected repo. They share one hook path, and an
-  sdlc before 4.38 that runs last points it at scripts that don't know the setting.
-- What changes: a commit on the default branch is no longer stopped, only its push.
+Nothing to do unless you want it. It adds a hook on file edits, which allows everything
+while the setting is off.
 
 ## Coming from 4.13 or earlier
 
-Twenty-eight releases (4.14 to 4.38) ship together. In upgrade order, what each one asks of an existing repo
+Twenty-nine releases (4.14 to 4.39) ship together. In upgrade order, what each one asks of an existing repo
 (full notes for each are in [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **4.14 — skill gates record from receipts.** Each grumpy pass leaves a receipt naming the
@@ -88,7 +73,8 @@ Twenty-eight releases (4.14 to 4.38) ship together. In upgrade order, what each 
 - **4.35 — a changelog check at gate 1, opt-in** ([CHANGELOG](CHANGELOG.md)). Nothing to do unless the repo publishes versions; then re-run `/sdlc:init` step 10 with `--changelog`.
 - **4.36 — docs-only PRs get one docs review; README and changelog edits stop auto-carrying** ([CHANGELOG](CHANGELOG.md)). A docs-only tiny cycle needs `/grumpy:review docs` (grumpy 2.28) before the PR opens; a repo without grumpy needs it installed for docs-only PRs.
 - **4.37 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`** ([CHANGELOG](CHANGELOG.md)). Run `/sdlc:init --refresh` (or `agents_md.py --refresh`) when `--init` or `--status` says the block is stale; a repo with no block runs `/sdlc:init`.
-- **4.38 — opt-in default-branch protection; sdlc-guardrails is removed** (above). Uninstall sdlc-guardrails if you have it, and run `--protect on` where you want `main` protected.
+- **4.38 — opt-in default-branch protection; sdlc-guardrails is removed** ([CHANGELOG](CHANGELOG.md)). Uninstall sdlc-guardrails if you have it, and run `--protect on` where you want `main` protected.
+- **4.39 — opt-in block on agent work in the main checkout** (above). Nothing to do unless you want it.
 
 Upgrade grumpy to **2.25** at the same time, for 4.34's `tests` checklist; **2.17** is the floor
 for gates to record (**2.21** on OpenCode, for its plugin). sdlc 4.34 with an older grumpy still records

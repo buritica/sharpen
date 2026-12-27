@@ -4,6 +4,8 @@
 Shared by pre-push.py, which refuses the push, install-pre-push.py, which turns
 the guard on and names what it covers, and the gate scripts, which say when a
 repo lost the protection the removed sdlc-guardrails plugin gave it.
+worktree-guard.py reads its own setting through `config_flag`, and the default
+branch through `recorded`.
 
 Pure stdlib.
 """
@@ -18,15 +20,20 @@ KEY = "sharpen.protectDefaultBranch"
 COMMON = ("main", "master")
 
 
-def protected(cwd=None):
-    """Whether this repo opted in. An unset key is False; a value git can't
+def config_flag(key, cwd=None):
+    """Whether git config `key` is on. An unset key is False; a value git can't
     read as a boolean raises ValueError, so callers can say so."""
     try:
-        return gs._git("config", "--bool", "--get", KEY, cwd=cwd) == "true"
+        return gs._git("config", "--bool", "--get", key, cwd=cwd) == "true"
     except subprocess.CalledProcessError as e:
         if e.returncode == 1:  # not set
             return False
-        raise ValueError(f"git can't read {KEY} as true or false") from e
+        raise ValueError(f"git can't read {key} as true or false") from e
+
+
+def protected(cwd=None):
+    """Whether this repo opted in. Raises as `config_flag` does."""
+    return config_flag(KEY, cwd)
 
 
 def recorded(remote, cwd=None):

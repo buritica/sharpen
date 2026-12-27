@@ -15,6 +15,8 @@
  *                                                      block-direct-gate-record.py
  *   PreToolUse MCP    -> `tool.execute.before` on    -> enforce-sdlc-gates.py
  *                        `<server>_create_pull_request` / `_create_merge_request`
+ *   PreToolUse edits  -> `tool.execute.before` on    -> worktree-guard.py
+ *                        edit, write, apply_patch, and bash that mentions a commit
  *   PostToolUse Bash  -> `tool.execute.after` bash   -> auto-init-gate-cycle.py
  *   Stop              -> `session.idle` event        -> sweep-skill-receipts.py
  *   PostToolUse Skill -> none: OpenCode's `skill` tool fires when a skill
@@ -46,7 +48,7 @@
  */
 
 import type { Plugin } from "@opencode-ai/plugin";
-import { type HookResult, PLUGIN_ROOT, notChecked, runHook } from "../extensions/lib/run-hook";
+import { type HookResult, PLUGIN_ROOT, maybeCommit, notChecked, runHook } from "../extensions/lib/run-hook";
 import { registerSkills } from "./lib/skills";
 
 const HOST = "opencode";
@@ -56,6 +58,8 @@ Object.assign(process.env, ENV);
 // Same suffix rule as pr_paths._MCP_PR_TOOL (python stays the source of truth).
 // OpenCode names an MCP tool `<server>_<tool>`.
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
+
+const EDIT_TOOL = /^(?:edit|write|apply_patch)$/;
 
 /**
  * A hook with no tool output to carry its notice (plugin init, session.idle)
@@ -84,16 +88,30 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
 
     "tool.execute.before": async (input, output) => {
       const isBash = input.tool === "bash";
-      if (!isBash && !MCP_PR_TOOL.test(input.tool)) return;
+      const isEdit = EDIT_TOOL.test(input.tool);
+      if (!isBash && !isEdit && !MCP_PR_TOOL.test(input.tool)) return;
       const command = isBash ? String(output.args?.command ?? "") : "";
       const payload = {
         hook_event_name: "PreToolUse",
         tool_name: isBash ? "Bash" : input.tool,
-        tool_input: isBash ? { command } : output.args,
+        // `workdir` is where OpenCode runs the command; without it a commit in a
+        // worktree is judged in the session's directory.
+        tool_input: isBash ? { command, workdir: output.args?.workdir } : output.args,
         cwd: directory,
       };
 
       const held: string[] = [];
+      const hold = () => {
+        if (held.length) notices.set(input.callID, held.join("\n\n[sharpen] "));
+      };
+      if (isEdit || maybeCommit(command)) {
+        const guard = await runHook("worktree-guard.py", payload, directory);
+        if (guard.denied) throw new Error(guard.stderr.trim() || "Work in a linked worktree, not the main checkout.");
+        if (guard.failure) held.push(notChecked("worktree-guard.py", guard));
+        if (guard.systemMessage) held.push(guard.systemMessage);
+      }
+      if (isEdit) return hold();
+
       const enforce = await runHook("enforce-sdlc-gates.py", payload, directory);
       // The script's own message already says how to finish the chain.
       if (enforce.denied) {
@@ -112,7 +130,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       }
 
       if (enforce.systemMessage) held.push(enforce.systemMessage);
-      if (held.length) notices.set(input.callID, held.join("\n\n[sharpen] "));
+      hold();
     },
 
     "tool.execute.after": async (input, output) => {
@@ -122,16 +140,14 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       notices.delete(input.callID);
 
       const command = String(input.args?.command ?? "");
-      // Conservative pre-filter, as on pi: over-matching costs one spawn,
-      // under-matching would leave a branch without a gate cycle.
-      if (input.tool === "bash" && /\bgit\b/.test(command) && /commit|\bci\b/.test(command)) {
+      if (input.tool === "bash" && maybeCommit(command)) {
         const exit = output.metadata?.exit;
         const out = await runHook(
           "auto-init-gate-cycle.py",
           {
             hook_event_name: "PostToolUse",
             tool_name: "Bash",
-            tool_input: { command },
+            tool_input: { command, workdir: input.args?.workdir },
             tool_response: { is_error: typeof exit === "number" && exit !== 0 },
             cwd: directory,
           },

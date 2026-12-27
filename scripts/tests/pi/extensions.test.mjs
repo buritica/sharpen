@@ -330,6 +330,38 @@ test("sdlc: non-bash tool calls are ignored", async () => {
   assert.equal(r, undefined);
 });
 
+test("sdlc: with sharpen.requireWorktree, edits and commits in the main checkout are blocked", async () => {
+  const repo = makeRepo("feature/wt");
+  const wt = join(tmp("pi-wt-"), "wt");
+  git(repo, "worktree", "add", "-q", "-b", "feature/wt2", wt);
+  const calls = [
+    { toolName: "edit", toolCallId: "w1", input: { path: "a.py", edits: [] } },
+    { toolName: "write", toolCallId: "w2", input: { path: "a.py", content: "" } },
+    bash("git commit -m x", "w3"),
+  ];
+  const fire = (call, c) => sdlc.handlers.get("tool_call")(call, c);
+  for (const call of calls) assert.equal(await fire(call, ctx(repo)), undefined, "off by default");
+  git(repo, "config", "sharpen.requireWorktree", "true");
+  for (const call of calls) {
+    const c = ctx(repo, { ui: true, confirm: true });
+    const r = await fire(call, c);
+    assert.equal(r.block, true);
+    assert.match(r.reason, /git worktree add/);
+    assert.equal(r.terminate, undefined, "the model carries on in a worktree");
+    assert.equal(c.prompts.length, 0);
+    assert.equal(await fire(call, ctx(wt)), undefined);
+  }
+});
+
+test("sdlc: an edit the worktree guard couldn't check goes through, and says so", async () => {
+  const c = ctx(makeRepo());
+  const call = { toolName: "edit", toolCallId: "w4", input: { path: "a.py" } };
+  assert.equal(await withFakePython("exit 1", () => sdlc.handlers.get("tool_call")(call, c)), undefined);
+  assert.match(c.notes[0].msg, /^worktree-guard\.py could not run/);
+  const patch = await sdlc.handlers.get("tool_result")({ ...call, content: [] }, c);
+  assert.match(resultText(patch), /worktree-guard\.py could not run/);
+});
+
 test("sdlc: gh pr create with no gate cycle is allowed (opt-in)", async () => {
   const r = await sdlc.handlers.get("tool_call")(bash("gh pr create --fill"), ctx(makeRepo("feature/b")));
   assert.equal(r, undefined);

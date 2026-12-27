@@ -37,6 +37,7 @@ install. The bundle's version is sdlc's version, so it moves whenever sdlc does.
 | `SessionStart` | `session_start` | run `session-start.py` (writes `capabilities.pi.json`; the extension exports `SHARPEN_HOST=pi`) |
 | `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` then `block-direct-gate-record.py`; block on exit 2 |
 | `PreToolUse` MCP PR tools | `tool_call` (any tool named `*create_pull_request` / `*create_merge_request`; pi has no built-in MCP, so this sees an MCP tool only when an extension registers it as its own pi tool, e.g. pi-mcp-extension's `mcp_<server>_create_pull_request` in direct mode. An adapter that routes every call through one proxy tool is not seen; the git pre-push floor covers it) | run `enforce-sdlc-gates.py` with the real tool name and input; block on exit 2 |
+| `PreToolUse` file edits, `git commit` | `tool_call` (`edit`, `write`, and `bash` when the command looks like a commit) | run `worktree-guard.py`; block on exit 2. No confirmation dialog and no `terminate`: the reason tells the model to carry on in a worktree. The person's way out is `git config sharpen.requireWorktree false` |
 | `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; append its exit-2 stderr and any `systemMessage` to the tool result and `ctx.ui.notify` them; drop exit-0 stderr (Claude Code's debug log) |
 | `PostToolUse` Skill | — | **no pi equivalent** (pi has no `Skill` tool); not needed, gates record from receipts |
 | `Stop` | `agent_end` | run `sweep-skill-receipts.py`: record every skill gate whose grumpy receipt is on disk; never blocks |
@@ -44,7 +45,8 @@ install. The bundle's version is sdlc's version, so it moves whenever sdlc does.
 ## Replicating the gate confirmations
 
 Claude shows an interactive modal when a `PreToolUse` hook denies a tool, and
-only a human can override. pi replicates this with `ctx.ui.confirm`:
+only a human can override. pi replicates this with `ctx.ui.confirm` for the PR
+gate and direct gate recording (not the worktree guard, above):
 
 - **TUI mode**: the denial reason is shown in a confirmation dialog with an
   explicit human "proceed anyway" override: a human decision, never a model

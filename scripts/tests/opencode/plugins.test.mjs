@@ -181,6 +181,38 @@ test("sdlc: tools other than bash and MCP PR tools are ignored", async () => {
   await h["tool.execute.before"](call("read"), { args: { filePath: "x", command: "gh pr create" } });
 });
 
+test("sdlc: with sharpen.requireWorktree, edits and commits in the main checkout throw", async () => {
+  const repo = makeRepo("feature/wt");
+  const wt = join(tmp("oc-wt-"), "wt");
+  git(repo, "worktree", "add", "-q", "-b", "feature/wt2", wt);
+  const patchText = "*** Begin Patch\n*** Update File: a.py\n*** End Patch";
+  const calls = (dir) => [
+    ["edit", { args: { filePath: join(dir, "a.py") } }],
+    ["write", { args: { filePath: join(dir, "a.py") } }],
+    ["apply_patch", { args: { patchText } }],
+    ["bash", bashArgs("git commit -m x")],
+  ];
+  const main = await hooks("sdlc", repo);
+  const linked = await hooks("sdlc", wt);
+  for (const [tool, out] of calls(repo)) await main["tool.execute.before"](call(tool), out);
+  git(repo, "config", "sharpen.requireWorktree", "true");
+  for (const [tool, out] of calls(repo)) {
+    await assert.rejects(main["tool.execute.before"](call(tool), out), /git worktree add/, tool);
+  }
+  for (const [tool, out] of calls(wt)) await linked["tool.execute.before"](call(tool), out);
+  // OpenCode's bash takes the directory as an argument instead of a `cd`.
+  await main["tool.execute.before"](call("bash"), { args: { command: "git commit -m x", workdir: wt } });
+});
+
+test("sdlc: an edit the worktree guard couldn't check goes through, and says so", async () => {
+  const h = await hooks("sdlc", makeRepo());
+  const args = { filePath: "a.py" };
+  const out = { title: "", output: "ok", metadata: {} };
+  await withoutPython(() => h["tool.execute.before"](call("edit", "w9"), { args }));
+  await h["tool.execute.after"]({ ...call("edit", "w9"), args }, out);
+  assert.match(out.output, /^ok\n\n\[sharpen\] worktree-guard\.py could not run/);
+});
+
 test("sdlc: gh pr create with no gate cycle is allowed (opt-in)", async () => {
   const h = await hooks("sdlc", makeRepo("feature/b"));
   await h["tool.execute.before"](call("bash"), bashArgs("gh pr create --fill"));
