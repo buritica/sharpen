@@ -74,6 +74,7 @@ Confirmed live on OpenCode 1.19.6 (see [What was verified](#what-was-verified)):
 | `SessionStart` | plugin init (once per project directory) | Runs `session-start.py`, which writes `.sharpen/data/capabilities.opencode.json` |
 | `PreToolUse` Bash | `tool.execute.before`, tool `bash` | Runs `enforce-sdlc-gates.py` and `block-direct-gate-record.py`, and throws on a deny |
 | `PreToolUse` MCP | `tool.execute.before`, tool `<server>_create_pull_request` or `_create_merge_request` | Runs `enforce-sdlc-gates.py`, and throws on a deny |
+| `PreToolUse` file edits, `git commit` | `tool.execute.before`, tools `edit`, `write`, `apply_patch`, and `bash` when the command looks like a commit | Runs `worktree-guard.py`, and throws on a deny (not yet run live) |
 | `PostToolUse` Bash | `tool.execute.after`, tool `bash` | Runs `auto-init-gate-cycle.py`, and appends its exit-2 stderr and any `systemMessage` to the tool output; exit-0 stderr is dropped, as Claude Code keeps it in its debug log |
 | `Stop` | `event`, type `session.idle` | Runs `sweep-skill-receipts.py` |
 | `PostToolUse` Skill | none | Not needed: gates 2 to 6 record from grumpy receipts |
@@ -145,6 +146,8 @@ Not verified yet:
 - A real model following `/sdlc:gate` and the grumpy passes end to end.
   The mock only proves the plumbing. `scripts/prove-chain.py --host opencode`
   runs that check; see [Proving the chain](hosts.md#proving-the-chain).
+- The worktree guard (`sharpen.requireWorktree`). The tool and argument names
+  come from OpenCode 1.19.6's source.
 - An MCP PR tool's name in a live session. The test assumes OpenCode's
   `<server>_<tool>` naming.
 - OpenCode versions other than 1.19.6, and its newer plugin API

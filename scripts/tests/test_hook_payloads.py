@@ -143,6 +143,15 @@ class HookPayloadReplay(unittest.TestCase):
                 r = self.run_hook(os.path.join(SDLC, "block-direct-gate-record.py"), p)
                 self.assertEqual(r.returncode, 2, r.stderr.decode())
 
+    def test_file_edit_in_the_main_checkout_follows_the_setting(self):
+        guard = os.path.join(SDLC, "worktree-guard.py")
+        for label, p in self.sources("pretooluse-file-edit"):
+            for setting, code in (("false", 0), ("true", 2)):
+                with self.subTest(payload=label, setting=setting):
+                    git(self.repo, "config", "sharpen.requireWorktree", setting)
+                    r = self.run_hook(guard, p)
+                    self.assertEqual(r.returncode, code, r.stderr.decode())
+
     def test_commit_on_feature_branch_arms_a_cycle(self):
         for label, p in self.sources("posttooluse-git-commit"):
             with self.subTest(payload=label):

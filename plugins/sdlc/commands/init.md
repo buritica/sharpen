@@ -302,6 +302,11 @@ chain's floor, not an echo of CI.)
 > `python3 "${SDLC_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/install-pre-push.py" --protect on`.
 > If it reports hooks managed elsewhere, as after the `core.hooksPath` wiring
 > above, add the line it prints to the repo's pre-push hook, or nothing enforces it.
+>
+> sdlc's agent hooks can also block an agent's edits and commits in the main checkout, so
+> its work always lands in a worktree. Offer that too, and only with a yes run, as the last
+> thing this command does (it would block init's own edits here):
+> `git config sharpen.requireWorktree true`.
 
 ## 6. Enforcement: require `ci-pass` on the default branch (pattern 2)
 

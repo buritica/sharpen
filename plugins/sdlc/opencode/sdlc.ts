@@ -15,6 +15,8 @@
  *                                                      block-direct-gate-record.py
  *   PreToolUse MCP    -> `tool.execute.before` on    -> enforce-sdlc-gates.py
  *                        `<server>_create_pull_request` / `_create_merge_request`
+ *   PreToolUse edits  -> `tool.execute.before` on    -> worktree-guard.py
+ *                        edit, write, apply_patch, and bash that mentions a commit
  *   PostToolUse Bash  -> `tool.execute.after` bash   -> auto-init-gate-cycle.py
  *   Stop              -> `session.idle` event        -> sweep-skill-receipts.py
  *   PostToolUse Skill -> none: OpenCode's `skill` tool fires when a skill
@@ -57,6 +59,12 @@ Object.assign(process.env, ENV);
 // OpenCode names an MCP tool `<server>_<tool>`.
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
+const EDIT_TOOL = /^(?:edit|write|apply_patch)$/;
+
+// Conservative pre-filter, as on pi: over-matching costs one spawn,
+// under-matching would leave a branch without a gate cycle.
+const maybeCommit = (command: string) => /\bgit\b/.test(command) && /commit|\bci\b/.test(command);
+
 /**
  * A hook with no tool output to carry its notice (plugin init, session.idle)
  * still says when it could not run: on stderr, where OpenCode's log keeps it.
@@ -84,7 +92,8 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
 
     "tool.execute.before": async (input, output) => {
       const isBash = input.tool === "bash";
-      if (!isBash && !MCP_PR_TOOL.test(input.tool)) return;
+      const isEdit = EDIT_TOOL.test(input.tool);
+      if (!isBash && !isEdit && !MCP_PR_TOOL.test(input.tool)) return;
       const command = isBash ? String(output.args?.command ?? "") : "";
       const payload = {
         hook_event_name: "PreToolUse",
@@ -94,6 +103,17 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       };
 
       const held: string[] = [];
+      const hold = () => {
+        if (held.length) notices.set(input.callID, held.join("\n\n[sharpen] "));
+      };
+      if (isEdit || maybeCommit(command)) {
+        const guard = await runHook("worktree-guard.py", payload, directory);
+        if (guard.denied) throw new Error(guard.stderr.trim() || "Work in a linked worktree, not the main checkout.");
+        if (guard.failure) held.push(notChecked("worktree-guard.py", guard));
+        if (guard.systemMessage) held.push(guard.systemMessage);
+      }
+      if (isEdit) return hold();
+
       const enforce = await runHook("enforce-sdlc-gates.py", payload, directory);
       // The script's own message already says how to finish the chain.
       if (enforce.denied) {
@@ -112,7 +132,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       }
 
       if (enforce.systemMessage) held.push(enforce.systemMessage);
-      if (held.length) notices.set(input.callID, held.join("\n\n[sharpen] "));
+      hold();
     },
 
     "tool.execute.after": async (input, output) => {
@@ -122,9 +142,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       notices.delete(input.callID);
 
       const command = String(input.args?.command ?? "");
-      // Conservative pre-filter, as on pi: over-matching costs one spawn,
-      // under-matching would leave a branch without a gate cycle.
-      if (input.tool === "bash" && /\bgit\b/.test(command) && /commit|\bci\b/.test(command)) {
+      if (input.tool === "bash" && maybeCommit(command)) {
         const exit = output.metadata?.exit;
         const out = await runHook(
           "auto-init-gate-cycle.py",

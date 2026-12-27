@@ -50,6 +50,7 @@ MATRIX_COLUMNS = (
     ("install", "Install"),
     ("pr_block", "Blocks an ungated PR"),
     ("pre_push", "git pre-push floor"),
+    ("worktree", "Keeps agents out of the main checkout (opt-in)"),
     ("auto_arm", "Arms a cycle on first commit"),
     ("recording", "Records gates 2-6"),
     ("plugin_root", "Plugin root in skills"),
@@ -73,6 +74,7 @@ HOSTS = {
         "install": "Plugin marketplace",
         "pr_block": "PreToolUse hook on Bash, Monitor and MCP PR tools (every `pr_paths` path)",
         "pre_push": "Installed by auto-init and `/sdlc:gate`",
+        "worktree": "PreToolUse hook on the edit tools and `git commit`",
         "auto_arm": "PostToolUse hook",
         "recording_cell": "Automatic: `Stop` hook sweeps receipts",
         "plugin_root": "`${CLAUDE_PLUGIN_ROOT}` filled in at load (braced only)",
@@ -86,6 +88,7 @@ HOSTS = {
         "pr_block": "PreToolUse hook on every `pr_paths` path; Bash verified live, MCP "
         + UNVERIFIED,
         "pre_push": "Installed by auto-init and `/sdlc:gate`",
+        "worktree": "PreToolUse hook on `apply_patch` and `git commit`; " + UNVERIFIED,
         "auto_arm": "PostToolUse hook, verified live",
         "recording_cell": "`--verify` after each pass; `Stop` hook " + UNVERIFIED,
         "plugin_root": "Substitution in skill text " + UNVERIFIED,
@@ -98,6 +101,7 @@ HOSTS = {
         "pr_block": "`tool_call` on bash and MCP PR tools (every `pr_paths` path); "
         "a TUI human can override, headless fails closed",
         "pre_push": "Installed by auto-init and `/sdlc:gate`",
+        "worktree": "`tool_call` on `edit`, `write` and `git commit`; no override prompt",
         "auto_arm": "`tool_result`",
         "recording_cell": "Automatic: `agent_end` sweeps receipts",
         "plugin_root": "Each extension exports `<PLUGIN>_PLUGIN_ROOT`",
@@ -111,6 +115,7 @@ HOSTS = {
         "pr_block": "`tool.execute.before` on bash and MCP PR tools (every `pr_paths` "
         "path); fails closed, no override prompt",
         "pre_push": "Installed by auto-init and `/sdlc:gate`",
+        "worktree": "`tool.execute.before` on `edit`, `write`, `apply_patch` and `git commit`",
         "auto_arm": "`tool.execute.after`",
         "recording_cell": "Automatic: `session.idle` sweeps receipts",
         "plugin_root": "Each plugin exports `<PLUGIN>_PLUGIN_ROOT` through `shell.env`",
@@ -122,6 +127,7 @@ HOSTS = {
         "pr_block": "None",
         "pre_push": "Only if the sdlc scripts are on the machine and a native host "
         "installed the shim in the repo",
+        "worktree": "None",
         "auto_arm": "None",
         "recording_cell": "None (no scripts ship)",
         "plugin_root": "Unset; skills that run scripts can't",

@@ -47,7 +47,7 @@ Every step is a real command you can run by hand and inspect. None of it is a bl
 | [sdlc](plugins/sdlc/) | `init → plan → gate → ship → CI → deploy`. Scaffolds your CI and deploy pipelines by reading the repo. Makes `ci-pass` the one required check. |
 | [grumpy](plugins/grumpy/) | Review from a principal engineer who's been paged at 3am too many times. Fans out specialized reviewers, then fixes what they find. |
 
-`sdlc` works alone, running self-review when nothing else is installed. Add `grumpy` and the gate chain runs real reviews instead. sdlc can also refuse pushes to your default branch, [opt-in per repo](plugins/sdlc/README.md#protecting-the-default-branch). The two find each other by command availability at runtime, so nothing breaks when one is missing — and nothing here requires installing both.
+`sdlc` works alone, running self-review when nothing else is installed. Add `grumpy` and the gate chain runs real reviews instead. sdlc can also refuse pushes to your default branch, and keep agents' edits and commits out of your main checkout, each opt-in per repo ([push protection](plugins/sdlc/README.md#protecting-the-default-branch), [worktrees](plugins/sdlc/README.md#keeping-agents-out-of-the-main-checkout)). The two find each other by command availability at runtime, so nothing breaks when one is missing — and nothing here requires installing both.
 
 ## grumpy argues with your diff
 

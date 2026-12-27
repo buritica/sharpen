@@ -1036,7 +1036,7 @@ class HostListTest(unittest.TestCase):
         # Adding a host to HOSTS is what makes every four-host list stale.
         row = (
             '    "zed": {"label": "Zed", "prose_names": ("Zed",), '
-            '"recording": "manual", "install": "x", "pr_block": "x", '
+            '"recording": "manual", "install": "x", "pr_block": "x", "worktree": "x", '
             '"pre_push": "x", "auto_arm": "x", "recording_cell": "x", '
             '"plugin_root": "x"},\n'
         )

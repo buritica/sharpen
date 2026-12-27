@@ -14,6 +14,8 @@
  *   PreToolUse MCP   -> pi `tool_call` (*create_pull_request,
  *                       *create_merge_request)     -> enforce-sdlc-gates.py
  *                                                    -> block-direct-gate-record.py
+ *   PreToolUse edits -> pi `tool_call` (edit, write, and bash that mentions a
+ *                       commit)                    -> worktree-guard.py
  *   PostToolUse Bash -> pi `tool_result` (bash)     -> auto-init-gate-cycle.py
  *   Stop             -> pi `agent_end`              -> sweep-skill-receipts.py
  *   PostToolUse Skill -> no pi equivalent (no Skill tool). Skill-gated gates
@@ -89,6 +91,14 @@ async function gateConfirmation(
 // Same suffix rule as pr_paths._MCP_PR_TOOL (python stays the source of truth).
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
+// pi's file tools, under the names hooks.json matches.
+const EDIT_TOOLS: Record<string, string> = { edit: "Edit", write: "Write" };
+
+// Conservative pre-filter: never skip a real commit. `git -C <wt> commit`,
+// `git commit`, aliases (`ci`), all match; over-matching only costs a wasted
+// python spawn on a near-commit, under-matching would ship an ungated branch.
+const maybeCommit = (command: string) => /\bgit\b/.test(command) && /commit|\bci\b/.test(command);
+
 export default function (pi: ExtensionAPI) {
   // Not-checked notices waiting for their call's tool_result, by toolCallId.
   // ponytail: an entry leaks when a later extension blocks the call, so tool_result never fires; bound the map if one session's blocked calls reach the thousands
@@ -114,7 +124,26 @@ export default function (pi: ExtensionAPI) {
     // pre-push floor covers that case. Name-only filter here so python isn't
     // spawned on every tool call.
     const bash = isToolCallEventType("bash", event) ? event : null;
-    if (!bash && !MCP_PR_TOOL.test(event.toolName)) return;
+    const edit = EDIT_TOOLS[event.toolName];
+    const notes: string[] = [];
+    // worktree-guard.py: with sharpen.requireWorktree on, no edit or commit in
+    // the main checkout. No confirm prompt and no `terminate`: the reason tells
+    // the model how to carry on in a worktree, so the turn should go on.
+    if (edit || (bash && maybeCommit(bash.input.command))) {
+      const guard = await runHook(
+        "worktree-guard.py",
+        { hook_event_name: "PreToolUse", tool_name: edit ?? "Bash", tool_input: event.input, cwd: ctx.cwd },
+        ctx.cwd,
+      );
+      if (guard.denied) return { block: true, reason: guard.stderr.trim() };
+      if (guard.failure) notes.push(notChecked("worktree-guard.py", guard));
+      if (guard.systemMessage) notes.push(guard.systemMessage);
+    }
+    if (!bash && !MCP_PR_TOOL.test(event.toolName)) {
+      for (const n of notes) ctx.ui.notify(n, "warning");
+      if (notes.length) held.set(event.toolCallId, notes);
+      return;
+    }
     const payload = {
       hook_event_name: "PreToolUse",
       tool_name: bash ? "Bash" : event.toolName,
@@ -122,7 +151,6 @@ export default function (pi: ExtensionAPI) {
       cwd: ctx.cwd,
     };
 
-    const notes: string[] = [];
     // enforce-sdlc-gates.py: block an ungated PR on any path.
     // ponytail: pi preflights parallel tool calls one at a time, so a hung gate script stalls a batch by its timeout per call; skip the rest of the batch after one timeout if a batch is ever seen waiting more than 30s
     const enforce = await runHook("enforce-sdlc-gates.py", payload, ctx.cwd);
@@ -187,11 +215,7 @@ export default function (pi: ExtensionAPI) {
     const done = () => (notes.length ? withNotes(event, notes) : undefined);
     if (!isBashToolResult(event)) return done();
     const command = event.input.command as string;
-    // Conservative pre-filter: never skip a real commit. `git -C <wt> commit`,
-    // `git commit`, aliases (`ci`), all match; over-matching only costs a
-    // wasted python spawn on a near-commit, under-matching would ship an
-    // ungated branch.
-    if (!/\bgit\b/.test(command) || !/commit|\bci\b/.test(command)) return done();
+    if (!maybeCommit(command)) return done();
     // ponytail: runHook ignores ctx.signal, so Esc during a slow auto-init waits out its hooks.json timeout; pass the signal through if Esc is ever reported not cancelling a commit's result
     const out = await runHook(
       "auto-init-gate-cycle.py",

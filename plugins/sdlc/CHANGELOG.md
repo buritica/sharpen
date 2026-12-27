@@ -7,6 +7,40 @@ changes stay discoverable without bloating either the README or `UPDATE.md`.
 [History](#history) at the bottom keeps how Codex support was found, which the README no
 longer carries.
 
+## 4.38.0 — sdlc can protect the default branch; sdlc-guardrails is removed
+
+sdlc said nothing about work done on the default branch: no cycle arms there, so a commit
+and push to `main` met no gate. The git pre-push hook can now refuse it. Off by default:
+
+```sh
+python3 <sdlc>/scripts/install-pre-push.py --protect on    # in the repo; `off` undoes it
+```
+
+This sets `git config sharpen.protectDefaultBranch` and installs the hook, which refuses a
+push that updates or deletes `main`, `master` or the remote's recorded default branch, from
+any agent or terminal.
+`SDLC_ALLOW_PUSH=1 git push` lets one through. Details, and what to do under husky, lefthook
+or `core.hooksPath`: [README](README.md#protecting-the-default-branch).
+
+The sdlc-guardrails plugin, whose per-agent hook guessed from the command text and missed a
+plain `git push` and linked worktrees, is gone. If you had it:
+
+- First, in each repo it protected, run `--protect on`. `/guard list` names them; if that is
+  gone already, they are `protectedRepos` in `sdlc-guardrails.json` (in `$CLAUDE_CONFIG_DIR`,
+  or `~/.claude`). `record-gate.py --init` and `--status`, and a commit on `main` through an
+  agent, also print a note in such a repo until you run `--protect on` or `off`.
+- If you used `/guard default-on`: `git config --global sharpen.protectDefaultBranch true`,
+  then `--protect off` in each `unprotectedRepos` entry. It takes effect in a repo once its
+  hook is from 4.38: run `install-pre-push.py` or `/sdlc:gate` there once.
+- Claude Code: `claude plugin uninstall sdlc-guardrails`. On Codex, remove it in `/plugins`.
+  On pi, `pi remove` it if you installed it on its own.
+- OpenCode: rerun `install-opencode.py`, which drops its entry; in an `opencode.jsonc`, which
+  it won't rewrite, delete the `guardrails.ts` line yourself. `--guardrails` is ignored now.
+- Then delete `sdlc-guardrails.json`. `SDLC_ALLOW_MAIN` is no longer read.
+- Update sdlc on every agent you use in a protected repo. They share one hook path, and an
+  sdlc before 4.38 that runs last points it at scripts that don't know the setting.
+- What changes: a commit on the default branch is no longer stopped, only its push.
+
 ## 4.37.0 — stale and missing managed blocks are flagged; `/sdlc:init --refresh`
 
 A repo keeps the managed block it was initialized with, so a rule added since never reaches

@@ -1,5 +1,5 @@
 {
-  "description": "SDLC gate enforcement (JSON-backed, pure python — no bun): block PR creation until all gates pass (gh/glab/hub/gh api in Bash or Monitor, and MCP create_pull_request/create_merge_request tools), block direct skill-gate stamping, auto-record skill gates, auto-init gate cycles on first commit to a feature branch, and record skill gates from grumpy receipts at the end of each turn.",
+  "description": "SDLC gate enforcement (JSON-backed, pure python — no bun): block PR creation until all gates pass (gh/glab/hub/gh api in Bash or Monitor, and MCP create_pull_request/create_merge_request tools), block direct skill-gate stamping, keep agent edits and commits out of the main checkout when sharpen.requireWorktree is on, auto-record skill gates, auto-init gate cycles on first commit to a feature branch, and record skill gates from grumpy receipts at the end of each turn.",
   "hooks": {
     "SessionStart": [
       {
@@ -24,6 +24,21 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/block-direct-gate-record.py\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/worktree-guard.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/worktree-guard.py\"",
             "timeout": 5
           }
         ]

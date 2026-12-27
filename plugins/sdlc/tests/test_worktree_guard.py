@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""The opt-in worktree guard: `git config sharpen.requireWorktree true` makes
+worktree-guard.py deny an agent's edits and commits in the main checkout. Every
+case runs the real hook on a real repo, with the payload shape each host sends.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
+)
+GUARD = os.path.join(SCRIPTS, "worktree-guard.py")
+KEY = "sharpen.requireWorktree"
+
+
+class GuardRepo(unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.env = dict(
+            os.environ, GIT_CONFIG_GLOBAL=os.path.join(self.tmp, "gitconfig")
+        )
+        self.repo = os.path.join(self.tmp, "repo")
+        self.git("init", "-q", "-b", "main", self.repo, cwd=self.tmp)
+        self.git("config", "--global", "user.email", "t@t")
+        self.git("config", "--global", "user.name", "t")
+        self.git("config", "--global", "protocol.file.allow", "always")
+        self.write(".gitignore", "*.log\n.claude/worktrees/\n")
+        self.write("src/app.py", "x = 1\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "init")
+        self.git("config", KEY, "true")
+        self.wt = os.path.join(self.repo, ".claude", "worktrees", "a")
+        self.git("worktree", "add", "-q", "-b", "feature/a", self.wt)
+
+    def git(self, *args, cwd=None):
+        subprocess.run(
+            ["git", *args],
+            cwd=cwd or self.repo,
+            env=self.env,
+            check=True,
+            capture_output=True,
+        )
+
+    def write(self, rel, text):
+        path = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def hook(self, tool, tool_input, cwd=None, process_cwd=None):
+        cwd = cwd or self.repo
+        payload = {"tool_name": tool, "tool_input": tool_input, "cwd": cwd}
+        return subprocess.run(
+            [sys.executable, GUARD],
+            input=json.dumps(payload),
+            cwd=process_cwd or cwd,
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+    def denied(self, *args, **kw):
+        r = self.hook(*args, **kw)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("git worktree add", r.stderr)
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        return r.stderr
+
+    def allowed(self, *args, **kw):
+        r = self.hook(*args, **kw)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+
+class Edits(GuardRepo):
+    def test_each_hosts_edit_shape_is_denied_in_the_main_checkout(self):
+        app = os.path.join(self.repo, "src", "app.py")
+        for tool, tool_input in (
+            ("Edit", {"file_path": app}),
+            ("Write", {"file_path": os.path.join(self.repo, "new", "dir", "f.py")}),
+            ("NotebookEdit", {"notebook_path": app}),
+            ("edit", {"filePath": app}),
+            ("Write", {"path": "src/app.py"}),
+        ):
+            with self.subTest(tool=tool, tool_input=tool_input):
+                self.assertIn(self.repo, self.denied(tool, tool_input))
+
+    def test_apply_patch_is_judged_by_every_file_it_names(self):
+        body = "*** Begin Patch\n*** Add File: x.log\n+a\n*** {}\n*** End Patch"
+        for line in (
+            "Update File: src/app.py",
+            "Delete File: src/app.py",
+            "Move to: src/b.py",
+        ):
+            for key in ("command", "patchText"):
+                with self.subTest(line=line, key=key):
+                    self.denied("apply_patch", {key: body.format(line)})
+        self.allowed("apply_patch", {"command": body.format("Add File: y.log")})
+
+    def test_a_linked_worktree_is_allowed(self):
+        self.allowed("Edit", {"file_path": os.path.join(self.wt, "src", "app.py")})
+        self.allowed("Write", {"path": "src/new.py"}, cwd=self.wt)
+        # Codex: the hook starts in the main checkout, the payload names the worktree.
+        patch = "*** Begin Patch\n*** Update File: src/app.py\n*** End Patch"
+        self.allowed(
+            "apply_patch", {"command": patch}, cwd=self.wt, process_cwd=self.repo
+        )
+
+    def test_the_main_checkout_is_denied_from_a_worktree_session(self):
+        self.denied(
+            "Edit", {"file_path": os.path.join(self.repo, "src/app.py")}, cwd=self.wt
+        )
+
+    def test_ignored_files_git_internals_and_outside_paths_are_allowed(self):
+        for path in (
+            os.path.join(self.repo, "out", "run.log"),
+            os.path.join(self.repo, ".git", "info", "exclude"),
+            os.path.join(self.tmp, "elsewhere", "f.py"),
+        ):
+            with self.subTest(path=path):
+                self.allowed("Write", {"file_path": path})
+
+    def test_a_tracked_file_matching_an_ignore_rule_is_denied(self):
+        self.write("kept.log", "x\n")
+        self.git("add", "-f", "kept.log")
+        self.denied("Edit", {"file_path": os.path.join(self.repo, "kept.log")})
+
+    def test_a_symlink_is_judged_by_its_target(self):
+        link = os.path.join(self.tmp, "link.py")
+        os.symlink(os.path.join(self.repo, "src", "app.py"), link)
+        self.denied("Edit", {"file_path": link})
+
+    def test_a_submodule_follows_the_repo_that_holds_it(self):
+        lib = os.path.join(self.tmp, "lib")
+        self.git("init", "-q", "-b", "main", lib, cwd=self.tmp)
+        self.git("commit", "-q", "--allow-empty", "-m", "x", cwd=lib)
+        for checkout in (self.repo, self.wt):
+            self.git("submodule", "add", "-q", lib, "lib", cwd=checkout)
+        self.denied("Write", {"file_path": os.path.join(self.repo, "lib", "f.py")})
+        self.allowed("Write", {"file_path": os.path.join(self.wt, "lib", "f.py")})
+
+
+class Commits(GuardRepo):
+    def test_commits_in_the_main_checkout_are_denied_on_any_branch(self):
+        self.denied("Bash", {"command": "git commit -m x"})
+        self.git("checkout", "-q", "-b", "feature/b")
+        self.denied("Bash", {"command": "git add . && git commit -m x"})
+        self.denied("Bash", {"command": f"git -C {self.repo} commit"}, cwd=self.wt)
+        self.denied("Bash", {"command": f"cd {self.repo} && git commit"}, cwd=self.wt)
+
+    def test_commits_in_a_worktree_are_allowed(self):
+        self.allowed("Bash", {"command": "git commit -m x"}, cwd=self.wt)
+        self.allowed("Bash", {"command": f"cd {self.wt} && git commit -m x"})
+        self.allowed(
+            "Bash", {"command": "git commit"}, cwd=self.wt, process_cwd=self.repo
+        )
+
+    def test_a_worktree_the_same_command_creates_is_allowed(self):
+        self.allowed(
+            "Bash",
+            {"command": "git worktree add ../new && cd ../new && git commit -m x"},
+        )
+
+    def test_other_shell_commands_are_allowed(self):
+        self.allowed("Bash", {"command": "git log --grep commit; echo git commit"})
+
+
+class Setting(GuardRepo):
+    def test_off_and_unset_allow(self):
+        edit = {"file_path": os.path.join(self.repo, "src", "app.py")}
+        self.git("config", KEY, "false")
+        self.allowed("Edit", edit)
+        self.git("config", "--unset", KEY)
+        self.allowed("Edit", edit)
+        self.allowed("Bash", {"command": "git commit -m x"})
+
+    def test_a_global_setting_covers_every_repo(self):
+        self.git("config", "--unset", KEY)
+        self.git("config", "--global", KEY, "true")
+        self.denied("Bash", {"command": "git commit -m x"})
+
+    def test_an_unreadable_setting_allows_and_says_so(self):
+        self.git("config", KEY, "maybe")
+        r = self.hook("Bash", {"command": "git commit"})
+        self.assertEqual(r.returncode, 0)
+        self.assertIn(KEY, json.loads(r.stdout)["systemMessage"])
+
+    def test_a_malformed_payload_allows(self):
+        for tool_input in (None, [], {"file_path": 3}, {"command": None}):
+            with self.subTest(tool_input=tool_input):
+                self.assertEqual(self.hook("Edit", tool_input).returncode, 0)
+
+    def test_the_message_names_the_recorded_default_branch(self):
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.git(
+            "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"
+        )
+        self.assertIn("origin/trunk", self.denied("Bash", {"command": "git commit"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
