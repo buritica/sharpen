@@ -59,6 +59,7 @@ These steps are unverified until someone runs them; see
 | `/sdlc:audit` | Read-only drift report: pipeline + enforcement posture vs the spec (`--json` for tools) |
 | `/sdlc:secrets` | Wire 1Password secrets: one vault and one read-only service account per tier |
 | `/sdlc:test-flake` | Rerun the suite N times to surface intermittent failures |
+| `/sdlc:worktrees` | List linked worktrees with their PRs and remove the merged ones (`--list` only lists) |
 
 ## CI pipeline: `init` / `audit` (the code's required check)
 
@@ -137,6 +138,7 @@ The `scripts/` are stdlib python (`gate_store.py`, `gate_receipts.py`, `gate_con
 - `enforce-sdlc-gates.py` (PreToolUse on `Bash`, plus `Monitor` and MCP PR tools) — blocks every PR path `pr_paths.py` recognizes until all required gates for the branch's tier pass. On a receipt-backed cycle it also blocks when a commit has landed since the last review gate, naming the stale gates and pointing at `--carry`. Opt-in: no cycle for the branch → allowed (an MCP PR says so, since a branch pushed only through MCP never arms a cycle); an unreadable store fails closed.
 - `block-direct-gate-record.py` (PreToolUse on `Bash` and `Monitor`) — blocks manual `--record` of skill-gated gates (`simplify`, `grumpy-*`) before the command runs, with a message pointing at the skill, and blocks hand-driving `auto-record-skill-gate.py`. It reads argv via `shell_parse.py`, so wrapped forms are caught; anything it can't resolve is left to the store, which refuses it there.
 - `worktree-guard.py` (PreToolUse on `Bash`, `Monitor` and the file-edit tools) — with `sharpen.requireWorktree` on, blocks an agent's file edits and `git commit` in the main checkout and says how to open a worktree ([below](#keeping-agents-out-of-the-main-checkout)). Off, it allows everything.
+- `worktree-note.py` (SessionStart, matcher `startup`) — names worktrees whose PR has merged, in one line for the person ([below](#cleaning-up-worktrees)).
 - `auto-record-skill-gate.py` (PostToolUse Skill) — records the matching gate after `/grumpy:simplify`, `/grumpy:review`, `/grumpy:imagine`, `/grumpy:fix`. On a receipt-backed cycle it records only once the pass's receipt exists; `--verify` and the receipt sweep reach the same `authorized=True` recorder. It skips when the Skill call itself reported an error, and redirects (rather than silently no-oping) a stale invocation of an old, renamed skill name (`gate_store.RENAMED_SKILLS`). Note what it can and cannot attest: PostToolUse fires when the *tool* returns, and a Skill call returns the skill's instructions — so this proves the skill was invoked, not that the agent then followed it. The guard stops an agent talking itself past its own process gate; it is not adversarial. When the current branch has no cycle it will adopt a cycle from another checked-out branch only if there is exactly one candidate — a gate stamped on the wrong branch cannot be corrected. Recording `simplify` or either fix gate also clears any already-recorded `tests`/`lint`/`typecheck` (`gate_store.CODE_MUTATING_GATES`) — those three pass by editing code, so a bash-gate stamp from before the edit no longer verifies anything, and the hook surfaces the clear loudly rather than leaving it to `--status` to notice later. **Receipt-backed cycles** (every cycle created since 4.14.0): the Skill event fires when the instructions load, before the work, so it records only when the pass's receipt already exists; in practice `--verify` or the Stop sweep records the gate.
 - `sweep-skill-receipts.py` (Stop; pi `agent_end`; OpenCode `session.idle`) — at the end of each turn, records every skill gate whose grumpy receipt is already on disk and names the branch's HEAD or an ancestor of it (a later fix may have committed). It says so when the store can't be read. Never blocks, never touches a legacy cycle.
 - `auto-init-gate-cycle.py` (PostToolUse Bash) — starts a gate cycle on the first `git commit` to a non-default branch, which is what makes enforcement opt-out rather than opt-in. Defaults to `small-medium`, auto-downgraded to `tiny` when every file changed since `main`/`master` confidently matches a docs/text/asset allowlist (conservative by construction — an unrecognized extension or an undeterminable diff keeps `small-medium`). It announces the arming (exit 2 — visible, non-blocking; the commit already ran), because for anyone who never runs `/sdlc:gate` that is the only notice of which tier landed and how to widen or narrow it. A commit that leaves the branch with *no* cycle says so the same way; genuinely routine outcomes stay quiet.
@@ -263,7 +265,7 @@ existing script, and maps its exit code / stderr back to a pi decision:
 
 | Claude hook | pi event | adapter action |
 |---|---|---|
-| `SessionStart` | `session_start` | run `session-start.py` (the extension exports `SHARPEN_HOST=pi` first) |
+| `SessionStart` | `session_start` | run `session-start.py` (the extension exports `SHARPEN_HOST=pi` first), then `worktree-note.py` for a new interactive session |
 | `PreToolUse` Bash | `tool_call` (bash) | run `enforce-sdlc-gates.py` + `block-direct-gate-record.py`; block on exit 2 |
 | `PreToolUse` file edits, `git commit` | `tool_call` (edit, write, bash) | run `worktree-guard.py`; block on exit 2, with no override prompt |
 | `PostToolUse` Bash | `tool_result` (bash) | run `auto-init-gate-cycle.py`; its exit-2 notice goes to the tool result and `ctx.ui.notify` |
@@ -371,6 +373,24 @@ pi and OpenCode ([`docs/hosts.md`](../../docs/hosts.md) says how on each).
   the setting were off.
 - A merge or rebase in progress in the main checkout can only be finished there. The agent is
   told to abort it if it started it, and to leave it to you if not.
+
+## Cleaning up worktrees
+
+`/sdlc:ship --merge` removes the task's worktree. A PR merged any other way leaves the
+worktree and its branch behind; `/sdlc:worktrees` clears those (`scripts/worktrees.py`).
+
+It removes a worktree and its local branch only when the PR merged, the PR has every commit in
+the worktree, and nothing in it would be lost: no uncommitted or untracked files, and no
+gitignored file the main checkout lacks a copy of. Gitignored folders (`node_modules/`,
+`.sharpen/`) go with it. It prints the commit each branch was at, so a branch can be brought
+back. The rest stay, each with its reason; one that looks abandoned (no PR, or one closed
+unmerged) is only ever listed. Merged is what GitHub says through `gh`, so without `gh` signed
+in nothing is removed.
+
+When a new session starts on Claude Code, Codex or pi, `worktree-note.py` says in one line that
+merged worktrees are lying around. It makes one GitHub call, only when a clean linked worktree
+exists, and stays silent when that fails. `git config sharpen.worktreeNote false` turns it off.
+OpenCode has nowhere to show it when a session starts, so it has only the command.
 
 ## OpenCode support
 

@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""worktrees.py and worktree-note.py on real repos, with a stub `gh` that serves
+the PRs each test sets up."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
+)
+# Answers as GitHub does: one branch's PRs for `head=owner:branch`, else the
+# closed ones. A fail.txt beside it is gh failing with that message.
+GH = """#!{python}
+import json, os, sys, urllib.parse
+here = os.path.dirname(os.path.abspath(__file__))
+fail = os.path.join(here, "fail.txt")
+if os.path.exists(fail):
+    sys.exit(open(fail).read())
+with open(os.path.join(here, "calls"), "a") as f:
+    f.write(sys.argv[2] + "\\n")
+prs = json.load(open(os.path.join(here, "prs.json")))
+query = dict(urllib.parse.parse_qsl(sys.argv[2].split("?")[1]))
+if "head" in query:
+    prs = [p for p in prs if "{{owner}}:" + p["head"]["ref"] == query["head"]]
+else:
+    prs = [p for p in prs if p["state"] == query["state"]]
+print(json.dumps(prs))
+"""
+
+
+class Repo(unittest.TestCase):
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.bin = os.path.join(self.tmp, "bin")
+        os.mkdir(self.bin)
+        with open(os.path.join(self.bin, "gh"), "w") as f:
+            f.write(GH.format(python=sys.executable))
+        os.chmod(os.path.join(self.bin, "gh"), 0o755)
+        self.env = dict(
+            os.environ,
+            GIT_CONFIG_GLOBAL=os.path.join(self.tmp, "gitconfig"),
+            PATH=self.bin + os.pathsep + os.environ["PATH"],
+        )
+        self.prs = []
+        self.repo = os.path.join(self.tmp, "repo")
+        self.git("init", "-q", "-b", "main", self.repo, cwd=self.tmp)
+        self.git("config", "user.email", "t@t")
+        self.git("config", "user.name", "t")
+        self.write(self.repo, ".gitignore", ".env\nnode_modules/\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "init")
+
+    def git(self, *args, cwd=None):
+        r = subprocess.run(
+            ["git", *args],
+            cwd=cwd or self.repo,
+            env=self.env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return r.stdout.strip()
+
+    def write(self, root, rel, text="x\n"):
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def worktree(self, name, branch=None):
+        """A linked worktree with one commit of its own."""
+        path = os.path.join(self.tmp, name)
+        self.git("worktree", "add", "-q", "-b", branch or f"fix/{name}", path)
+        self.commit(path, name)
+        return path
+
+    def commit(self, path, name):
+        self.write(path, f"{name}.txt")
+        self.git("add", ".", cwd=path)
+        self.git("commit", "-q", "-m", name, cwd=path)
+
+    def pr(self, path, state="merged", sha=None):
+        self.prs.append(
+            {
+                "number": len(self.prs) + 1,
+                "state": "open" if state == "open" else "closed",
+                "merged_at": "2026-01-01T00:00:00Z" if state == "merged" else None,
+                "head": {
+                    "ref": self.git("branch", "--show-current", cwd=path),
+                    "sha": sha or self.git("rev-parse", "HEAD", cwd=path),
+                },
+            }
+        )
+
+    def merged(self, name, **kw):
+        path = self.worktree(name, **kw)
+        self.pr(path)
+        return path
+
+    def run_script(self, script, *args, cwd=None):
+        with open(os.path.join(self.bin, "prs.json"), "w") as f:
+            json.dump(self.prs, f)
+        return subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, script), *args],
+            cwd=cwd or self.repo,
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+    def gh_fails(self, text):
+        with open(os.path.join(self.bin, "fail.txt"), "w") as f:
+            f.write(text)
+
+    def gh_calls(self):
+        try:
+            with open(os.path.join(self.bin, "calls")) as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+
+class Clean(Repo):
+    def clean(self, *args, cwd=None):
+        r = self.run_script("worktrees.py", "--clean", *args, cwd=cwd)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def keeps(self, path, why, **kw):
+        out = self.clean(**kw)
+        self.assertTrue(os.path.isdir(path), out)
+        line = next(x for x in out.splitlines() if x.startswith(f"  {path} "))
+        self.assertIn(why, line)
+        self.assertNotIn("Removed:", out)
+
+    def test_a_merged_worktree_and_its_branch_go_and_can_come_back(self):
+        path = self.merged("done")
+        sha = self.git("rev-parse", "HEAD", cwd=path)
+        out = self.clean()
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.git("branch", "--list", "fix/done"), "")
+        self.assertIn("PR #1 merged", out)
+        self.assertIn(f"deleted branch fix/done (was {sha[:12]})", out)
+        self.git("branch", "fix/done", sha[:12])
+
+    def test_listing_changes_nothing(self):
+        path = self.merged("done")
+        r = self.run_script("worktrees.py")
+        self.assertIn("Finished, nothing here to lose:\n  " + path, r.stdout)
+        self.assertTrue(os.path.isdir(path))
+
+    def test_the_pr_state_decides(self):
+        fresh = os.path.join(self.tmp, "fresh")
+        self.git("worktree", "add", "-q", "-b", "fix/fresh", fresh)
+        self.keeps(fresh, "no PR, last commit today")
+        closed = self.worktree("closed")
+        self.pr(closed, "closed")
+        self.keeps(closed, "PR #1 was closed unmerged")
+        reopened = self.merged("reopened")
+        self.pr(reopened, "open")
+        self.keeps(reopened, "PR #3 is open")
+
+    def test_commits_the_pr_does_not_have_keep_it(self):
+        path = self.merged("more")
+        self.commit(path, "later")
+        self.keeps(path, "there are commits here it doesn't have")
+
+    def test_a_pr_that_went_further_on_github_still_counts(self):
+        path = self.worktree("behind")
+        self.commit(path, "pushed-elsewhere")
+        self.pr(path)
+        self.git("reset", "-q", "--hard", "HEAD~1", cwd=path)
+        self.clean()
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_pr_commit_not_here_is_fetched_or_keeps_the_worktree(self):
+        path = self.worktree("updated")
+        origin = os.path.join(self.tmp, "origin.git")
+        self.git("clone", "-q", "--bare", self.repo, origin, cwd=self.tmp)
+        self.git("remote", "add", "origin", origin)
+        other = os.path.join(self.tmp, "other")
+        self.git("clone", "-q", "-b", "fix/updated", origin, other, cwd=self.tmp)
+        self.git("config", "user.email", "t@t", cwd=other)
+        self.git("config", "user.name", "t", cwd=other)
+        self.commit(other, "update-branch")
+        sha = self.git("rev-parse", "HEAD", cwd=other)
+        self.pr(path, sha=sha)
+        self.keeps(path, "its last commit can't be fetched")
+        self.git("push", "-q", "origin", "HEAD:refs/pull/1/head", cwd=other)
+        self.clean()
+        self.assertFalse(os.path.exists(path))
+
+    def test_uncommitted_and_untracked_files_keep_it(self):
+        for name, change in (("edited", "edited.txt"), ("untracked", "new.txt")):
+            with self.subTest(name):
+                path = self.merged(name)
+                self.write(path, change, "changed\n")
+                self.keeps(path, "uncommitted changes")
+
+    def test_ignored_files_only_here_keep_it_and_folders_do_not(self):
+        path = self.merged("env")
+        self.write(path, "node_modules/x/index.js")
+        self.write(path, ".env", "KEY=1\n")
+        self.keeps(path, "gitignored files that exist only here: .env")
+        self.write(self.repo, ".env", "KEY=2\n")
+        self.keeps(path, "exist only here: .env")
+        self.write(self.repo, ".env", "KEY=1\n")
+        self.clean()
+        self.assertFalse(os.path.exists(path))
+
+    def test_delete_ignored_removes_it_anyway(self):
+        path = self.merged("env")
+        self.write(path, ".env")
+        self.clean("--delete-ignored")
+        self.assertFalse(os.path.exists(path))
+
+    def test_locked_detached_long_lived_and_current_ones_stay(self):
+        path = self.merged("locked")
+        self.git("worktree", "lock", "--reason", "agent running", path)
+        self.keeps(path, "locked: agent running")
+        dev = self.merged("dev", branch="develop")
+        self.keeps(dev, "a long-lived branch")
+        here = self.merged("here")
+        self.keeps(here, "this session is in it", cwd=here)
+        self.git("checkout", "-q", "--detach", cwd=here)
+        self.keeps(here, "not on a branch")
+
+    def test_a_deleted_folder_is_named(self):
+        shutil.rmtree(self.merged("gone"))
+        self.assertIn("`git worktree prune`", self.clean())
+
+    def test_without_gh_everything_stays(self):
+        path = self.merged("done")
+        self.gh_fails("gh: not signed in\nmore\n")
+        self.keeps(path, "PR state unknown: gh: not signed in")
+        self.env["PATH"] = os.path.dirname(shutil.which("git"))
+        if shutil.which("gh", path=self.env["PATH"]) is None:
+            self.keeps(path, "PR state unknown: gh is not installed")
+
+    def test_git_refusing_is_reported_and_fails(self):
+        path = self.merged("sub")
+        self.git("config", "protocol.file.allow", "always")
+        self.git(
+            *("-c", "protocol.file.allow=always", "submodule", "add", "-q"),
+            *(self.repo, "lib"),
+            cwd=path,
+        )
+        self.git("commit", "-q", "-m", "sub", cwd=path)
+        self.prs = []
+        self.pr(path)
+        r = self.run_script("worktrees.py", "--clean")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("git kept it:", r.stdout)
+        self.assertTrue(os.path.isdir(path))
+
+    def test_no_linked_worktrees(self):
+        self.assertEqual(self.clean(), "No linked worktrees.\n")
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_outside_a_repo(self):
+        r = self.run_script("worktrees.py", cwd=self.tmp)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not a git repository", r.stderr)
+
+
+class Note(Repo):
+    def note(self, cwd=None):
+        r = self.run_script("worktree-note.py", cwd=cwd)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return json.loads(r.stdout)["systemMessage"] if r.stdout else ""
+
+    def test_it_names_finished_worktrees_with_one_call(self):
+        for name in ("a", "b"):
+            self.merged(name)
+        self.worktree("busy")
+        said = self.note()
+        self.assertIn("2 worktrees have a merged PR", said)
+        self.assertIn(": a, b. /sdlc:worktrees", said)
+        self.assertEqual(len(self.gh_calls()), 1)
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp, "a")))
+
+    def test_a_long_list_is_cut(self):
+        for i in range(6):
+            self.merged(f"w{i}")
+        self.assertIn("w4 and more. /sdlc", self.note())
+
+    def test_nothing_finished_says_nothing(self):
+        self.assertEqual(self.note(), "")
+        self.assertEqual(self.gh_calls(), [])
+        self.worktree("busy")
+        self.assertEqual(self.note(), "")
+
+    def test_the_setting_turns_it_off(self):
+        self.merged("a")
+        self.git("config", "sharpen.worktreeNote", "false")
+        self.assertEqual(self.note(), "")
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_it_never_fails_a_session(self):
+        self.merged("a")
+        self.gh_fails("boom")
+        self.assertEqual(self.note(), "")
+        self.assertEqual(self.note(cwd=self.tmp), "")
+        self.git("config", "sharpen.worktreeNote", "maybe")
+        self.assertEqual(self.note(), "")
+
+    def test_hooks_json_runs_it_for_a_new_session_only(self):
+        with open(os.path.join(os.path.dirname(SCRIPTS), "hooks", "hooks.json")) as f:
+            groups = json.load(f)["hooks"]["SessionStart"]
+        mine = [
+            g for g in groups if "worktree-note.py" in str(g["hooks"][0]["command"])
+        ]
+        self.assertEqual([g.get("matcher") for g in mine], ["startup"])
+
+
+if __name__ == "__main__":
+    unittest.main()
