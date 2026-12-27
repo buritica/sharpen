@@ -48,7 +48,7 @@
  */
 
 import type { Plugin } from "@opencode-ai/plugin";
-import { type HookResult, PLUGIN_ROOT, notChecked, runHook } from "../extensions/lib/run-hook";
+import { type HookResult, PLUGIN_ROOT, maybeCommit, notChecked, runHook } from "../extensions/lib/run-hook";
 import { registerSkills } from "./lib/skills";
 
 const HOST = "opencode";
@@ -60,10 +60,6 @@ Object.assign(process.env, ENV);
 const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 
 const EDIT_TOOL = /^(?:edit|write|apply_patch)$/;
-
-// Conservative pre-filter, as on pi: over-matching costs one spawn,
-// under-matching would leave a branch without a gate cycle.
-const maybeCommit = (command: string) => /\bgit\b/.test(command) && /commit|\bci\b/.test(command);
 
 /**
  * A hook with no tool output to carry its notice (plugin init, session.idle)

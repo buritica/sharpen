@@ -58,6 +58,14 @@ export interface HookResult {
   systemMessage?: string;
 }
 
+/**
+ * Whether a shell command might run `git commit`. Never skips a real one
+ * (`git -C <wt> commit`, an alias such as `ci`): over-matching only costs a
+ * python spawn, under-matching would ship an ungated branch.
+ */
+export const maybeCommit = (command: string): boolean =>
+  /\bgit\b/.test(command) && /commit|\bci\b/.test(command);
+
 let timeouts: Map<string, number> | undefined;
 
 /** The parts of `hooks/hooks.json` the timeouts come from. */

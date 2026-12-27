@@ -55,7 +55,7 @@ import type {
   ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { isBashToolResult, isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_ROOT, notChecked, runHook, withNotes } from "./lib/run-hook";
+import { PLUGIN_ROOT, maybeCommit, notChecked, runHook, withNotes } from "./lib/run-hook";
 
 // Let SKILL.md `${SDLC_PLUGIN_ROOT:-...}/scripts/...` references run under
 // pi's bash tool (its spawned shells inherit process.env), and declare the host.
@@ -94,10 +94,25 @@ const MCP_PR_TOOL = /(?:^|_)create_(?:pull|merge)_request$/;
 // pi's file tools, under the names hooks.json matches.
 const EDIT_TOOLS: Record<string, string> = { edit: "Edit", write: "Write" };
 
-// Conservative pre-filter: never skip a real commit. `git -C <wt> commit`,
-// `git commit`, aliases (`ci`), all match; over-matching only costs a wasted
-// python spawn on a near-commit, under-matching would ship an ungated branch.
-const maybeCommit = (command: string) => /\bgit\b/.test(command) && /commit|\bci\b/.test(command);
+/**
+ * worktree-guard.py: with sharpen.requireWorktree on, no edit or commit in the
+ * main checkout. No confirm prompt and no `terminate`, unlike the gates: the
+ * reason tells the model how to carry on in a worktree, so the turn goes on.
+ */
+async function worktreeGuard(
+  toolName: string,
+  toolInput: object,
+  ctx: ExtensionContext,
+): Promise<{ block?: ToolCallEventResult; notes: string[] }> {
+  const payload = { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: toolInput, cwd: ctx.cwd };
+  const out = await runHook("worktree-guard.py", payload, ctx.cwd);
+  if (out.denied) return { block: { block: true, reason: out.stderr.trim() }, notes: [] };
+  const notes: string[] = [];
+  if (out.failure) notes.push(notChecked("worktree-guard.py", out));
+  if (out.systemMessage) notes.push(out.systemMessage);
+  for (const n of notes) ctx.ui.notify(n, "warning");
+  return { notes };
+}
 
 export default function (pi: ExtensionAPI) {
   // Not-checked notices waiting for their call's tool_result, by toolCallId.
@@ -125,25 +140,12 @@ export default function (pi: ExtensionAPI) {
     // spawned on every tool call.
     const bash = isToolCallEventType("bash", event) ? event : null;
     const edit = EDIT_TOOLS[event.toolName];
-    const notes: string[] = [];
-    // worktree-guard.py: with sharpen.requireWorktree on, no edit or commit in
-    // the main checkout. No confirm prompt and no `terminate`: the reason tells
-    // the model how to carry on in a worktree, so the turn should go on.
     if (edit || (bash && maybeCommit(bash.input.command))) {
-      const guard = await runHook(
-        "worktree-guard.py",
-        { hook_event_name: "PreToolUse", tool_name: edit ?? "Bash", tool_input: event.input, cwd: ctx.cwd },
-        ctx.cwd,
-      );
-      if (guard.denied) return { block: true, reason: guard.stderr.trim() };
-      if (guard.failure) notes.push(notChecked("worktree-guard.py", guard));
-      if (guard.systemMessage) notes.push(guard.systemMessage);
+      const guard = await worktreeGuard(edit ?? "Bash", event.input, ctx);
+      if (guard.block) return guard.block;
+      if (guard.notes.length) held.set(event.toolCallId, guard.notes);
     }
-    if (!bash && !MCP_PR_TOOL.test(event.toolName)) {
-      for (const n of notes) ctx.ui.notify(n, "warning");
-      if (notes.length) held.set(event.toolCallId, notes);
-      return;
-    }
+    if (!bash && !MCP_PR_TOOL.test(event.toolName)) return;
     const payload = {
       hook_event_name: "PreToolUse",
       tool_name: bash ? "Bash" : event.toolName,
@@ -151,6 +153,7 @@ export default function (pi: ExtensionAPI) {
       cwd: ctx.cwd,
     };
 
+    const notes: string[] = [];
     // enforce-sdlc-gates.py: block an ungated PR on any path.
     // ponytail: pi preflights parallel tool calls one at a time, so a hung gate script stalls a batch by its timeout per call; skip the rest of the batch after one timeout if a batch is ever seen waiting more than 30s
     const enforce = await runHook("enforce-sdlc-gates.py", payload, ctx.cwd);
@@ -187,7 +190,7 @@ export default function (pi: ExtensionAPI) {
       ctx.ui.notify(enforce.systemMessage, "info");
       notes.push(enforce.systemMessage);
     }
-    if (notes.length) held.set(event.toolCallId, notes);
+    if (notes.length) held.set(event.toolCallId, [...(held.get(event.toolCallId) ?? []), ...notes]);
     return;
   });
 

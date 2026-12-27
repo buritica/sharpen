@@ -48,16 +48,6 @@ _PATCH_FILE = re.compile(
 )
 
 
-def required(cwd):
-    """Whether this repo opted in. ValueError when git can't read the value."""
-    try:
-        return gs._git("config", "--bool", "--get", KEY, cwd=cwd) == "true"
-    except subprocess.CalledProcessError as e:
-        if e.returncode == 1:  # not set
-            return False
-        raise ValueError(f"git can't read {KEY} as true or false") from e
-
-
 def main_checkout(cwd):
     """The root of the main checkout `cwd` is in, or None in a linked worktree,
     inside `.git`, or outside a repo. A submodule is judged by the repo that
@@ -113,7 +103,7 @@ def blocked_edit(tool_input):
         path = os.path.realpath(os.path.expanduser(named))
         cwd = _existing_parent(os.path.dirname(path))
         top = main_checkout(cwd)
-        if top and required(top) and not ignored(path, cwd):
+        if top and db.config_flag(KEY, top) and not ignored(path, cwd):
             return top, path
     return None
 
@@ -125,7 +115,7 @@ def blocked_commit(command):
         if inv.workdir is None and inv.names_workdir:
             continue  # a worktree this same command creates, or a `$VAR`
         top = main_checkout(inv.workdir or os.getcwd())
-        if top and required(top):
+        if top and db.config_flag(KEY, top):
             return top
     return None
 
