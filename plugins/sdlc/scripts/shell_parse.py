@@ -497,6 +497,46 @@ def invocations(command, name):
     return found
 
 
+def run_dirs(command, name, cwd):
+    """The directory each `name` in `command` runs in, starting from `cwd`:
+    an absolute path, which may not exist yet, or None when the command text
+    can't say (`cd "$DIR"`, `cd -`).
+
+    Unlike `invocations`, every `cd` counts, each from where the last one left
+    off, and a `cd` in a subshell ends with it. For a caller that blocks on the
+    directory itself, where the last `cd` alone is a wrong answer."""
+    words = name.split()
+    if not _mentions(command, words):
+        return []
+    found = []
+    here = [(float("-inf"), cwd)]  # one entry per enclosing scope that moved
+    for argv, scope in _scoped_segments(command):
+        while here[-1][0] > scope:
+            here.pop()
+        at = here[-1][1]
+        if _argv_invokes(argv, words):
+            found.append(_moved(at, _pre_subcommand_flag(argv, words, "-C") or "."))
+        elif argv[0] in ("cd", "pushd", "popd"):
+            to = [a for a in argv[1:] if a == "-" or not a.startswith("-")]
+            target = to[0] if to else ("~" if argv[0] == "cd" else "-")
+            if here[-1][0] == scope:
+                here.pop()
+            here.append((scope, _moved(at, target)))
+    return found
+
+
+def _moved(at, target):
+    """Where `cd target` from `at` lands, or None when the text can't say."""
+    if re.fullmatch(r"(\$\(|`)git rev-parse --show-toplevel(\)|`)", target):
+        return at  # the same checkout, which is all a caller asks about
+    target = os.path.expanduser(target)
+    if target == "-" or re.search(r"[$`]", target):
+        return None
+    if os.path.isabs(target):
+        return os.path.normpath(target)
+    return at and os.path.normpath(os.path.join(at, target))
+
+
 def resolve_workdir(command, name):
     """Existing directory the FIRST `name` invocation runs in, or None.
 

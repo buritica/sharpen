@@ -6,6 +6,7 @@ case runs the real hook on a real repo, with the payload shape each host sends.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,6 +78,11 @@ class GuardRepo(unittest.TestCase):
     def allowed(self, *args, **kw):
         r = self.hook(*args, **kw)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def noticed(self, command, **kw):
+        r = self.hook("Bash", {"command": command}, **kw)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["systemMessage"]
 
 
 class Edits(GuardRepo):
@@ -162,6 +168,42 @@ class Commits(GuardRepo):
             "Bash", {"command": "git commit"}, cwd=self.wt, process_cwd=self.repo
         )
 
+    def test_every_cd_counts_from_where_the_last_one_left_off(self):
+        for command in (
+            f"cd {self.wt} && cd src && git commit",
+            f"cd {self.wt} && (cd {self.repo} && true) && git commit",
+            f"cd {self.wt} && git -C . commit",
+            f"cd -P -- {self.wt} && git commit",
+            f"pushd {self.wt} && git commit",
+            f'cd {self.wt} && cd "$(git rev-parse --show-toplevel)" && git commit',
+        ):
+            with self.subTest(command=command):
+                self.allowed("Bash", {"command": command})
+        for command in (
+            'cd "$(git rev-parse --show-toplevel)" && git commit',
+            f"cd {self.repo}/src && cd ../src && git commit",
+            f"(cd {self.wt} && true) && git commit",
+            f"cd {self.wt} && git commit; cd {self.repo} && git commit",
+            f"cd {self.wt} && cd $OLDPWD && cd {self.repo} && git commit",
+        ):
+            with self.subTest(command=command):
+                self.denied("Bash", {"command": command})
+
+    def test_a_directory_the_text_cannot_name_is_allowed_with_a_notice(self):
+        for command in ('cd "$DIR" && git commit', "cd - && cd src && git commit"):
+            with self.subTest(command=command):
+                self.assertIn("which directory", self.noticed(command))
+        self.allowed("Bash", {"command": 'cd "$DIR" && git commit'}, cwd=self.wt)
+        self.git("config", KEY, "false")
+        self.allowed("Bash", {"command": 'cd "$DIR" && git commit'})
+
+    def test_monitor_runs_shell_commands_too(self):
+        self.denied("Monitor", {"command": "git commit -m x"})
+
+    def test_a_directory_that_cannot_be_entered_is_named_in_the_denial(self):
+        tool_input = {"command": "git commit", "workdir": "/nope"}
+        self.assertIn("'/nope' could not be", self.denied("Bash", tool_input))
+
     def test_a_worktree_the_same_command_creates_is_allowed(self):
         self.allowed(
             "Bash",
@@ -188,9 +230,34 @@ class Setting(GuardRepo):
 
     def test_an_unreadable_setting_allows_and_says_so(self):
         self.git("config", KEY, "maybe")
-        r = self.hook("Bash", {"command": "git commit"})
-        self.assertEqual(r.returncode, 0)
-        self.assertIn(KEY, json.loads(r.stdout)["systemMessage"])
+        self.assertIn(KEY, self.noticed("git commit"))
+
+    def test_a_repo_git_cannot_read_allows_and_says_so(self):
+        with open(os.path.join(self.repo, ".git", "config"), "a") as f:
+            f.write("[broken\n")
+        self.assertIn("git can't read the repo", self.noticed("git commit"))
+
+    def test_a_repo_with_no_commits_is_left_alone(self):
+        self.git("config", "--global", KEY, "true")
+        new = os.path.join(self.tmp, "new")
+        self.git("init", "-q", new)
+        self.allowed("Write", {"file_path": os.path.join(new, "f.py")})
+        self.allowed("Bash", {"command": "git commit -m x"}, cwd=new)
+
+    def test_hooks_json_runs_the_guard_on_every_tool_that_writes(self):
+        with open(os.path.join(os.path.dirname(SCRIPTS), "hooks", "hooks.json")) as f:
+            pre = json.load(f)["hooks"]["PreToolUse"]
+        tools = ("Bash", "Monitor", "Write", "Edit", "NotebookEdit", "apply_patch")
+        for name in (*tools, "Read"):
+            runs = [
+                h["command"]
+                for group in pre
+                if re.fullmatch(group["matcher"], name)
+                for h in group["hooks"]
+                if "worktree-guard.py" in h["command"]
+            ]
+            with self.subTest(tool=name):
+                self.assertEqual(len(runs), int(name in tools))
 
     def test_a_malformed_payload_allows(self):
         for tool_input in (None, [], {"file_path": 3}, {"command": None}):
@@ -203,6 +270,15 @@ class Setting(GuardRepo):
             "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"
         )
         self.assertIn("origin/trunk", self.denied("Bash", {"command": "git commit"}))
+
+    def test_the_message_only_names_a_base_that_exists(self):
+        commit = {"command": "git commit"}
+        self.assertIn("<name> HEAD", self.denied("Bash", commit))
+        self.assertNotIn("git fetch", self.denied("Bash", commit))
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        said = self.denied("Bash", commit)
+        self.assertIn("git fetch origin && ", said)
+        self.assertIn("<name> origin/master", said)
 
 
 if __name__ == "__main__":

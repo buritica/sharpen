@@ -200,6 +200,8 @@ test("sdlc: with sharpen.requireWorktree, edits and commits in the main checkout
     await assert.rejects(main["tool.execute.before"](call(tool), out), /git worktree add/, tool);
   }
   for (const [tool, out] of calls(wt)) await linked["tool.execute.before"](call(tool), out);
+  // OpenCode's bash takes the directory as an argument instead of a `cd`.
+  await main["tool.execute.before"](call("bash"), { args: { command: "git commit -m x", workdir: wt } });
 });
 
 test("sdlc: an edit the worktree guard couldn't check goes through, and says so", async () => {

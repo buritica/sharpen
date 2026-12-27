@@ -13,20 +13,25 @@ the setting off unless someone turns it on there.
 What it lets through, always:
   - anything in a linked worktree, or outside a git repo;
   - a gitignored file (local settings, `.sharpen/` artifacts, scratch output);
-  - a commit whose directory can't be resolved yet, because `git worktree add X
-    && cd X && git commit` is the flow it asks for, and X doesn't exist when
-    this runs.
+  - a commit in a directory that doesn't exist yet, because `git worktree add X
+    && cd X && git commit` is the flow it asks for, and X isn't there when this
+    runs;
+  - a repo with no commits yet, which no worktree can be opened from.
+
+A commit whose directory the command text can't say (`cd "$DIR"`) is let
+through with a notice.
 
 A file written through the shell (`sed -i`, a redirect) is not seen here; the
-commit block is what catches that work. Like the other gates this stops an
+commit block is what catches that work. A git alias for commit isn't seen either.
+Like the other gates this stops an
 agent forgetting the process, not one working around it.
 
 Input is any host's payload: a shell tool, or an edit tool naming its file as
 `file_path`, `notebook_path`, `filePath` or `path`, or carrying an apply_patch
-body in `command` or `patchText`. A setting git can't read, or a bug here,
-allows the call with a notice (docs/hosts.md, "When a hook can't run").
+body in `command` or `patchText`. A setting or repo git can't read, or a bug
+here, allows the call with a notice (docs/hosts.md, "When a hook can't run").
 
-Pure stdlib. @fires-on Bash and file-edit tools, @blocking
+Pure stdlib. @fires-on Bash, Monitor and file-edit tools, @blocking
 """
 
 import os
@@ -36,7 +41,6 @@ import subprocess
 import sys
 
 import default_branch as db
-import gate_store as gs
 import hook_out as ho
 import shell_parse as sp
 
@@ -48,6 +52,14 @@ _PATCH_FILE = re.compile(
 )
 
 
+def _run(*args, cwd):
+    # LC_ALL=C: main_checkout reads git's error text.
+    env = dict(os.environ, LC_ALL="C")
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=env, capture_output=True, text=True
+    )
+
+
 def main_checkout(cwd):
     """The root of the main checkout `cwd` is in, or None in a linked worktree,
     inside `.git`, or outside a repo. A submodule is judged by the repo that
@@ -57,11 +69,14 @@ def main_checkout(cwd):
     flags = (
         "--show-toplevel --git-dir --git-common-dir --show-superproject-working-tree"
     )
-    try:
-        out = gs._git("rev-parse", *flags.split(), cwd=cwd).splitlines()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    top, git_dir, common, *parent = out
+    r = _run("rev-parse", *flags.split(), cwd=cwd)
+    if r.returncode:
+        # In no repo, or in one's `.git`. Anything else ("dubious ownership")
+        # is a repo the guard can't judge, and main() says so.
+        if re.search("not a git repository|run in a work tree", r.stderr):
+            return None
+        raise ValueError(f"git can't read the repo: {r.stderr.strip()}")
+    top, git_dir, common, *parent = r.stdout.splitlines()
     if parent:
         return main_checkout(parent[0])
     same = os.path.realpath(os.path.join(cwd, git_dir)) == os.path.realpath(
@@ -72,10 +87,20 @@ def main_checkout(cwd):
 
 def ignored(path, cwd):
     """Whether git ignores `path`. A tracked file never counts as ignored."""
-    r = subprocess.run(
-        ["git", "check-ignore", "-q", "--", path], cwd=cwd, capture_output=True
-    )
-    return r.returncode == 0
+    return _run("check-ignore", "-q", "--", path, cwd=cwd).returncode == 0
+
+
+def guarded(cwd):
+    """The main checkout `cwd` is in when it requires worktrees and has a commit
+    to open one from, else None."""
+    top = main_checkout(cwd)
+    if not top or not db.config_flag(KEY, top):
+        return None
+    return top if _exists("HEAD", top) else None
+
+
+def _exists(ref, top):
+    return _run("rev-parse", "-q", "--verify", ref, cwd=top).returncode == 0
 
 
 def edited_paths(tool_input):
@@ -102,36 +127,43 @@ def blocked_edit(tool_input):
         # realpath: a symlink is judged by where the write lands.
         path = os.path.realpath(os.path.expanduser(named))
         cwd = _existing_parent(os.path.dirname(path))
-        top = main_checkout(cwd)
-        if top and db.config_flag(KEY, top) and not ignored(path, cwd):
+        top = guarded(cwd)
+        if top and not ignored(path, cwd):
             return top, path
     return None
 
 
 def blocked_commit(command):
     """The main checkout a `git commit` in `command` would land in, if it
-    requires worktrees, else None."""
-    for inv in sp.invocations(command, "git commit"):
-        if inv.workdir is None and inv.names_workdir:
-            continue  # a worktree this same command creates, or a `$VAR`
-        top = main_checkout(inv.workdir or os.getcwd())
-        if top and db.config_flag(KEY, top):
+    requires worktrees, else None. Raises when the only thing in doubt is the
+    directory, and the session's own checkout is a guarded one."""
+    dirs = sp.run_dirs(command, "git commit", os.getcwd())
+    for cwd in dirs:
+        # One that doesn't exist is a worktree this same command creates.
+        top = guarded(cwd) if cwd and os.path.isdir(cwd) else None
+        if top:
             return top
+    if None in dirs and guarded(os.getcwd()):
+        raise ValueError("can't tell which directory the commit runs in")
     return None
 
 
 def reason(action, top):
-    base = f"origin/{db.recorded('origin', top) or 'main'}"
+    names = [db.recorded("origin", top), *db.COMMON]
+    remote = next(
+        (f"origin/{n}" for n in names if n and _exists(f"origin/{n}", top)), None
+    )
+    fetch = "git fetch origin && " if remote else ""
     return (
         f"{action} is blocked: {top} is this repo's main checkout, and the repo "
         f"requires agent work to happen in a linked worktree ({KEY}).\n\n"
         "Use the worktree this task already has (`git worktree list`), or open "
         "one with /sdlc:plan, or:\n\n"
-        f"  cd {shlex.quote(top)} && git fetch origin && mkdir -p .claude/worktrees\n"
+        f"  cd {shlex.quote(top)} && {fetch}mkdir -p .claude/worktrees\n"
         "  [ -e .claude/worktrees/.gitignore ] || "
         "printf '*\\n' > .claude/worktrees/.gitignore\n"
         "  git worktree add -b <prefix>/<name> .claude/worktrees/<name> "
-        f"{base}\n\n"
+        f"{remote or 'HEAD'}\n\n"
         "Then make the change under that folder. Leave uncommitted changes in the "
         "main checkout alone: they may be the user's. If the user wants the work "
         f"done here, they can run `git config {KEY} false`; don't change it "
@@ -140,12 +172,13 @@ def reason(action, top):
 
 
 def main():
+    problems = []
     try:
         data = sp.normalize_shell_payload(ho.read_payload())
         # Relative paths and a bare `git commit` resolve from where the tool ran.
-        sp.enter_tool_workdir(data)
+        sp.enter_tool_workdir(data, problems)
         tool_input = data.get("tool_input") or {}
-        if data.get("tool_name") == "Bash":
+        if data.get("tool_name") in ("Bash", "Monitor"):
             top = blocked_commit(tool_input.get("command"))
             denial = top and reason("This commit", top)
         else:
@@ -156,6 +189,8 @@ def main():
         return 0
     if not denial:
         return 0
+    # Judged from another directory than the tool's: say so with the verdict.
+    denial = "\n\n".join([denial, *problems])
     # Both channels, as enforce-sdlc-gates.py does: exit 2 is what blocks.
     ho.emit(ho.deny(denial))
     sys.stderr.write(denial + "\n")

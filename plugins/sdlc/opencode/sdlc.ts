@@ -94,7 +94,9 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
       const payload = {
         hook_event_name: "PreToolUse",
         tool_name: isBash ? "Bash" : input.tool,
-        tool_input: isBash ? { command } : output.args,
+        // `workdir` is where OpenCode runs the command; without it a commit in a
+        // worktree is judged in the session's directory.
+        tool_input: isBash ? { command, workdir: output.args?.workdir } : output.args,
         cwd: directory,
       };
 
@@ -145,7 +147,7 @@ export const SharpenSdlc: Plugin = async ({ directory }) => {
           {
             hook_event_name: "PostToolUse",
             tool_name: "Bash",
-            tool_input: { command },
+            tool_input: { command, workdir: input.args?.workdir },
             tool_response: { is_error: typeof exit === "number" && exit !== 0 },
             cwd: directory,
           },

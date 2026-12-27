@@ -59,9 +59,9 @@ export interface HookResult {
 }
 
 /**
- * Whether a shell command might run `git commit`. Never skips a real one
- * (`git -C <wt> commit`, an alias such as `ci`): over-matching only costs a
- * python spawn, under-matching would ship an ungated branch.
+ * Whether a shell command might run `git commit`, `git -C <wt> commit` and a
+ * `ci` alias included; any other alias is missed. Over-matching only costs a
+ * python spawn, and the script it spawns decides.
  */
 export const maybeCommit = (command: string): boolean =>
   /\bgit\b/.test(command) && /commit|\bci\b/.test(command);

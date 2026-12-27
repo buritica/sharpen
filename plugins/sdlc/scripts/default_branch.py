@@ -4,6 +4,8 @@
 Shared by pre-push.py, which refuses the push, install-pre-push.py, which turns
 the guard on and names what it covers, and the gate scripts, which say when a
 repo lost the protection the removed sdlc-guardrails plugin gave it.
+worktree-guard.py reads its own setting through `config_flag`, and the default
+branch through `recorded`.
 
 Pure stdlib.
 """
